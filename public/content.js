@@ -6,7 +6,10 @@
 (function () {
   const Node = (typeof window !== "undefined" && window.Node) ? window.Node : (typeof globalThis !== "undefined" && globalThis.Node ? globalThis.Node : { ELEMENT_NODE: 1, TEXT_NODE: 3, DOCUMENT_NODE: 9 });
   const CSS = (typeof window !== "undefined" && window.CSS) ? window.CSS : { escape: (s) => String(s).replace(/([ #;?%&,.+*~':"!^$[\]()=>|/@])/g, "\\$1") };
-  // If re-injected after extension reload, unbind stale listener if any
+  // If re-injected after extension reload, tear down stale listeners, observers, and overlays
+  if (typeof window !== "undefined" && typeof window.__SIDEKICK_CLEANUP__ === "function") {
+    try { window.__SIDEKICK_CLEANUP__(); } catch {}
+  }
   if (typeof window !== "undefined" && window.__SIDEKICK_MESSAGE_LISTENER__) {
     try {
       chrome.runtime.onMessage.removeListener(window.__SIDEKICK_MESSAGE_LISTENER__);
@@ -87,9 +90,6 @@
       if (!targetEl && targetId) {
         try { targetEl = document.querySelector(targetId); } catch {}
       }
-      if (!targetEl) {
-        targetEl = document.querySelector("select, [role='combobox'], [role='listbox']");
-      }
       if (targetEl) {
         selectDropdownOrComboboxOption(targetEl, val)
           .then((res) => sendResponse(res))
@@ -116,6 +116,30 @@
     if (message.action === "SHOW_SCROLL_INDICATOR" || message.type === "SHOW_SCROLL_INDICATOR") {
       triggerScrollIndicator(message.x, message.y, message.direction);
       sendResponse({ success: true });
+      return false;
+    }
+
+    if (
+      message.action === "CLEANUP_OVERLAYS" ||
+      message.type === "CLEANUP_OVERLAYS" ||
+      message.action === "HIDE_CURSOR_OVERLAY" ||
+      message.type === "HIDE_CURSOR_OVERLAY"
+    ) {
+      try {
+        cleanupSidekickOverlays(Boolean(message.clearDataIds));
+      } catch {}
+      sendResponse({ success: true });
+      return false;
+    }
+
+    if (message.action === "GET_SELECTION_TEXT" || message.type === "GET_SELECTION_TEXT") {
+      try {
+        const rawSel = window.getSelection ? String(window.getSelection().toString() || "").trim() : "";
+        const sanitized = rawSel ? sanitizeString(rawSel).slice(0, 1200) : "";
+        sendResponse({ success: true, text: sanitized, hasSelection: sanitized.length > 0 });
+      } catch {
+        sendResponse({ success: true, text: "", hasSelection: false });
+      }
       return false;
     }
 
@@ -194,7 +218,29 @@
     if (message.action === "verifyPostState") {
       try {
         const result = verifyPostActionOutcome(message.cdpAction, message.selector, message.preState, message.expectedPostcondition);
-        sendResponse({ success: true, result });
+        const mutated = result && typeof result.mutated === "boolean"
+          ? result.mutated
+          : Boolean(result && result.success && result.outcome !== "no_op");
+        sendResponse({ success: true, result: { ...result, mutated } });
+      } catch (e) {
+        sendResponse({ success: false, error: e.message });
+      }
+      return false;
+    }
+
+    if (message.action === "READ_ELEMENT_VALUE") {
+      try {
+        const el = resolveTargetElement(message.selector || message.targetId);
+        if (!el) {
+          sendResponse({ success: false, error: "Element not found" });
+          return false;
+        }
+        if (el.type === "password" || isPaymentWidgetOrSensitiveField(el)) {
+          sendResponse({ success: false, blocked: true, error: "Sensitive field read blocked" });
+          return false;
+        }
+        const val = ("value" in el) ? String(el.value || "") : String(el.innerText || el.textContent || "");
+        sendResponse({ success: true, value: val.slice(0, 1000) });
       } catch (e) {
         sendResponse({ success: false, error: e.message });
       }
@@ -272,68 +318,6 @@
         } else {
           sendResponse({ success: false, error: "Target element for approved cancellation step not found." });
         }
-      } catch (e) {
-        sendResponse({ success: false, error: e.message });
-      }
-      return false;
-    }
-
-    if (message.action === "PARSE_SURVEY") {
-      try {
-        const surveyData = SurveyDOMEngine.parseQuestions(document, {
-          surveySelector: message.surveySelector || message.params?.surveySelector,
-        });
-        sendResponse({ success: true, surveyData });
-      } catch (e) {
-        sendResponse({ success: false, error: e.message });
-      }
-      return false;
-    }
-
-    if (message.action === "INTERACT_SURVEY_CONTROL") {
-      try {
-        const result = SurveyDOMEngine.interactControl(message.params);
-        sendResponse({ success: true, result });
-      } catch (e) {
-        sendResponse({ success: false, error: e.message });
-      }
-      return false;
-    }
-
-    if (message.action === "VERIFY_SURVEY_SELECTION") {
-      try {
-        const state = SurveyDOMEngine.verifyQuestionState(message.questionId);
-        sendResponse({ success: true, state });
-      } catch (e) {
-        sendResponse({ success: false, error: e.message });
-      }
-      return false;
-    }
-
-    if (message.action === "ADVANCE_SURVEY_PAGE") {
-      try {
-        const result = SurveyDOMEngine.advancePage(message.actionType, message.selector);
-        sendResponse({ success: true, result });
-      } catch (e) {
-        sendResponse({ success: false, error: e.message });
-      }
-      return false;
-    }
-
-    if (message.action === "SCAN_SURVEY_JUNKIE_DASHBOARD") {
-      try {
-        const dashboard = SurveyJunkieDOMEngine.scanDashboard(document);
-        sendResponse({ success: true, dashboard });
-      } catch (e) {
-        sendResponse({ success: false, error: e.message });
-      }
-      return false;
-    }
-
-    if (message.action === "LAUNCH_SURVEY_JUNKIE_SURVEY") {
-      try {
-        const result = SurveyJunkieDOMEngine.launchSurvey(message.cardId || message.selector);
-        sendResponse({ success: true, result });
       } catch (e) {
         sendResponse({ success: false, error: e.message });
       }
@@ -918,6 +902,48 @@
     }
   }
 
+  let highlightCleanupTimer = null;
+  function clearCitationHighlights() {
+    if (highlightCleanupTimer) {
+      clearTimeout(highlightCleanupTimer);
+      highlightCleanupTimer = null;
+    }
+    try {
+      if (typeof CSS !== "undefined" && CSS.highlights && typeof CSS.highlights.delete === "function") {
+        CSS.highlights.delete("sidekick-citation");
+      }
+    } catch {}
+    try {
+      document.querySelectorAll(".sidekick-highlight-overlay, .sidekick-highlight-active").forEach((el) => {
+        el.remove();
+      });
+    } catch {}
+  }
+
+  function cleanupSidekickOverlays(clearDataIds = true) {
+    if (scrollBadgeTimer) {
+      clearTimeout(scrollBadgeTimer);
+      scrollBadgeTimer = null;
+    }
+    try {
+      const existingOverlay = document.getElementById("sidekick-cursor-overlay");
+      if (existingOverlay) existingOverlay.remove();
+    } catch {}
+    cursorOverlayRoot = null;
+    cursorPointerEl = null;
+    cursorRippleEl = null;
+    cursorScrollBadgeEl = null;
+    try {
+      document.querySelectorAll(".sidekick-action-dot").forEach((el) => el.remove());
+    } catch {}
+    clearCitationHighlights();
+    if (clearDataIds) {
+      try {
+        document.querySelectorAll("[data-sidekick-id]").forEach((el) => el.removeAttribute("data-sidekick-id"));
+      } catch {}
+    }
+  }
+
   // =========================================================================
   // DUAL-STRATEGY NATIVE SELECT OPTION RESOLVER (React / Framework Safe)
   // Sets select value without opening native OS popup window
@@ -1125,17 +1151,32 @@
     );
 
     const root = document.body || document.documentElement;
-    if (!root) {
+    const isBlankFrame = !root || (!document.body?.innerText?.trim() && (!root.children || root.children.length === 0));
+    const vv = (typeof window !== "undefined" && window.visualViewport) ? window.visualViewport : null;
+    const viewportMeta = {
+      width: viewportW,
+      height: viewportH,
+      devicePixelRatio: (typeof window !== "undefined" && window.devicePixelRatio) ? window.devicePixelRatio : 1,
+      scale: vv && typeof vv.scale === "number" ? vv.scale : 1,
+      offsetLeft: vv && typeof vv.offsetLeft === "number" ? vv.offsetLeft : 0,
+      offsetTop: vv && typeof vv.offsetTop === "number" ? vv.offsetTop : 0
+    };
+
+    if (isBlankFrame) {
       return {
-        url: window.location.href,
-        title: document.title,
+        url: sanitizeUrl(window.location.href || ""),
+        title: sanitizeString(document.title || ""),
         hasActiveModal: false,
         interactiveElementsCount: 0,
         interactiveElements: [],
         elementsSummary: "",
-        visiblePageText: ""
+        visiblePageText: "",
+        iframes: [],
+        viewport: viewportMeta
       };
     }
+
+    if (typeof ensureMutationTracking === "function") ensureMutationTracking();
 
     walkAllNodes(root, (el) => {
       if (!isElementStrippedVisible(el)) return;
@@ -1151,14 +1192,29 @@
       sidekickElementMap.set(tagId, el);
       sidekickElementMap.set(cleanId, el);
 
-      // Extract accurate text / label / placeholder with label adoption for custom inputs
-      let label = (
-        el.getAttribute("aria-label") ||
+      const tagName = el.tagName.toLowerCase();
+      const inputType = String(el.type || "").toLowerCase();
+      const isSensitive = isPaymentWidgetOrSensitiveField(el);
+      const omitRawValue = isSensitive || inputType === "password" || inputType === "hidden" || inputType === "email" || inputType === "tel";
+
+      const ariaLabel = sanitizeString(el.getAttribute("aria-label") || "").slice(0, 80);
+      const titleAttr = sanitizeString(el.getAttribute("title") || "").slice(0, 80);
+      const nameAttr = sanitizeString(el.getAttribute("name") || "").slice(0, 60);
+      const idAttr = sanitizeString(el.id || "").slice(0, 60);
+      const rawHref = el.getAttribute("href") || "";
+      const hrefAttr = rawHref ? sanitizeUrl(rawHref).slice(0, 140) : "";
+      const roleAttr = el.getAttribute("role") || tagName;
+      const assocEl = el.__sidekick_assoc_label__ || (tagName === "input" && (inputType === "radio" || inputType === "checkbox") ? findAssociatedLabel(el) : null);
+      const nearbyLabel = assocEl ? sanitizeString(assocEl.innerText || assocEl.textContent || "").slice(0, 80) : "";
+
+      // Extract accurate text / label / placeholder with redaction
+      let label = isSensitive ? "[PROTECTED_FIELD]" : sanitizeString(
+        ariaLabel ||
         el.getAttribute("placeholder") ||
-        el.getAttribute("title") ||
+        titleAttr ||
         el.innerText ||
         el.textContent ||
-        (el.__sidekick_assoc_label__ ? (el.__sidekick_assoc_label__.innerText || el.__sidekick_assoc_label__.textContent || "") : "") ||
+        nearbyLabel ||
         ""
       ).trim().replace(/\s+/g, " ").slice(0, 80);
 
@@ -1172,9 +1228,9 @@
       const fp = {
         id: tagId,
         cleanId,
-        tag: el.tagName.toLowerCase(),
-        type: el.type || "",
-        role: el.getAttribute("role") || el.tagName.toLowerCase(),
+        tag: tagName,
+        type: inputType,
+        role: roleAttr,
         normalizedText: label.toLowerCase(),
         selectorPath,
         relativeCoords: {
@@ -1189,14 +1245,16 @@
 
       let selectOptions = null;
       let selectSelectedText = "";
-      if (el.tagName.toLowerCase() === "select" && el.options) {
+      if (tagName === "select" && el.options && !isSensitive) {
         selectOptions = Array.from(el.options).map((opt) => {
-          const t = (opt.text || opt.innerText || "").trim();
-          const v = (opt.value || "").trim();
+          const t = sanitizeString(opt.text || opt.innerText || "").trim();
+          const v = sanitizeString(opt.value || "").trim();
           if (opt.selected) selectSelectedText = t || v;
           return { value: v, text: t };
         });
       }
+
+      const safeValue = omitRawValue ? "" : sanitizeString(String(el.value || "")).slice(0, 50);
 
       const inActiveModal = activeModal ? (activeModal.contains(el) || el === activeModal) : false;
       const isBehindModal = activeModal ? !inActiveModal : false;
@@ -1206,10 +1264,18 @@
         id: tagId,
         cleanId,
         kind,
-        tag: el.tagName.toLowerCase(),
-        type: el.type || "",
+        tag: tagName,
+        type: inputType,
+        role: roleAttr,
         text: label,
-        value: (el.value || "").slice(0, 50),
+        ariaLabel,
+        title: titleAttr,
+        name: nameAttr,
+        idAttr,
+        href: hrefAttr,
+        nearbyLabel,
+        isSensitive,
+        value: safeValue,
         options: selectOptions,
         selectedText: selectSelectedText,
         checked: Boolean(el.checked || el.getAttribute("aria-checked") === "true"),
@@ -1233,14 +1299,12 @@
       });
     }
 
-    // Extract clean visible page text (free of boilerplate and script junk)
-    const cleanBodyText = (document.body ? document.body.innerText || "" : "")
+    // Extract clean sanitized visible page text (preserve full structure up to 40k chars for adaptive budgeting)
+    const rawBodyLines = (document.body ? document.body.innerText || "" : "")
       .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0)
-      .slice(0, 150)
-      .join("\n")
-      .slice(0, 15000);
+      .map((line) => sanitizeString(line).trim())
+      .filter((line) => line.length > 0);
+    const cleanBodyText = rawBodyLines.join("\n").slice(0, 40000);
 
     const elementsSummary = interactiveList
       .map((item) => {
@@ -1249,7 +1313,9 @@
           layerTag = item.inActiveModal ? " [FRONT_MODAL_LAYER - CLICKABLE]" : " [BEHIND_MODAL_OVERLAY - OCCLUDED]";
         }
         let desc = `${item.id} ${item.kind.toUpperCase()}: "${item.text}" (x: ${item.x}, y: ${item.y}, w: ${item.width}, h: ${item.height}) [${item.spatialAnchor}]${layerTag}`;
-        if (item.options && item.options.length > 0) {
+        if (item.isSensitive) {
+          desc += ` [PROTECTED_FIELD]`;
+        } else if (item.options && item.options.length > 0) {
           const optPreview = item.options.slice(0, 10).map((o) => `"${o.text || o.value}"`).join(", ");
           desc += ` [Available Options: ${optPreview}${item.options.length > 10 ? `, ... (+${item.options.length - 10} more)` : ""}]`;
           if (item.selectedText) desc += ` [Current: "${item.selectedText}"]`;
@@ -1262,7 +1328,7 @@
       })
       .join("\n");
 
-    // Discover embedded subframes in top frame
+    // Discover embedded subframes in top frame (with border/padding inset offsets)
     const iframeEntries = [];
     if (window.top === window.self) {
       const iframes = document.querySelectorAll("iframe, frame");
@@ -1270,16 +1336,27 @@
         try {
           const r = ifr.getBoundingClientRect();
           if (r.width > 20 && r.height > 20) {
+            let padLeft = 0;
+            let padTop = 0;
+            try {
+              const cs = window.getComputedStyle(ifr);
+              padLeft = parseFloat(cs.paddingLeft) || 0;
+              padTop = parseFloat(cs.paddingTop) || 0;
+            } catch {}
+            const insetLeft = Math.round((ifr.clientLeft || 0) + padLeft);
+            const insetTop = Math.round((ifr.clientTop || 0) + padTop);
             iframeEntries.push({
               index: i + 1,
               id: ifr.id || `iframe_${i + 1}`,
               name: ifr.name || "",
-              src: ifr.src || "",
+              src: sanitizeUrl(ifr.src || ""),
               rect: {
                 left: Math.round(r.left),
                 top: Math.round(r.top),
                 width: Math.round(r.width),
-                height: Math.round(r.height)
+                height: Math.round(r.height),
+                insetLeft,
+                insetTop
               }
             });
           }
@@ -1288,14 +1365,15 @@
     }
 
     return {
-      url: window.location.href,
-      title: document.title,
+      url: sanitizeUrl(window.location.href || ""),
+      title: sanitizeString(document.title || ""),
       hasActiveModal: Boolean(activeModal),
       interactiveElementsCount: interactiveList.length,
       interactiveElements: interactiveList,
       elementsSummary,
       visiblePageText: cleanBodyText,
-      iframes: iframeEntries
+      iframes: iframeEntries,
+      viewport: viewportMeta
     };
   }
 
@@ -1433,40 +1511,74 @@
     };
   }
 
-  // Cache & Mutation Tracking for Zero-Staleness Instant Extraction
+  // Cache & Lazy Mutation Tracking (auto-disconnects after 10s idle to save Chromebook battery)
   let cachedContext = null;
   let docMutationVersion = 1;
   let cachedContextVersion = 0;
   let lastSelectedText = "";
+  let lazyObserver = null;
+  let lazyIdleTimer = null;
+  let scrollResizeAttached = false;
 
-  if (typeof MutationObserver !== "undefined") {
-    const initObserver = () => {
-      if (!document.body) {
-        setTimeout(initObserver, 50);
-        return;
-      }
-      const observer = new MutationObserver(() => {
+  const onViewportDirty = () => {
+    docMutationVersion++;
+    bumpLazyObserverIdleTimer();
+  };
+
+  function teardownMutationTracking() {
+    if (lazyIdleTimer) {
+      clearTimeout(lazyIdleTimer);
+      lazyIdleTimer = null;
+    }
+    if (lazyObserver) {
+      try { lazyObserver.disconnect(); } catch {}
+      lazyObserver = null;
+    }
+    if (scrollResizeAttached && typeof window !== "undefined") {
+      try {
+        window.removeEventListener("scroll", onViewportDirty);
+        window.removeEventListener("resize", onViewportDirty);
+      } catch {}
+      scrollResizeAttached = false;
+    }
+  }
+
+  function bumpLazyObserverIdleTimer() {
+    if (lazyIdleTimer) clearTimeout(lazyIdleTimer);
+    lazyIdleTimer = setTimeout(() => {
+      teardownMutationTracking();
+    }, 10000);
+  }
+
+  function ensureMutationTracking() {
+    if (typeof MutationObserver === "undefined" || !document.body) return;
+    if (!lazyObserver) {
+      lazyObserver = new MutationObserver(() => {
         docMutationVersion++;
       });
-      observer.observe(document.body, {
-        childList: true,
-        subtree: true,
-        characterData: true,
-        attributes: true,
-        attributeFilter: ["class", "style", "hidden", "aria-hidden", "aria-expanded", "open", "disabled"]
-      });
-    };
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", initObserver);
-    } else {
-      initObserver();
+      try {
+        lazyObserver.observe(document.body, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: ["class", "style", "hidden", "aria-hidden", "aria-expanded", "open", "disabled"]
+        });
+      } catch {}
     }
-    window.addEventListener("scroll", () => {
-      docMutationVersion++;
-    }, { passive: true });
-    window.addEventListener("resize", () => {
-      docMutationVersion++;
-    }, { passive: true });
+    if (!scrollResizeAttached && typeof window !== "undefined") {
+      window.addEventListener("scroll", onViewportDirty, { passive: true });
+      window.addEventListener("resize", onViewportDirty, { passive: true });
+      scrollResizeAttached = true;
+    }
+    bumpLazyObserverIdleTimer();
+  }
+
+  if (typeof window !== "undefined") {
+    window.__SIDEKICK_CLEANUP__ = () => {
+      teardownMutationTracking();
+      cleanupSidekickOverlays(false);
+    };
   }
 
   // A14: Sanitizes URL query parameters to prevent token/credential leak to external LLM
@@ -1477,7 +1589,7 @@
       const sensitiveKeys = [
         "token", "access_token", "auth", "code", "secret", "key", "api_key",
         "apikey", "password", "pwd", "sig", "signature", "session", "session_id",
-        "refresh_token", "verification_token"
+        "refresh_token", "verification_token", "email", "ssn"
       ];
       for (const k of Array.from(u.searchParams.keys())) {
         if (sensitiveKeys.some((s) => k.toLowerCase().includes(s))) {
@@ -1523,6 +1635,7 @@
     const sanitizedSelection = sanitizeString(selection);
     lastSelectedText = sanitizedSelection;
 
+    if (typeof ensureMutationTracking === "function") ensureMutationTracking();
     const result = {
       title: sanitizeString(document.title || "Untitled"),
       url: sanitizeUrl(window.location.href || ""),
@@ -1534,7 +1647,7 @@
       tables: structuredTables,
       charCount: formattedBody.length,
       interactiveElements: interactiveElements.slice(0, 80),
-      surveyData: (typeof SurveyDOMEngine !== "undefined") ? SurveyDOMEngine.parseQuestions() : null,
+      surveyData: null,
       extractionTimeMs: (typeof performance !== "undefined" ? performance.now() : Date.now()) - startTime,
       fromCache: false,
       mutationVersion: docMutationVersion
@@ -2267,12 +2380,22 @@
    */
   function isPaymentWidgetOrSensitiveField(el) {
     if (!el) return false;
-    if (el.type === "password") return true;
+    const t = String(el.type || "").toLowerCase();
+    if (t === "password") return true;
 
     let current = el;
     let depth = 0;
     while (current && depth < 6) {
-      const attrs = `${current.id || ""} ${current.className || ""} ${current.getAttribute?.("name") || ""} ${current.getAttribute?.("autocomplete") || ""} ${current.getAttribute?.("aria-label") || ""} ${current.getAttribute?.("placeholder") || ""}`.toLowerCase();
+      const autocomplete = String(current.getAttribute?.("autocomplete") || "").toLowerCase();
+      if (
+        autocomplete.includes("current-password") ||
+        autocomplete.includes("new-password") ||
+        autocomplete.includes("one-time-code") ||
+        autocomplete.includes("cc-")
+      ) {
+        return true;
+      }
+      const attrs = `${current.id || ""} ${typeof current.className === "string" ? current.className : ""} ${current.getAttribute?.("name") || ""} ${autocomplete} ${current.getAttribute?.("aria-label") || ""} ${current.getAttribute?.("placeholder") || ""}`.toLowerCase();
       if (
         attrs.includes("stripe") ||
         attrs.includes("paypal") ||
@@ -2282,14 +2405,15 @@
         attrs.includes("card_number") ||
         attrs.includes("card-number") ||
         attrs.includes("ccnum") ||
+        attrs.includes("cc-number") ||
+        attrs.includes("card number") ||
         attrs.includes("cvv") ||
         attrs.includes("cvc") ||
         attrs.includes("security-code") ||
         attrs.includes("exp-date") ||
         attrs.includes("exp-month") ||
         attrs.includes("exp-year") ||
-        attrs.includes("cc-number") ||
-        attrs.includes("card number")
+        /\b(password|ssn|social.?security|routing|iban|pin|secret|token|one-time-code)\b/i.test(attrs)
       ) {
         return true;
       }
@@ -2339,13 +2463,60 @@
   /**
    * 3. Passage Locator (Click-to-locate citations)
    */
-  function locateAndHighlight(rawQuote) {
-    const quote = rawQuote.trim();
-    if (!quote) return false;
+  function highlightRangeNonDestructive(range) {
+    clearCitationHighlights();
+    if (!range) return false;
 
-    document.querySelectorAll(".sidekick-highlight-active").forEach((el) => {
-      el.classList.remove("sidekick-highlight-active");
-    });
+    const firstRect = range.getBoundingClientRect ? range.getBoundingClientRect() : null;
+    const anchorNode = range.startContainer && (range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer : range.startContainer.parentElement);
+    if (anchorNode && typeof anchorNode.scrollIntoView === "function") {
+      try { anchorNode.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {}
+    }
+
+    // Prefer CSS Custom Highlight API (zero DOM mutation inside React/Vue trees)
+    let usedCssHighlight = false;
+    try {
+      if (typeof window !== "undefined" && typeof window.Highlight === "function" && typeof CSS !== "undefined" && CSS.highlights && typeof CSS.highlights.set === "function") {
+        let styleEl = document.getElementById("sidekick-highlight-style");
+        if (!styleEl) {
+          styleEl = document.createElement("style");
+          styleEl.id = "sidekick-highlight-style";
+          styleEl.textContent = "::highlight(sidekick-citation) { background-color: rgba(124, 140, 255, 0.35); color: inherit; }";
+          (document.head || document.documentElement).appendChild(styleEl);
+        }
+        const hl = new window.Highlight(range.cloneRange());
+        CSS.highlights.set("sidekick-citation", hl);
+        usedCssHighlight = true;
+      }
+    } catch {}
+
+    // Floating outline overlay fallback using Range client rects (never mutates page text nodes)
+    if (!usedCssHighlight && range.getClientRects) {
+      const container = document.createElement("div");
+      container.className = "sidekick-highlight-overlay";
+      container.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483645;";
+      const rects = Array.from(range.getClientRects());
+      rects.forEach((r) => {
+        if (r.width <= 0 || r.height <= 0) return;
+        const box = document.createElement("div");
+        box.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;background:rgba(124,140,255,0.24);border-radius:3px;box-shadow:0 0 0 1px rgba(124,140,255,0.65);pointer-events:none;transition:opacity 0.6s ease;`;
+        container.appendChild(box);
+      });
+      if (container.children.length > 0 || (firstRect && firstRect.width > 0)) {
+        (document.body || document.documentElement).appendChild(container);
+      }
+    }
+
+    highlightCleanupTimer = setTimeout(() => {
+      clearCitationHighlights();
+    }, 3600);
+    return true;
+  }
+
+  function locateAndHighlight(rawQuote) {
+    const quote = String(rawQuote || "").trim();
+    if (!quote) return false;
+    clearCitationHighlights();
 
     try {
       const selection = window.getSelection();
@@ -2357,47 +2528,15 @@
       }
 
       if (found && selection && selection.rangeCount > 0) {
-        const range = selection.getRangeAt(0);
-        const span = document.createElement("span");
-        span.className = "sidekick-highlight-active";
-        span.style.backgroundColor = "rgba(124, 140, 255, 0.45)";
-        span.style.color = "inherit";
-        span.style.borderRadius = "3px";
-        span.style.padding = "2px 4px";
-        span.style.transition = "background-color 1.8s ease-out";
-        span.style.boxShadow = "0 0 12px rgba(124, 140, 255, 0.6)";
-
-        try {
-          range.surroundContents(span);
-          span.scrollIntoView({ behavior: "smooth", block: "center" });
-
-          setTimeout(() => {
-            span.style.backgroundColor = "transparent";
-            span.style.boxShadow = "none";
-            setTimeout(() => {
-              if (span.parentNode) {
-                span.replaceWith(...span.childNodes);
-              }
-            }, 1800);
-          }, 2200);
-
-          return true;
-        } catch (e) {
-          const commonNode = range.commonAncestorContainer;
-          const targetElement = commonNode.nodeType === Node.ELEMENT_NODE ? commonNode : commonNode.parentElement;
-          if (targetElement) {
-            targetElement.scrollIntoView({ behavior: "smooth", block: "center" });
-            targetElement.style.outline = "2px solid #7c8cff";
-            setTimeout(() => { targetElement.style.outline = "none"; }, 2500);
-            return true;
-          }
-        }
+        const range = selection.getRangeAt(0).cloneRange();
+        selection.removeAllRanges();
+        return highlightRangeNonDestructive(range);
       }
     } catch (err) {
       console.debug("Window.find traversal fallback:", err);
     }
 
-    // DOM TreeWalker Fallback
+    // DOM TreeWalker Fallback (non-destructive Range highlight)
     if (!document.body) return false;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
     let currentNode;
@@ -2405,13 +2544,16 @@
 
     while ((currentNode = walker.nextNode())) {
       const nodeText = currentNode.nodeValue || "";
-      if (nodeText.toLowerCase().includes(quoteLower)) {
+      const matchIdx = nodeText.toLowerCase().indexOf(quoteLower);
+      if (matchIdx !== -1) {
         const parent = currentNode.parentElement;
         if (parent && isVisible(parent)) {
-          parent.scrollIntoView({ behavior: "smooth", block: "center" });
-          parent.style.outline = "2px solid #7c8cff";
-          setTimeout(() => { parent.style.outline = "none"; }, 2500);
-          return true;
+          try {
+            const range = document.createRange();
+            range.setStart(currentNode, matchIdx);
+            range.setEnd(currentNode, Math.min(nodeText.length, matchIdx + quote.length));
+            return highlightRangeNonDestructive(range);
+          } catch {}
         }
       }
     }
@@ -2991,7 +3133,7 @@
     }
 
     if (cdpAction === "upload_file" || cdpAction === "uploadFile") {
-      throw new Error(`CDP action "${cdpAction}" requires direct Chrome DevTools Protocol attachment. Please close Chrome DevTools on this tab so Sidekick can attach directly.`);
+      throw new Error("Automatic file uploads are not supported. Please select the file manually in the page's file chooser.");
     }
 
     throw new Error(`Unsupported DOM fallback action: ${cdpAction}. Close DevTools to enable full Chrome DevTools Protocol.`);
@@ -3161,1630 +3303,11 @@
     }
   }
 
-  /**
-   * Survey Question Recognition & Verified Interaction DOM Engine
-   * Inspects active page DOM to extract structured survey questions, options,
-   * associated labels, and navigation controls, with robust pre/post state verification.
-   */
-  class SurveyDOMEngine {
-    static sanitize(str) {
-      if (!str) return "";
-      return String(str).replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim();
-    }
-
-    static cleanQuestionText(raw) {
-      if (!raw) return "";
-      let s = SurveyDOMEngine.sanitize(raw);
-      // Remove leading question numbering like "1.", "Q1:", "Question 2 -"
-      s = s.replace(/^(?:question\s*\d+|q\d+|\d+)[\.\:\-\)]\s*/i, "");
-      // Remove trailing or leading required asterisks and marks
-      s = s.replace(/\s*\*\s*$/, "");
-      s = s.replace(/\s*\(required\)\s*$/i, "");
-      return s.trim();
-    }
-
-    /**
-     * CAPTCHA and Anti-Bot Human-Verification Detector
-     * Detects recognizable CAPTCHA widgets, challenge frames, and explicit interstitials
-     * using observable page evidence, while strictly distinguishing from ordinary questions,
-     * login forms, and generic loading states.
-     */
-    static detectHumanVerification(root = document) {
-      if (!root) return { isChallenge: false, active: false };
-
-      // 1. Cloudflare Turnstile / Managed Challenge
-      const turnstileFrames = Array.from(root.querySelectorAll(
-        'iframe[src*="challenges.cloudflare.com"], .cf-turnstile, #cf-challenge, [data-turnstile], #challenge-running, #challenge-stage, div[id*="cf-turnstile"]'
-      ));
-      if (turnstileFrames.length > 0) {
-        const turnstileResp = root.querySelector('input[name="cf-turnstile-response"]');
-        const isSolved = Boolean(turnstileResp && turnstileResp.value && turnstileResp.value.trim().length > 0);
-        return {
-          isChallenge: true,
-          active: !isSolved,
-          cleared: isSolved,
-          type: "cloudflare_turnstile",
-          message: isSolved ? "Cloudflare Turnstile verified" : "Cloudflare Turnstile verification required",
-        };
-      }
-
-      // 2. Google reCAPTCHA v2 / v3 / Enterprise
-      const recaptchaFrames = Array.from(root.querySelectorAll(
-        'iframe[src*="recaptcha"], iframe[src*="google.com/recaptcha"], iframe[title*="recaptcha" i], .g-recaptcha, #recaptcha, .g-recaptcha[data-sitekey]'
-      ));
-      if (recaptchaFrames.length > 0) {
-        // Check if cleared/solved
-        const responseInput = root.querySelector('textarea[name="g-recaptcha-response"], input[name="g-recaptcha-response"]');
-        const isSolved = Boolean(responseInput && responseInput.value && responseInput.value.trim().length > 0) ||
-          Boolean(root.querySelector('.recaptcha-checkbox[aria-checked="true"]'));
-        return {
-          isChallenge: true,
-          active: !isSolved,
-          cleared: isSolved,
-          type: "recaptcha",
-          message: isSolved ? "reCAPTCHA verified" : "Google reCAPTCHA verification required",
-        };
-      }
-
-      // 3. hCaptcha
-      const hcaptchaFrames = Array.from(root.querySelectorAll(
-        'iframe[src*="hcaptcha.com"], .h-captcha, #hcaptcha, [data-hcaptcha]'
-      ));
-      if (hcaptchaFrames.length > 0) {
-        const hresp = root.querySelector('textarea[name="h-captcha-response"], input[name="h-captcha-response"], textarea[name="g-recaptcha-response"]');
-        const isSolved = Boolean(hresp && hresp.value && hresp.value.trim().length > 0);
-        return {
-          isChallenge: true,
-          active: !isSolved,
-          cleared: isSolved,
-          type: "hcaptcha",
-          message: isSolved ? "hCaptcha verified" : "hCaptcha verification required",
-        };
-      }
-
-      // 4. Arkose Labs / FunCaptcha
-      const arkoseFrames = Array.from(root.querySelectorAll(
-        'iframe[src*="arkoselabs"], iframe[src*="funcaptcha"], #fc-iframe, #ArkoseFrame'
-      ));
-      if (arkoseFrames.length > 0) {
-        return {
-          isChallenge: true,
-          active: true,
-          cleared: false,
-          type: "arkose",
-          message: "Arkose Labs FunCaptcha verification required",
-        };
-      }
-
-      // 5. AWS WAF Captcha / GeeTest
-      const botShields = Array.from(root.querySelectorAll(
-        '#aws-waf-captcha, .geetest_holder, #px-captcha, .geetest_radar'
-      ));
-      if (botShields.length > 0) {
-        return {
-          isChallenge: true,
-          active: true,
-          cleared: false,
-          type: "bot_challenge",
-          message: "Anti-bot challenge verification required",
-        };
-      }
-
-      // 6. Explicit Human-Verification Interstitials
-      // IMPORTANT: MUST NOT trigger on ordinary survey questions or login forms!
-      const hasPassword = Boolean(root.querySelector('input[type="password"], input[name*="password" i], input[autocomplete="current-password"]'));
-      if (hasPassword) {
-        // This is a login screen, NOT a CAPTCHA
-        return { isChallenge: false, active: false };
-      }
-
-      // Check for generic loading state
-      const hasOnlyLoading = SurveyDOMEngine.detectLoadingState(root).isLoading;
-      const allText = (root.body ? root.body.innerText || root.body.textContent : root.textContent || "").toLowerCase();
-
-      const challengeHeadingRegex = /\b(?:verify\s+you\s+are\s+human|confirm\s+you\s+are\s+not\s+a\s+robot|security\s+check\s+to\s+access|security\s+verification|complete\s+the\s+security\s+check|type\s+the\s+characters\s+in\s+the\s+image|enter\s+the\s+characters\s+you\s+see)\b/i;
-      
-      if (challengeHeadingRegex.test(allText)) {
-        // Ensure it's not an ordinary survey question like "Do you have human resources experience?"
-        const isSurveyQuestion = Boolean(root.querySelector('fieldset.question, .survey-question, [role="radiogroup"], table.likert'));
-        const hasCaptchaImgOrInput = Boolean(root.querySelector('img[src*="captcha" i], input[name*="captcha" i], #captcha, .captcha-image'));
-        
-        if (hasCaptchaImgOrInput || (!isSurveyQuestion && !hasOnlyLoading)) {
-          return {
-            isChallenge: true,
-            active: true,
-            cleared: false,
-            type: "interstitial",
-            message: "Human verification security check required",
-          };
-        }
-      }
-
-      return { isChallenge: false, active: false };
-    }
-
-    /**
-     * Detects loading spinners, skeletons, or busy states
-     */
-    static detectLoadingState(root = document) {
-      if (!root) return { isLoading: false };
-      const loaders = Array.from(root.querySelectorAll(
-        '.spinner, .loading, .loading-spinner, .survey-loading, [role="progressbar"], .skeleton, [aria-busy="true"], [data-loading="true"], .is-loading'
-      )).filter((el) => isVisible(el));
-
-      if (loaders.length > 0) {
-        return { isLoading: true, message: "Page is currently loading" };
-      }
-
-      const bodyText = (root.body ? root.body.innerText || root.body.textContent : "").trim().toLowerCase();
-      if (/^(?:loading(?:\s+survey|\s+page|\.\.\.)?|please\s+wait(?:\s+while\s+we\s+load)?)\b/i.test(bodyText) && bodyText.length < 100) {
-        return { isLoading: true, message: "Page is currently loading" };
-      }
-
-      return { isLoading: false };
-    }
-
-    static getOptionLabel(input, container) {
-      if (!input) return "";
-      // 0. Explicit data-sidekick-label attribute
-      if (input.getAttribute && input.getAttribute("data-sidekick-label")) {
-        return input.getAttribute("data-sidekick-label");
-      }
-      // 1. label[for="inputId"]
-      if (input.id) {
-        try {
-          const forLabel = document.querySelector(`label[for="${CSS.escape(input.id)}"]`);
-          if (forLabel) {
-            const t = SurveyDOMEngine.sanitize(forLabel.innerText || forLabel.textContent);
-            if (t) return t;
-          }
-        } catch {}
-      }
-      // 2. Wrapping <label>
-      const parentLabel = input.closest ? input.closest("label") : null;
-      if (parentLabel) {
-        try {
-          const clone = parentLabel.cloneNode(true);
-          clone.querySelectorAll("input, select, textarea").forEach((el) => el.remove());
-          const t = SurveyDOMEngine.sanitize(clone.innerText || clone.textContent);
-          if (t) return t;
-        } catch {}
-      }
-      // 3. aria-label / aria-labelledby
-      if (input.getAttribute && input.getAttribute("aria-label")) {
-        return SurveyDOMEngine.sanitize(input.getAttribute("aria-label"));
-      }
-      if (input.getAttribute && input.getAttribute("aria-labelledby")) {
-        const ids = input.getAttribute("aria-labelledby").split(/\s+/);
-        const parts = ids.map((id) => {
-          const el = document.getElementById(id);
-          return el ? (el.innerText || el.textContent) : "";
-        }).filter(Boolean);
-        if (parts.length > 0) return SurveyDOMEngine.sanitize(parts.join(" "));
-      }
-
-      // 4. Custom controls (role="option", role="radio", role="checkbox", or non-input elements) with their own text content
-      const tagName = (input.tagName || "").toLowerCase();
-      if (tagName !== "input") {
-        const own = SurveyDOMEngine.sanitize(input.innerText || input.textContent);
-        if (own && own.length < 200) return own;
-      }
-
-      // 5. Sibling element text (e.g. <input><span class="label">Option</span>)
-      if (tagName === "input") {
-        let sib = input.nextElementSibling;
-        while (sib) {
-          const tag = (sib.tagName || "").toLowerCase();
-          if (tag !== "input" && tag !== "script" && tag !== "style") {
-            const t = SurveyDOMEngine.sanitize(sib.innerText || sib.textContent);
-            if (t && t.length < 150) return t;
-          }
-          sib = sib.nextElementSibling;
-        }
-      }
-
-      // 6. Parent text (if shallow)
-      if (input.parentElement && input.parentElement !== container) {
-        try {
-          const clone = input.parentElement.cloneNode(true);
-          clone.querySelectorAll("input, select, textarea").forEach((el) => el.remove());
-          const t = SurveyDOMEngine.sanitize(clone.innerText || clone.textContent);
-          if (t && t.length < 150) return t;
-        } catch {}
-      }
-      // 7. Value or placeholder or name
-      return input.value || input.placeholder || input.name || "";
-    }
-
-    /**
-     * Stale Element Dynamic Reacquisition
-     * Recovers live element references when DOM mutations or framework rerenders invalidate selectors
-     */
-    static reacquireElement(params = {}) {
-      const { selector, labelSelector, optionId, questionId, value, label, type } = params;
-      let el = null;
-      if (selector) {
-        try { el = document.querySelector(selector); } catch {}
-      }
-      if (!el && labelSelector) {
-        try { el = document.querySelector(labelSelector); } catch {}
-      }
-      if (!el && optionId) {
-        try { el = document.querySelector(`[data-sidekick-id="${CSS.escape(optionId)}"]`); } catch {}
-      }
-      if (el) return el;
-
-      // Scoped search inside question container
-      let qContainer = null;
-      if (questionId) {
-        try {
-          qContainer = document.querySelector(`[data-sidekick-qid="${CSS.escape(questionId)}"]`) ||
-            document.getElementById(questionId) ||
-            document.querySelector(`[name="${CSS.escape(questionId)}"]`);
-        } catch {}
-      }
-
-      const searchRoot = qContainer || document;
-
-      // 1. By value
-      if (value !== undefined && value !== null && value !== "") {
-        try {
-          el = searchRoot.querySelector(`input[value="${CSS.escape(String(value))}"]`) ||
-            searchRoot.querySelector(`[data-value="${CSS.escape(String(value))}"]`) ||
-            searchRoot.querySelector(`option[value="${CSS.escape(String(value))}"]`);
-          if (el) return el;
-        } catch {}
-      }
-
-      // 2. By matching label text
-      if (label) {
-        const normLabel = SurveyDOMEngine.sanitize(label).toLowerCase();
-        const candidates = Array.from(searchRoot.querySelectorAll('label, input, [role="radio"], [role="checkbox"], [role="option"], button'));
-        for (const cand of candidates) {
-          const t = SurveyDOMEngine.sanitize(cand.innerText || cand.textContent || cand.getAttribute("aria-label") || cand.value).toLowerCase();
-          if (t === normLabel || (normLabel.length > 3 && t.includes(normLabel))) {
-            if (cand.tagName === "LABEL") {
-              const inp = (cand.htmlFor ? document.getElementById(cand.htmlFor) : null) || cand.querySelector("input");
-              return inp || cand;
-            }
-            return cand;
-          }
-        }
-      }
-
-      // 3. By type inside question container
-      if (type && qContainer) {
-        const inp = qContainer.querySelector(`input[type="${type}"], [role="${type}"]`);
-        if (inp) return inp;
-      }
-
-      return null;
-    }
-
-    /**
-     * Discovers actual survey candidates on the page from forms, survey containers,
-     * links, and accessible labels, ranking them by survey viability.
-     */
-    static discoverSurveys(root = document) {
-      if (!root) return [];
-      const doc = root.ownerDocument || (root.nodeType === 9 ? root : document);
-      const candidates = [];
-      let candidateCounter = 1;
-
-      // Look for forms and survey containers
-      const containerSelectors = [
-        "form",
-        "[role='form']",
-        ".survey-container",
-        ".survey-form",
-        ".survey",
-        ".questionnaire",
-        "[data-survey]",
-        "[data-survey-id]",
-        "#survey",
-        "#questionnaire"
-      ];
-      const foundContainers = Array.from(root.querySelectorAll(containerSelectors.join(", ")));
-
-      for (const container of foundContainers) {
-        // Exclude nested containers if parent is already a survey form/container
-        if (container.parentElement && container.parentElement.closest && container.parentElement.closest("form, .survey-container, .survey-form, [data-survey]")) {
-          continue;
-        }
-
-        // Exclude authentication/login forms with passwords
-        const hasPassword = Boolean(container.querySelector('input[type="password"], input[name*="password" i], input[autocomplete*="password" i]'));
-        if (hasPassword) continue;
-
-        // Count interactive question inputs inside this container
-        const inputs = Array.from(container.querySelectorAll(
-          'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea, [role="radio"], [role="checkbox"], [role="slider"], [role="switch"]'
-        ));
-
-        // Skip pure search bars (single search input)
-        if (inputs.length === 1) {
-          const single = inputs[0];
-          if (single.type === "search" || /search|query|find|google/i.test(single.name || single.id || single.placeholder || "")) {
-            continue;
-          }
-        }
-
-        if (inputs.length === 0) continue;
-
-        // Extract candidate title or label
-        let title = "";
-        const titleEl = container.querySelector("legend, h1, h2, h3, h4, h5, h6, .survey-title, .title, .form-title");
-        if (titleEl) {
-          title = SurveyDOMEngine.cleanQuestionText(titleEl.innerText || titleEl.textContent);
-        }
-        if (!title && container.getAttribute("aria-label")) {
-          title = SurveyDOMEngine.cleanQuestionText(container.getAttribute("aria-label"));
-        }
-        if (!title && container.getAttribute("name")) {
-          title = container.getAttribute("name");
-        }
-        if (!title && container.id) {
-          title = container.id.replace(/[-_]/g, " ");
-        }
-        if (!title) {
-          title = `Survey ${candidateCounter}`;
-        }
-
-        const candidateId = container.id ? container.id : `survey-candidate-${candidateCounter++}`;
-        if (!container.id) {
-          container.setAttribute("data-sidekick-survey-id", candidateId);
-        }
-        const selector = container.id ? `#${CSS.escape(container.id)}` : `[data-sidekick-survey-id="${candidateId}"]`;
-
-        // Check for submit / next buttons within container or linked via form attribute
-        const buttons = Array.from(container.querySelectorAll('button, input[type="submit"], input[type="button"], [role="button"]'));
-        const hasSubmit = buttons.some((b) => /\b(?:submit|finish|done|complete)\b/i.test(b.innerText || b.textContent || b.value || ""));
-        const hasNext = buttons.some((b) => /\b(?:next|continue)\b/i.test(b.innerText || b.textContent || b.value || ""));
-
-        // Viability score
-        let score = inputs.length * 2;
-        const textLower = `${title} ${container.className || ""} ${container.id || ""}`.toLowerCase();
-        if (/\b(?:survey|questionnaire|feedback|poll|assessment|evaluation)\b/i.test(textLower)) {
-          score += 20;
-        }
-        if (hasSubmit) score += 10;
-        if (hasNext) score += 5;
-
-        candidates.push({
-          id: candidateId,
-          title,
-          element: container,
-          selector,
-          inputCount: inputs.length,
-          hasSubmit,
-          hasNext,
-          score,
-          isViable: inputs.length >= 1,
-        });
-      }
-
-      // Sort by viability score descending
-      candidates.sort((a, b) => b.score - a.score);
-      return candidates;
-    }
-
-    static parseQuestions(root = document, options = {}) {
-      const questions = [];
-      let questionCounter = 1;
-      const processedElements = new Set();
-
-      // Check Human Verification & Loading States
-      const humanVerification = SurveyDOMEngine.detectHumanVerification(root);
-      const loadingState = SurveyDOMEngine.detectLoadingState(root);
-
-      // Target survey candidate resolution
-      let targetRoot = root;
-      let selectedSurveyCandidate = null;
-      let discoveredCandidates = [];
-
-      if (options.surveySelector) {
-        try {
-          const matched = (root.ownerDocument || document).querySelector(options.surveySelector);
-          if (matched) {
-            targetRoot = matched;
-            selectedSurveyCandidate = {
-              id: matched.id || "selected-survey",
-              selector: options.surveySelector,
-              element: matched,
-            };
-          }
-        } catch {}
-      } else if (root.nodeType === 9 || root.tagName === "BODY" || root.tagName === "HTML") {
-        discoveredCandidates = SurveyDOMEngine.discoverSurveys(root);
-        if (discoveredCandidates.length > 0) {
-          // Select highest-viability candidate deterministically
-          selectedSurveyCandidate = discoveredCandidates[0];
-          targetRoot = selectedSurveyCandidate.element;
-        }
-      }
-
-      // 1. Scan for Likert & Rating Matrix Tables (Single-Select Radio Matrix)
-      const likertTables = Array.from(targetRoot.querySelectorAll("table.likert, table.matrix, table[role='grid'], table")).filter((tbl) => {
-        const radios = tbl.querySelectorAll('input[type="radio"], [role="radio"]');
-        return radios.length >= 4;
-      });
-
-      for (const table of likertTables) {
-        const headerCells = Array.from(table.querySelectorAll("thead th, thead td, tr:first-child th, tr:first-child td"));
-        const colHeaders = headerCells.map((c) => SurveyDOMEngine.sanitize(c.innerText || c.textContent)).filter(Boolean);
-
-        const rows = Array.from(table.querySelectorAll("tbody tr, tr:not(:first-child)"));
-        for (const row of rows) {
-          const radios = Array.from(row.querySelectorAll('input[type="radio"], [role="radio"]'));
-          if (radios.length === 0) continue;
-
-          const rowHeaderEl = row.querySelector("th, td:first-child, .row-label");
-          const rowText = SurveyDOMEngine.cleanQuestionText(rowHeaderEl ? (rowHeaderEl.innerText || rowHeaderEl.textContent) : `Rating row`);
-          if (!rowText) continue;
-
-          const qId = `sq-matrix-${questionCounter++}`;
-          row.setAttribute("data-sidekick-qid", qId);
-
-          const options = [];
-          radios.forEach((r, idx) => {
-            processedElements.add(r);
-            const optId = `opt-${qId}-${idx + 1}`;
-            r.setAttribute("data-sidekick-id", optId);
-
-            const colLabel = colHeaders[idx + 1] || colHeaders[idx] || r.value || `Rating ${idx + 1}`;
-            r.setAttribute("data-sidekick-label", colLabel);
-            const rect = r.getBoundingClientRect();
-            options.push({
-              id: optId,
-              label: colLabel,
-              value: r.value || colLabel,
-              type: "radio",
-              checked: Boolean(r.checked || r.getAttribute("aria-checked") === "true"),
-              disabled: Boolean(r.disabled || r.getAttribute("aria-disabled") === "true"),
-              hidden: !isVisible(r),
-              selector: `[data-sidekick-id="${optId}"]`,
-              x: Math.round(rect.left + rect.width / 2),
-              y: Math.round(rect.top + rect.height / 2),
-            });
-          });
-
-          questions.push({
-            id: qId,
-            text: rowText,
-            instructions: "Rate each item",
-            type: "likert_matrix",
-            required: false,
-            options,
-            selector: `[data-sidekick-qid="${qId}"]`,
-          });
-        }
-      }
-
-      // 1b. Scan for Multi-Select Checkbox Matrix Tables
-      const checkboxMatrixTables = Array.from(targetRoot.querySelectorAll("table.matrix, table.matrix-table, table.likert, table[role='grid'], table")).filter((tbl) => {
-        const checkboxes = tbl.querySelectorAll('input[type="checkbox"], [role="checkbox"]');
-        const hasMatrixClass = tbl.className && /matrix|likert|grid/i.test(tbl.className);
-        return hasMatrixClass ? checkboxes.length >= 2 : checkboxes.length >= 4;
-      });
-
-      for (const table of checkboxMatrixTables) {
-        const headerCells = Array.from(table.querySelectorAll("thead th, thead td, tr:first-child th, tr:first-child td"));
-        const colHeaders = headerCells.map((c) => SurveyDOMEngine.sanitize(c.innerText || c.textContent)).filter(Boolean);
-
-        const rows = Array.from(table.querySelectorAll("tbody tr, tr:not(:first-child)"));
-        for (const row of rows) {
-          const checkboxes = Array.from(row.querySelectorAll('input[type="checkbox"], [role="checkbox"]'));
-          if (checkboxes.length === 0) continue;
-
-          const rowHeaderEl = row.querySelector("th, td:first-child, .row-label");
-          const rowText = SurveyDOMEngine.cleanQuestionText(rowHeaderEl ? (rowHeaderEl.innerText || rowHeaderEl.textContent) : `Matrix row`);
-          if (!rowText) continue;
-
-          const qId = `sq-matrix-cb-${questionCounter++}`;
-          row.setAttribute("data-sidekick-qid", qId);
-
-          const options = [];
-          checkboxes.forEach((cb, idx) => {
-            processedElements.add(cb);
-            const optId = `opt-${qId}-${idx + 1}`;
-            cb.setAttribute("data-sidekick-id", optId);
-
-            const colLabel = colHeaders[idx + 1] || colHeaders[idx] || cb.value || `Option ${idx + 1}`;
-            cb.setAttribute("data-sidekick-label", colLabel);
-            const rect = cb.getBoundingClientRect();
-            options.push({
-              id: optId,
-              label: colLabel,
-              value: cb.value || colLabel,
-              type: "checkbox",
-              checked: Boolean(cb.checked || cb.getAttribute("aria-checked") === "true"),
-              disabled: Boolean(cb.disabled || cb.getAttribute("aria-disabled") === "true"),
-              hidden: !isVisible(cb),
-              selector: `[data-sidekick-id="${optId}"]`,
-              x: Math.round(rect.left + rect.width / 2),
-              y: Math.round(rect.top + rect.height / 2),
-            });
-          });
-
-          questions.push({
-            id: qId,
-            text: rowText,
-            instructions: "Select all that apply for each item",
-            type: "matrix_checkbox",
-            required: false,
-            options,
-            selector: `[data-sidekick-qid="${qId}"]`,
-          });
-        }
-      }
-
-      // 1c. Scan for Ranking Questions
-      const rankingContainers = Array.from(targetRoot.querySelectorAll(
-        ".ranking, .ranking-container, [class*='ranking'], [data-ranking], [data-type='ranking'], ol.ranking-list, ul.ranking-list, .sortable-list"
-      ));
-      for (const rContainer of rankingContainers) {
-        const titleEl = rContainer.querySelector("legend, .question-title, .title, h1, h2, h3, h4, h5, h6, label");
-        const qText = titleEl ? SurveyDOMEngine.cleanQuestionText(titleEl.innerText || titleEl.textContent) : "Ranking Question";
-        const qId = `sq-ranking-${questionCounter++}`;
-        rContainer.setAttribute("data-sidekick-qid", qId);
-
-        const items = Array.from(rContainer.querySelectorAll("li, .ranking-item, [data-rank], .sortable-item"));
-        const options = [];
-        items.forEach((item, idx) => {
-          processedElements.add(item);
-          const optId = `opt-${qId}-${idx + 1}`;
-          item.setAttribute("data-sidekick-id", optId);
-          const label = SurveyDOMEngine.sanitize(item.innerText || item.textContent);
-          const rankInput = item.querySelector("input, select");
-          if (rankInput) processedElements.add(rankInput);
-
-          options.push({
-            id: optId,
-            label,
-            value: rankInput ? rankInput.value : String(idx + 1),
-            type: "ranking_item",
-            rank: idx + 1,
-            selector: `[data-sidekick-id="${optId}"]`,
-          });
-        });
-
-        if (options.length > 0) {
-          questions.push({
-            id: qId,
-            text: qText,
-            instructions: "Rank the items in order of preference",
-            type: "ranking",
-            required: false,
-            options,
-            selector: `[data-sidekick-qid="${qId}"]`,
-          });
-        }
-      }
-
-      // 2. Scan Standard Question Containers
-      const containerSelectors = [
-        "fieldset",
-        "[role='radiogroup']",
-        "[role='group']",
-        ".question",
-        ".survey-question",
-        ".form-group",
-        ".form-field",
-        "[data-question]",
-        "[data-qa]",
-        ".card-question",
-        ".survey-item"
-      ];
-      const rawContainers = Array.from(root.querySelectorAll(containerSelectors.join(", ")));
-
-      for (const container of rawContainers) {
-        if (container.closest && container.closest("table.likert, table.matrix, .ranking, .ranking-container, [class*='ranking'], [data-ranking]")) continue;
-
-        // Find question text
-        let titleEl = container.querySelector(
-          "legend, .question-title, .question-text, .title, .label, h1, h2, h3, h4, h5, h6, label.main, [id*='label']"
-        );
-        if (!titleEl) {
-          const labels = Array.from(container.querySelectorAll("label"));
-          if (labels.length === 1) {
-            titleEl = labels[0];
-          } else if (labels.length > 1) {
-            titleEl = labels.find((l) => !l.querySelector("input[type='radio'], input[type='checkbox']")) || labels[0];
-          }
-        }
-        let qText = titleEl ? SurveyDOMEngine.cleanQuestionText(titleEl.innerText || titleEl.textContent) : "";
-        if (!qText && container.getAttribute("aria-label")) {
-          qText = SurveyDOMEngine.cleanQuestionText(container.getAttribute("aria-label"));
-        }
-        if (!qText && container.getAttribute("aria-labelledby")) {
-          const lEl = document.getElementById(container.getAttribute("aria-labelledby"));
-          if (lEl) qText = SurveyDOMEngine.cleanQuestionText(lEl.innerText || lEl.textContent);
-        }
-
-        // Instructions
-        const instrEl = container.querySelector(".description, .instructions, .help-text, .sub-text, [aria-describedby]");
-        let instructions = instrEl ? SurveyDOMEngine.sanitize(instrEl.innerText || instrEl.textContent) : "";
-
-        // Required & Validation Error
-        const isRequired = Boolean(
-          container.hasAttribute("required") ||
-          container.getAttribute("aria-required") === "true" ||
-          container.querySelector(".required, [aria-required='true']") ||
-          /\*\s*$/.test(titleEl?.innerText || "")
-        );
-
-        const errorEl = container.querySelector(".error, .error-message, [role='alert'], .invalid-feedback, .is-invalid, .validation-error");
-        let validationError = null;
-        if (errorEl && isVisible(errorEl)) {
-          const errText = SurveyDOMEngine.sanitize(errorEl.innerText || errorEl.textContent);
-          if (errText) validationError = errText;
-        }
-
-        // Collect interactive inputs inside this container
-        const inputs = Array.from(container.querySelectorAll(
-          'input:not([type="hidden"]), select, textarea, [role="radio"], [role="checkbox"], [role="combobox"], [role="listbox"], [role="slider"], [role="switch"]'
-        ));
-        if (inputs.length === 0) continue;
-
-        const availableInputs = inputs.filter((inp) => !processedElements.has(inp));
-        if (availableInputs.length === 0) continue;
-
-        const qId = `sq-${questionCounter++}`;
-        container.setAttribute("data-sidekick-qid", qId);
-
-        const radios = availableInputs.filter((i) => i.type === "radio" || i.getAttribute("role") === "radio");
-        const checkboxes = availableInputs.filter((i) => (i.type === "checkbox" || i.getAttribute("role") === "checkbox") && i.getAttribute("role") !== "switch");
-        const selects = availableInputs.filter((i) => (i.tagName || "").toLowerCase() === "select");
-        const customDropdowns = availableInputs.filter((i) => i.getAttribute("role") === "combobox" || i.getAttribute("role") === "listbox");
-        const sliders = availableInputs.filter((i) => i.type === "range" || i.getAttribute("role") === "slider");
-        const numericInputs = availableInputs.filter((i) => (i.tagName || "").toLowerCase() === "input" && (i.type === "number" || i.getAttribute("inputmode") === "numeric" || i.type === "tel"));
-        const dateInputs = availableInputs.filter((i) => (i.tagName || "").toLowerCase() === "input" && ["date", "datetime-local", "month", "time"].includes(i.type));
-        const fileInputs = availableInputs.filter((i) => (i.tagName || "").toLowerCase() === "input" && i.type === "file");
-        const switches = availableInputs.filter((i) => i.getAttribute("role") === "switch");
-        const textInputs = availableInputs.filter((i) => {
-          const tag = (i.tagName || "").toLowerCase();
-          return tag === "textarea" || (tag === "input" && !["radio", "checkbox", "button", "submit", "reset", "range", "number", "tel", "date", "datetime-local", "month", "time", "file"].includes(i.type) && i.getAttribute("inputmode") !== "numeric");
-        });
-
-        let qType = "single_choice_radio";
-        const options = [];
-
-        if (radios.length > 0) {
-          qType = "single_choice_radio";
-          radios.forEach((r, idx) => {
-            processedElements.add(r);
-            const optId = `opt-${qId}-${idx + 1}`;
-            r.setAttribute("data-sidekick-id", optId);
-            const lbl = SurveyDOMEngine.getOptionLabel(r, container);
-            let assocLabel = (r.id ? document.querySelector(`label[for="${CSS.escape(r.id)}"]`) : null) || (r.closest ? r.closest("label") : null);
-            let labelSelector = undefined;
-            if (assocLabel) {
-              const lblId = `${optId}-label`;
-              assocLabel.setAttribute("data-sidekick-id", lblId);
-              labelSelector = `[data-sidekick-id="${lblId}"]`;
-            }
-            let rect = r.getBoundingClientRect();
-            if ((rect.width < 6 || rect.height < 6 || (typeof window !== "undefined" && window.getComputedStyle && window.getComputedStyle(r).opacity === "0")) && assocLabel) {
-              const lRect = assocLabel.getBoundingClientRect();
-              if (lRect.width >= 6 && lRect.height >= 6) {
-                rect = lRect;
-              }
-            }
-            options.push({
-              id: optId,
-              label: lbl,
-              value: r.value || lbl,
-              type: "radio",
-              checked: Boolean(r.checked || r.getAttribute("aria-checked") === "true"),
-              disabled: Boolean(r.disabled || r.getAttribute("aria-disabled") === "true"),
-              hidden: !isVisible(r),
-              selector: `[data-sidekick-id="${optId}"]`,
-              labelSelector,
-              group: qText,
-              context: qText,
-              x: Math.round(rect.left + rect.width / 2),
-              y: Math.round(rect.top + rect.height / 2),
-            });
-          });
-        } else if (checkboxes.length > 0) {
-          qType = "multi_choice_checkbox";
-          checkboxes.forEach((cb, idx) => {
-            processedElements.add(cb);
-            const optId = `opt-${qId}-${idx + 1}`;
-            cb.setAttribute("data-sidekick-id", optId);
-            const lbl = SurveyDOMEngine.getOptionLabel(cb, container);
-            let assocLabel = (cb.id ? document.querySelector(`label[for="${CSS.escape(cb.id)}"]`) : null) || (cb.closest ? cb.closest("label") : null);
-            let labelSelector = undefined;
-            if (assocLabel) {
-              const lblId = `${optId}-label`;
-              assocLabel.setAttribute("data-sidekick-id", lblId);
-              labelSelector = `[data-sidekick-id="${lblId}"]`;
-            }
-            let rect = cb.getBoundingClientRect();
-            if ((rect.width < 6 || rect.height < 6 || (typeof window !== "undefined" && window.getComputedStyle && window.getComputedStyle(cb).opacity === "0")) && assocLabel) {
-              const lRect = assocLabel.getBoundingClientRect();
-              if (lRect.width >= 6 && lRect.height >= 6) {
-                rect = lRect;
-              }
-            }
-            options.push({
-              id: optId,
-              label: lbl,
-              value: cb.value || lbl,
-              type: "checkbox",
-              checked: Boolean(cb.checked || cb.getAttribute("aria-checked") === "true"),
-              disabled: Boolean(cb.disabled || cb.getAttribute("aria-disabled") === "true"),
-              hidden: !isVisible(cb),
-              selector: `[data-sidekick-id="${optId}"]`,
-              labelSelector,
-              group: qText,
-              context: qText,
-              x: Math.round(rect.left + rect.width / 2),
-              y: Math.round(rect.top + rect.height / 2),
-            });
-          });
-        } else if (selects.length > 0) {
-          qType = "dropdown_native";
-          const sel = selects[0];
-          processedElements.add(sel);
-          const selId = `opt-${qId}-select`;
-          sel.setAttribute("data-sidekick-id", selId);
-          const optEls = Array.from(sel.querySelectorAll("option"));
-          optEls.forEach((o, idx) => {
-            if (o.value === "" && idx === 0) return; // skip placeholder
-            const optId = `opt-${qId}-val-${idx}`;
-            options.push({
-              id: optId,
-              label: SurveyDOMEngine.sanitize(o.innerText || o.textContent),
-              value: o.value,
-              type: "select_option",
-              selected: Boolean(o.selected),
-              disabled: Boolean(o.disabled),
-              hidden: false,
-              selector: `[data-sidekick-id="${selId}"]`,
-            });
-          });
-        } else if (customDropdowns.length > 0) {
-          qType = "dropdown_custom";
-          const dd = customDropdowns[0];
-          processedElements.add(dd);
-          const ddId = `opt-${qId}-combobox`;
-          dd.setAttribute("data-sidekick-id", ddId);
-          let optEls = Array.from(dd.querySelectorAll("[role='option']"));
-          if (optEls.length === 0 && dd.getAttribute("aria-controls")) {
-            const listbox = document.getElementById(dd.getAttribute("aria-controls"));
-            if (listbox) optEls = Array.from(listbox.querySelectorAll("[role='option']"));
-          }
-          optEls.forEach((o, idx) => {
-            const optId = `opt-${qId}-custom-${idx}`;
-            o.setAttribute("data-sidekick-id", optId);
-            options.push({
-              id: optId,
-              label: SurveyDOMEngine.sanitize(o.innerText || o.textContent),
-              value: o.getAttribute("data-value") || o.innerText.trim(),
-              type: "custom_option",
-              selected: o.getAttribute("aria-selected") === "true",
-              disabled: o.getAttribute("aria-disabled") === "true",
-              hidden: !isVisible(o),
-              selector: `[data-sidekick-id="${optId}"]`,
-            });
-          });
-        } else if (sliders.length > 0) {
-          qType = "slider";
-          const s = sliders[0];
-          processedElements.add(s);
-          const sId = `opt-${qId}-slider`;
-          s.setAttribute("data-sidekick-id", sId);
-          options.push({
-            id: sId,
-            label: qText || "Slider",
-            value: s.value || s.getAttribute("aria-valuenow") || "0",
-            min: s.min || s.getAttribute("aria-valuemin") || "0",
-            max: s.max || s.getAttribute("aria-valuemax") || "100",
-            step: s.step || "1",
-            type: "slider",
-            disabled: Boolean(s.disabled),
-            hidden: !isVisible(s),
-            selector: `[data-sidekick-id="${sId}"]`,
-          });
-        } else if (numericInputs.length > 0) {
-          qType = "numeric_input";
-          const ni = numericInputs[0];
-          processedElements.add(ni);
-          const niId = `opt-${qId}-number`;
-          ni.setAttribute("data-sidekick-id", niId);
-          options.push({
-            id: niId,
-            label: qText || "Number",
-            value: ni.value || "",
-            min: ni.min,
-            max: ni.max,
-            step: ni.step,
-            type: "number",
-            disabled: Boolean(ni.disabled),
-            hidden: !isVisible(ni),
-            selector: `[data-sidekick-id="${niId}"]`,
-          });
-        } else if (dateInputs.length > 0) {
-          qType = "date_input";
-          const di = dateInputs[0];
-          processedElements.add(di);
-          const diId = `opt-${qId}-date`;
-          di.setAttribute("data-sidekick-id", diId);
-          options.push({
-            id: diId,
-            label: qText || "Date",
-            value: di.value || "",
-            type: di.type,
-            disabled: Boolean(di.disabled),
-            hidden: !isVisible(di),
-            selector: `[data-sidekick-id="${diId}"]`,
-          });
-        } else if (fileInputs.length > 0) {
-          qType = "file_upload";
-          const fi = fileInputs[0];
-          processedElements.add(fi);
-          const fiId = `opt-${qId}-file`;
-          fi.setAttribute("data-sidekick-id", fiId);
-          options.push({
-            id: fiId,
-            label: qText || "File Upload",
-            type: "file",
-            accept: fi.accept || "*",
-            disabled: Boolean(fi.disabled),
-            hidden: !isVisible(fi),
-            selector: `[data-sidekick-id="${fiId}"]`,
-          });
-        } else if (switches.length > 0) {
-          qType = "switch_toggle";
-          const sw = switches[0];
-          processedElements.add(sw);
-          const swId = `opt-${qId}-switch`;
-          sw.setAttribute("data-sidekick-id", swId);
-          options.push({
-            id: swId,
-            label: SurveyDOMEngine.getOptionLabel(sw, container) || qText || "Switch",
-            checked: sw.getAttribute("aria-checked") === "true",
-            type: "switch",
-            disabled: Boolean(sw.disabled || sw.getAttribute("aria-disabled") === "true"),
-            selector: `[data-sidekick-id="${swId}"]`,
-          });
-        } else if (textInputs.length > 0) {
-          qType = "text_input";
-          const ti = textInputs[0];
-          processedElements.add(ti);
-          const tiId = `opt-${qId}-text`;
-          ti.setAttribute("data-sidekick-id", tiId);
-          const rect = ti.getBoundingClientRect();
-          options.push({
-            id: tiId,
-            label: qText || "Text response",
-            value: ti.value || "",
-            type: "text",
-            disabled: Boolean(ti.disabled),
-            hidden: !isVisible(ti),
-            selector: `[data-sidekick-id="${tiId}"]`,
-            x: Math.round(rect.left + rect.width / 2),
-            y: Math.round(rect.top + rect.height / 2),
-          });
-        }
-
-        if (!qText && options.length > 0) {
-          qText = container.getAttribute("name") || `Question ${questions.length + 1}`;
-        }
-
-        questions.push({
-          id: qId,
-          text: qText,
-          instructions,
-          type: qType,
-          required: isRequired,
-          validationError,
-          options,
-          selector: `[data-sidekick-qid="${qId}"]`,
-        });
-      }
-
-      // 3. Scan Standalone Ungrouped Radios
-      const standaloneInputs = Array.from(root.querySelectorAll('input[type="radio"]')).filter((el) => !processedElements.has(el));
-      const radioGroups = new Map();
-      for (const el of standaloneInputs) {
-        if (el.name) {
-          const list = radioGroups.get(el.name) || [];
-          list.push(el);
-          radioGroups.set(el.name, list);
-        }
-      }
-
-      for (const [name, radios] of radioGroups.entries()) {
-        const qId = `sq-radio-${questionCounter++}`;
-        const commonParent = radios[0]?.closest("fieldset, [role='radiogroup'], form, div") || radios[0]?.parentElement;
-        if (commonParent && !commonParent.getAttribute("data-sidekick-qid")) {
-          commonParent.setAttribute("data-sidekick-qid", qId);
-        }
-        const options = [];
-        radios.forEach((r, idx) => {
-          processedElements.add(r);
-          const optId = `opt-${qId}-${idx + 1}`;
-          r.setAttribute("data-sidekick-id", optId);
-          r.setAttribute("data-sidekick-qid", qId);
-          const lbl = SurveyDOMEngine.getOptionLabel(r, null);
-          let assocLabel = (r.id ? document.querySelector(`label[for="${CSS.escape(r.id)}"]`) : null) || (r.closest ? r.closest("label") : null);
-          let labelSelector = undefined;
-          if (assocLabel) {
-            const lblId = `${optId}-label`;
-            assocLabel.setAttribute("data-sidekick-id", lblId);
-            labelSelector = `[data-sidekick-id="${lblId}"]`;
-          }
-          let rect = r.getBoundingClientRect();
-          if ((rect.width < 6 || rect.height < 6 || (typeof window !== "undefined" && window.getComputedStyle && window.getComputedStyle(r).opacity === "0")) && assocLabel) {
-            const lRect = assocLabel.getBoundingClientRect();
-            if (lRect.width >= 6 && lRect.height >= 6) {
-              rect = lRect;
-            }
-          }
-          options.push({
-            id: optId,
-            label: lbl,
-            value: r.value || lbl,
-            type: "radio",
-            checked: Boolean(r.checked),
-            disabled: Boolean(r.disabled),
-            hidden: !isVisible(r),
-            selector: `[data-sidekick-id="${optId}"]`,
-            labelSelector,
-            group: name,
-            context: name,
-            x: Math.round(rect.left + rect.width / 2),
-            y: Math.round(rect.top + rect.height / 2),
-          });
-        });
-
-        questions.push({
-          id: qId,
-          text: `Question for ${name}`,
-          type: "single_choice_radio",
-          required: false,
-          options,
-          selector: `input[name="${CSS.escape(name)}"]`,
-        });
-      }
-
-      // 4. Scan Form Navigation Controls
-      const buttons = Array.from(targetRoot.querySelectorAll('button, input[type="button"], input[type="submit"], [role="button"], a.btn, a.button'));
-      if (targetRoot.id) {
-        const extButtons = Array.from((targetRoot.ownerDocument || document).querySelectorAll(`button[form="${CSS.escape(targetRoot.id)}"], input[form="${CSS.escape(targetRoot.id)}"]`));
-        for (const eb of extButtons) {
-          if (!buttons.includes(eb)) buttons.push(eb);
-        }
-      }
-      let nextButton = null;
-      let backButton = null;
-      let submitButton = null;
-
-      for (const btn of buttons) {
-        if (btn.disabled || !isVisible(btn)) continue;
-        const text = (btn.innerText || btn.textContent || btn.value || btn.getAttribute("aria-label") || "").trim().toLowerCase();
-
-        if (/\b(?:submit|finish|complete|done)\b/i.test(text)) {
-          const btnId = `sk-submit-${Date.now()}`;
-          btn.setAttribute("data-sidekick-id", btnId);
-          submitButton = {
-            id: btnId,
-            text,
-            isSubmit: true,
-            selector: `[data-sidekick-id="${btnId}"]`,
-          };
-        } else if (/\b(?:next|continue|proceed|forward|continue to next)\b/i.test(text)) {
-          const btnId = `sk-next-${Date.now()}`;
-          btn.setAttribute("data-sidekick-id", btnId);
-          nextButton = {
-            id: btnId,
-            text,
-            isSubmit: false,
-            selector: `[data-sidekick-id="${btnId}"]`,
-          };
-        } else if (/\b(?:back|prev|previous)\b/i.test(text)) {
-          const btnId = `sk-back-${Date.now()}`;
-          btn.setAttribute("data-sidekick-id", btnId);
-          backButton = {
-            id: btnId,
-            text,
-            selector: `[data-sidekick-id="${btnId}"]`,
-          };
-        }
-      }
-
-      const progressEl = targetRoot.querySelector ? targetRoot.querySelector(".progress, .progress-bar, [role='progressbar'], .survey-progress, .page-number") : root.querySelector(".progress, .progress-bar, [role='progressbar'], .survey-progress, .page-number");
-      let progress = "";
-      if (progressEl) {
-        progress = SurveyDOMEngine.sanitize(progressEl.innerText || progressEl.textContent || progressEl.getAttribute("aria-valuenow") || "");
-      }
-
-      // 5. Completion / Confirmation Recognition
-      let isCompleted = false;
-      let completionMessage = "";
-      const completionSelectors = [
-        ".thank-you", ".thankyou", ".completion-message", ".survey-completed",
-        ".survey-complete", ".confirmation-message", ".success-message",
-        ".alert-success", "[role='status'].complete", ".done-message"
-      ];
-      const compEl = (targetRoot.querySelector ? targetRoot.querySelector(completionSelectors.join(", ")) : null) || (root.querySelector ? root.querySelector(completionSelectors.join(", ")) : null);
-      const pageText = (root.body ? root.body.innerText || root.body.textContent : root.textContent || "").toLowerCase();
-      const completionRegex = /\b(?:thank\s+you\s+for\s+(?:completing|taking|submitting|your)|your\s+response\s+has\s+been\s+recorded|survey\s+complete|submission\s+received|all\s+done!?|feedback\s+submitted)\b/i;
-
-      if (compEl && isVisible(compEl)) {
-        isCompleted = true;
-        completionMessage = SurveyDOMEngine.sanitize(compEl.innerText || compEl.textContent);
-      } else if (questions.length === 0 && completionRegex.test(pageText)) {
-        isCompleted = true;
-        const match = pageText.match(completionRegex);
-        completionMessage = match ? match[0] : "Survey completion verified.";
-      }
-      const currentUrl = typeof window !== "undefined" ? (window.location?.href || "").toLowerCase() : "";
-      if (/\/(?:thank-?you|completed?|finish(?:ed)?|confirmation|submitted?)\b/.test(currentUrl)) {
-        isCompleted = true;
-      }
-
-      return {
-        questions,
-        nextButton,
-        backButton,
-        submitButton,
-        progress,
-        questionCount: questions.length,
-        isCompleted,
-        completionMessage: completionMessage || (isCompleted ? "Survey completed and verified." : ""),
-        completionEvidence: isCompleted ? { text: completionMessage || "Survey completed and verified.", url: currentUrl } : null,
-        selectedSurvey: selectedSurveyCandidate ? { id: selectedSurveyCandidate.id, title: selectedSurveyCandidate.title, selector: selectedSurveyCandidate.selector } : null,
-        surveyCandidates: discoveredCandidates.map((c) => ({ id: c.id, title: c.title, selector: c.selector, inputCount: c.inputCount, score: c.score })),
-        humanVerification,
-        loadingState,
-      };
-    }
-
-    /**
-     * Executes interaction with multi-strategy recovery on failure
-     */
-    static interactControl(params = {}) {
-      const { action, selector, value, text, optionId, labelSelector, strategy = "direct" } = params;
-
-      // Reacquire element with fallback logic for dynamic rerenders
-      let el = SurveyDOMEngine.reacquireElement(params);
-
-      if (!el) {
-        throw new Error(`Target control not found: ${selector || labelSelector || optionId || value}`);
-      }
-
-      if (el.disabled || el.getAttribute("aria-disabled") === "true") {
-        throw new Error(`Target control is disabled`);
-      }
-
-      if (typeof el.scrollIntoView === "function") {
-        try { el.scrollIntoView({ behavior: "instant", block: "center", inline: "center" }); } catch {}
-      }
-      if (typeof el.focus === "function") el.focus();
-
-      const tag = (el.tagName || "").toLowerCase();
-
-      // Sliders
-      if (action === "set_slider" || el.type === "range" || el.getAttribute("role") === "slider") {
-        const val = value !== undefined ? value : (text || 0);
-        const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement?.prototype || {}, "value")?.set;
-        if (nativeSetter) {
-          nativeSetter.call(el, String(val));
-        } else {
-          el.value = String(val);
-        }
-        el.setAttribute("aria-valuenow", String(val));
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
-        const verified = String(el.value) === String(val) || el.getAttribute("aria-valuenow") === String(val);
-        return { success: true, verified, value: el.value };
-      }
-
-      // Numeric inputs
-      if (action === "set_number" || (tag === "input" && (el.type === "number" || el.getAttribute("inputmode") === "numeric"))) {
-        const val = value !== undefined ? value : (text || 0);
-        const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement?.prototype || {}, "value")?.set;
-        if (nativeSetter) {
-          nativeSetter.call(el, String(val));
-        } else {
-          el.value = String(val);
-        }
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
-        return { success: true, verified: String(el.value) === String(val), value: el.value };
-      }
-
-      // Date inputs
-      if (action === "set_date" || (tag === "input" && ["date", "datetime-local", "month", "time"].includes(el.type))) {
-        const val = value !== undefined ? value : (text || "");
-        const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement?.prototype || {}, "value")?.set;
-        if (nativeSetter) {
-          nativeSetter.call(el, String(val));
-        } else {
-          el.value = String(val);
-        }
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
-        return { success: true, verified: String(el.value) === String(val), value: el.value };
-      }
-
-      // Switch toggles
-      if (action === "toggle_switch" || el.getAttribute("role") === "switch") {
-        const desired = params.desiredChecked !== undefined ? params.desiredChecked : (el.getAttribute("aria-checked") !== "true");
-        el.setAttribute("aria-checked", desired ? "true" : "false");
-        el.dispatchEvent(new Event("change", { bubbles: true }));
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        return { success: true, checked: el.getAttribute("aria-checked") === "true" };
-      }
-
-      // Dropdown Native
-      if (action === "select_option" || tag === "select") {
-        const select = tag === "select" ? el : el.closest("select");
-        if (select) {
-          const valOrText = value !== undefined ? value : (text || params.label);
-          const res = selectNativeOption(select, valOrText);
-          return {
-            success: res.success,
-            verified: res.verified !== false,
-            value: res.value,
-            text: res.text,
-            action: "select_option"
-          };
-        }
-      }
-
-      // Text Input
-      if (action === "type_text" || tag === "textarea" || (tag === "input" && el.type === "text")) {
-        const txt = text !== undefined ? text : (value || "");
-        const proto = tag === "textarea" ? window.HTMLTextAreaElement?.prototype : window.HTMLInputElement?.prototype;
-        const nativeSetter = Object.getOwnPropertyDescriptor(proto || {}, "value")?.set;
-        if (nativeSetter) {
-          nativeSetter.call(el, txt);
-        } else {
-          el.value = txt;
-        }
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
-        return { success: true, verified: el.value === txt, value: el.value };
-      }
-
-      // 0. State-Based Checkbox NOOP Fast-Path
-      if (action === "noop") {
-        const associatedInp = el.tagName === "LABEL" ? ((el.htmlFor ? document.getElementById(el.htmlFor) : null) || el.querySelector("input")) : null;
-        const isNowChecked = Boolean(
-          el.checked ||
-          el.getAttribute("aria-checked") === "true" ||
-          el.getAttribute("aria-selected") === "true" ||
-          (associatedInp && associatedInp.checked)
-        );
-        return {
-          success: true,
-          verified: true,
-          action: "noop",
-          target: selector || optionId || el.id || "",
-          expectedState: isNowChecked,
-          observedState: isNowChecked,
-          checked: isNowChecked,
-          value: el.value !== undefined ? el.value : undefined
-        };
-      }
-
-      // If checkbox already in desired state, do NOT click or toggle
-      if (action === "check" && (el.type === "checkbox" || el.getAttribute("role") === "checkbox")) {
-        const isAlreadyChecked = Boolean(el.checked || el.getAttribute("aria-checked") === "true");
-        if (isAlreadyChecked) {
-          return {
-            success: true,
-            verified: true,
-            action: "noop_already_checked",
-            target: selector || optionId || el.id || "",
-            expectedState: true,
-            observedState: true,
-            checked: true,
-            value: el.value !== undefined ? el.value : undefined
-          };
-        }
-      }
-      if (action === "uncheck" && (el.type === "checkbox" || el.getAttribute("role") === "checkbox")) {
-        const isAlreadyUnchecked = !Boolean(el.checked || el.getAttribute("aria-checked") === "true");
-        if (isAlreadyUnchecked) {
-          return {
-            success: true,
-            verified: true,
-            action: "noop_already_unchecked",
-            target: selector || optionId || el.id || "",
-            expectedState: false,
-            observedState: false,
-            checked: false,
-            value: el.value !== undefined ? el.value : undefined
-          };
-        }
-      }
-
-      // If radio already checked, do NOT click again unnecessarily
-      if ((action === "click" || action === "select") && (el.type === "radio" || el.getAttribute("role") === "radio")) {
-        const isAlreadyChecked = Boolean(el.checked || el.getAttribute("aria-checked") === "true");
-        if (isAlreadyChecked) {
-          return {
-            success: true,
-            verified: true,
-            action: "noop_already_selected",
-            target: selector || optionId || el.id || "",
-            expectedState: true,
-            observedState: true,
-            checked: true,
-            value: el.value !== undefined ? el.value : undefined
-          };
-        }
-      }
-
-      // Handle closed combobox expansion
-      if (el.getAttribute("role") === "combobox" && el.getAttribute("aria-expanded") !== "true") {
-        el.click();
-        el.setAttribute("aria-expanded", "true");
-      }
-
-      // Strategy 3: Keyboard interaction (Spacebar)
-      if (strategy === "keyboard") {
-        try {
-          el.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true }));
-          el.dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true, cancelable: true }));
-        } catch {}
-      }
-
-      // Strategy 2: Label click
-      if (strategy === "label" && labelSelector) {
-        try {
-          const lEl = document.querySelector(labelSelector);
-          if (lEl) {
-            lEl.click();
-            const nowChecked = Boolean(el.checked || el.getAttribute("aria-checked") === "true");
-            return {
-              success: true,
-              verified: action === "uncheck" ? !nowChecked : nowChecked,
-              action: "label_click",
-              target: labelSelector,
-              expectedState: action === "uncheck" ? false : true,
-              observedState: nowChecked,
-              checked: nowChecked,
-              value: el.value
-            };
-          }
-        } catch {}
-      }
-
-      // Standard pointer & mouse dispatch
-      const evtInit = { bubbles: true, cancelable: true, view: window };
-      let defaultPrevented = false;
-      try { el.dispatchEvent(new PointerEvent("pointerdown", evtInit)); } catch {}
-      try { el.dispatchEvent(new MouseEvent("mousedown", evtInit)); } catch {}
-      try { el.dispatchEvent(new PointerEvent("pointerup", evtInit)); } catch {}
-      try { el.dispatchEvent(new MouseEvent("mouseup", evtInit)); } catch {}
-
-      if (typeof el.click === "function") {
-        const clickEvent = new MouseEvent("click", evtInit);
-        const dispatched = el.dispatchEvent(clickEvent);
-        if (!dispatched || clickEvent.defaultPrevented) {
-          defaultPrevented = true;
-        } else {
-          el.click();
-        }
-      } else {
-        const clickEvent = new MouseEvent("click", evtInit);
-        const dispatched = el.dispatchEvent(clickEvent);
-        if (!dispatched || clickEvent.defaultPrevented) {
-          defaultPrevented = true;
-        }
-      }
-
-      if (!defaultPrevented) {
-        if (el.type === "radio") {
-          if (el.name) {
-            const rootEl = el.form || document;
-            rootEl.querySelectorAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`).forEach((r) => {
-              if (r !== el) {
-                r.checked = false;
-                r.setAttribute("aria-checked", "false");
-              }
-            });
-          }
-          el.checked = true;
-          el.setAttribute("aria-checked", "true");
-          el.dispatchEvent(new Event("change", { bubbles: true }));
-          el.dispatchEvent(new Event("input", { bubbles: true }));
-        } else if (el.type === "checkbox") {
-          if (action === "check") el.checked = true;
-          else if (action === "uncheck") el.checked = false;
-          else el.checked = !el.checked;
-          el.setAttribute("aria-checked", el.checked ? "true" : "false");
-          el.dispatchEvent(new Event("change", { bubbles: true }));
-          el.dispatchEvent(new Event("input", { bubbles: true }));
-        } else if (el.tagName === "LABEL" || el.querySelector("input")) {
-          const inp = (el.htmlFor ? document.getElementById(el.htmlFor) : null) || el.querySelector("input");
-          if (inp && !defaultPrevented) {
-            if (inp.type === "radio") {
-              if (inp.name) {
-                const rootEl = inp.form || document;
-                rootEl.querySelectorAll(`input[type="radio"][name="${CSS.escape(inp.name)}"]`).forEach((r) => {
-                  if (r !== inp) {
-                    r.checked = false;
-                    r.setAttribute("aria-checked", "false");
-                  }
-                });
-              }
-              inp.checked = true;
-              inp.setAttribute("aria-checked", "true");
-              inp.dispatchEvent(new Event("change", { bubbles: true }));
-              inp.dispatchEvent(new Event("input", { bubbles: true }));
-            } else if (inp.type === "checkbox") {
-              if (action === "check") inp.checked = true;
-              else if (action === "uncheck") inp.checked = false;
-              else inp.checked = !inp.checked;
-              inp.setAttribute("aria-checked", inp.checked ? "true" : "false");
-              inp.dispatchEvent(new Event("change", { bubbles: true }));
-              inp.dispatchEvent(new Event("input", { bubbles: true }));
-            }
-          }
-        } else if (el.getAttribute("role") === "option" || el.getAttribute("role") === "radio" || el.getAttribute("role") === "checkbox") {
-          const role = el.getAttribute("role");
-          if (role === "option") {
-            const listbox = el.closest("[role='listbox']") || el.parentElement;
-            if (listbox) {
-              listbox.querySelectorAll("[role='option']").forEach((sibling) => {
-                sibling.setAttribute("aria-selected", "false");
-              });
-            }
-            el.setAttribute("aria-selected", "true");
-            const container = el.closest(".dropdown, .custom-select, [role='combobox'], [role='listbox']") || el.parentElement;
-            const hiddenInput = container ? container.querySelector('input[type="hidden"]') : null;
-            if (hiddenInput) {
-              hiddenInput.value = el.getAttribute("data-value") || el.getAttribute("value") || el.innerText.trim();
-              hiddenInput.dispatchEvent(new Event("change", { bubbles: true }));
-              hiddenInput.dispatchEvent(new Event("input", { bubbles: true }));
-            }
-            const combobox = container ? (container.getAttribute("role") === "combobox" ? container : container.querySelector('[role="combobox"]')) : null;
-            if (combobox) {
-              combobox.setAttribute("aria-expanded", "false");
-            }
-          } else if (role === "radio") {
-            const group = el.closest("[role='radiogroup']") || el.parentElement;
-            if (group) {
-              group.querySelectorAll("[role='radio']").forEach((sib) => {
-                if (sib !== el) sib.setAttribute("aria-checked", "false");
-              });
-            }
-            el.setAttribute("aria-checked", "true");
-          } else if (role === "checkbox") {
-            const cur = el.getAttribute("aria-checked") === "true";
-            el.setAttribute("aria-checked", action === "check" ? "true" : (action === "uncheck" ? "false" : String(!cur)));
-          }
-          el.dispatchEvent(new Event("change", { bubbles: true }));
-          el.dispatchEvent(new Event("input", { bubbles: true }));
-        }
-      }
-
-      // Check whether el or any associated input is checked
-      const associatedInp = el.tagName === "LABEL" ? ((el.htmlFor ? document.getElementById(el.htmlFor) : null) || el.querySelector("input")) : null;
-      const isNowChecked = Boolean(
-        el.checked ||
-        el.getAttribute("aria-checked") === "true" ||
-        el.getAttribute("aria-selected") === "true" ||
-        (associatedInp && associatedInp.checked)
-      );
-
-      const expectedChecked = action === "uncheck" ? false : true;
-      const isVerified = (action === "uncheck") ? (!isNowChecked) : isNowChecked;
-
-      return {
-        success: !defaultPrevented,
-        verified: isVerified,
-        action: action || "click",
-        target: selector || optionId || el.id || "",
-        expectedState: expectedChecked,
-        observedState: isNowChecked,
-        checked: isNowChecked,
-        defaultPrevented,
-        value: el.value !== undefined ? el.value : undefined
-      };
-    }
-
-    static verifyQuestionState(questionId) {
-      let qEl = document.querySelector(`[data-sidekick-qid="${CSS.escape(questionId)}"]`);
-      if (!qEl) {
-        qEl = document.getElementById(questionId);
-      }
-
-      let inputs = qEl ? Array.from(qEl.querySelectorAll("input, select, textarea, [role='radio'], [role='checkbox'], [role='option'], [role='slider'], [role='switch']")) : [];
-      if (inputs.length === 0) {
-        inputs = Array.from(document.querySelectorAll(`[data-sidekick-qid="${CSS.escape(questionId)}"], input[data-sidekick-id^="opt-${CSS.escape(questionId)}-"]`));
-      }
-      if (!qEl && inputs.length === 0) return null;
-      const options = inputs.map((inp) => {
-        return {
-          id: inp.getAttribute("data-sidekick-id") || inp.id,
-          label: SurveyDOMEngine.getOptionLabel(inp, qEl),
-          value: inp.value !== undefined ? inp.value : inp.getAttribute("data-value"),
-          checked: Boolean(inp.checked || inp.getAttribute("aria-checked") === "true" || inp.getAttribute("aria-selected") === "true"),
-          selected: Boolean(inp.selected || inp.getAttribute("aria-selected") === "true"),
-          disabled: Boolean(inp.disabled || inp.getAttribute("aria-disabled") === "true"),
-        };
-      });
-
-      const selectEl = qEl.querySelector("select");
-      const textareaEl = qEl.querySelector("textarea, input[type='text'], input[type='number'], input[type='range'], input[type='date']");
-      const sliderEl = qEl.querySelector("input[type='range'], [role='slider']");
-      const errorEl = qEl.querySelector(".error, .error-message, [role='alert'], .invalid-feedback, .is-invalid");
-
-      return {
-        id: questionId,
-        options,
-        value: selectEl ? selectEl.value : (textareaEl ? textareaEl.value : (sliderEl ? (sliderEl.value || sliderEl.getAttribute("aria-valuenow")) : undefined)),
-        validationError: errorEl && isVisible(errorEl) ? SurveyDOMEngine.sanitize(errorEl.innerText || errorEl.textContent) : null,
-      };
-    }
-
-    static advancePage(actionType, selector) {
-      let btn = null;
-      if (selector) {
-        try { btn = document.querySelector(selector); } catch {}
-      }
-      if (!btn) {
-        const buttons = Array.from(document.querySelectorAll("button, input[type='button'], input[type='submit'], [role='button'], a.btn, a.button"));
-        const regex = actionType === "submit" ? /\b(?:submit|finish)\b/i : /\b(?:next|continue)\b/i;
-        btn = buttons.find((b) => regex.test(b.innerText || b.textContent || b.value || ""));
-      }
-      if (!btn) {
-        throw new Error(`Navigation button not found for action ${actionType}`);
-      }
-      if (btn.disabled || btn.getAttribute("aria-disabled") === "true") {
-        throw new Error(`Navigation button "${btn.innerText || actionType}" is currently disabled`);
-      }
-
-      const preUrl = window.location.href;
-      if (typeof btn.scrollIntoView === "function") {
-        try { btn.scrollIntoView({ behavior: "instant", block: "center", inline: "center" }); } catch {}
-      }
-      if (typeof btn.focus === "function") btn.focus();
-
-      const evtInit = { bubbles: true, cancelable: true, view: window };
-      try { btn.dispatchEvent(new PointerEvent("pointerdown", evtInit)); } catch {}
-      try { btn.dispatchEvent(new MouseEvent("mousedown", evtInit)); } catch {}
-      try { btn.dispatchEvent(new PointerEvent("pointerup", evtInit)); } catch {}
-      try { btn.dispatchEvent(new MouseEvent("mouseup", evtInit)); } catch {}
-
-      if (typeof btn.click === "function") btn.click();
-      else btn.dispatchEvent(new MouseEvent("click", evtInit));
-
-      return {
-        success: true,
-        advanced: true,
-        preUrl,
-      };
-    }
-  }
-
-  /**
-   * Survey Junkie Dashboard Parser & Launcher Engine
-   * Detects available surveys, parses reward points and estimated duration,
-   * calculates points-per-minute (PTS / MIN), and launches the optimal survey.
-   */
-  class SurveyJunkieDOMEngine {
-    static isSurveyJunkiePage() {
-      if (typeof window === "undefined" || !window.location) return false;
-      return /surveyjunkie\.com/i.test(window.location.hostname);
-    }
-
-    static scanDashboard(root = document) {
-      const cards = [];
-      const cardSelectors = [
-        "[data-qa*='survey-card']",
-        "[data-qa*='survey_card']",
-        ".survey-card",
-        ".dashboard-survey",
-        ".survey-item",
-        ".available-survey",
-        "[class*='survey-card']",
-        "[class*='SurveyCard']",
-        "div[role='listitem']:has(button)",
-        "article:has(button)"
-      ];
-
-      let foundCards = [];
-      for (const sel of cardSelectors) {
-        try {
-          const matches = Array.from(root.querySelectorAll(sel));
-          if (matches.length > 0) {
-            foundCards = matches;
-            break;
-          }
-        } catch {}
-      }
-
-      // Fallback: detect card-like blocks containing points text (e.g. "50 pts", "100 Points")
-      if (foundCards.length === 0) {
-        const allDivs = Array.from(root.querySelectorAll("div, article, section, a"));
-        foundCards = allDivs.filter((el) => {
-          const txt = el.innerText || el.textContent || "";
-          const hasPoints = /\b\d+\s*(?:pts|points)\b/i.test(txt);
-          const hasTime = /\b\d+\s*(?:min|mins|minutes)\b/i.test(txt);
-          const isNotTooBig = el.children.length < 15 && txt.length < 300 && txt.length > 10;
-          return hasPoints && hasTime && isNotTooBig;
-        });
-      }
-
-      let cardIndex = 1;
-      for (const card of foundCards) {
-        const text = card.innerText || card.textContent || "";
-        const ptsMatch = text.match(/(\d+)\s*(?:pts|points)/i) || text.match(/\b(?:earn|reward|for)\s*(\d+)\b/i);
-        const points = ptsMatch ? parseInt(ptsMatch[1], 10) : 50;
-
-        const minMatch = text.match(/(\d+)\s*(?:min|mins|minutes|m\b)/i) || text.match(/~?\s*(\d+)\s*m/i);
-        const minutes = minMatch ? parseInt(minMatch[1], 10) : 10;
-
-        const ptsPerMinute = parseFloat((points / Math.max(1, minutes)).toFixed(2));
-
-        let btn = card.querySelector("button, a.btn, a[href*='survey'], [role='button'], input[type='button'], a");
-        if (!btn && card.tagName.toLowerCase() === "a") {
-          btn = card;
-        }
-
-        const cardId = `sj-card-${cardIndex++}`;
-        card.setAttribute("data-sidekick-sj-card", cardId);
-
-        let btnSelector = `[data-sidekick-sj-card="${cardId}"]`;
-        if (btn && btn !== card) {
-          const btnId = `${cardId}-btn`;
-          btn.setAttribute("data-sidekick-id", btnId);
-          btnSelector = `[data-sidekick-id="${btnId}"]`;
-        }
-
-        cards.push({
-          id: cardId,
-          points,
-          minutes,
-          ptsPerMinute,
-          buttonSelector: btnSelector,
-          title: `Survey: ${points} pts / ${minutes} min (${ptsPerMinute} pts/min)`,
-          textSnippet: text.slice(0, 100).replace(/\s+/g, " ").trim(),
-        });
-      }
-
-      // Sort by best ROI (points-per-minute descending)
-      cards.sort((a, b) => b.ptsPerMinute - a.ptsPerMinute);
-
-      const isDashboard = cards.length > 0 || (typeof window !== "undefined" && (window.location?.pathname || "").includes("survey"));
-
-      return {
-        isDashboard,
-        totalFound: cards.length,
-        bestSurvey: cards[0] || null,
-        cards,
-      };
-    }
-
-    static launchSurvey(selectorOrCardId) {
-      let target = null;
-      if (typeof selectorOrCardId === "string" && selectorOrCardId.startsWith("[")) {
-        target = document.querySelector(selectorOrCardId);
-      } else {
-        target = document.querySelector(`[data-sidekick-sj-card="${selectorOrCardId}"] button, [data-sidekick-sj-card="${selectorOrCardId}"] a, [data-sidekick-id="${selectorOrCardId}-btn"], [data-sidekick-sj-card="${selectorOrCardId}"]`);
-      }
-      if (!target) {
-        throw new Error(`Survey Junkie target card not found: ${selectorOrCardId}`);
-      }
-      if (typeof target.scrollIntoView === "function") {
-        try { target.scrollIntoView({ behavior: "instant", block: "center" }); } catch {}
-      }
-      target.click();
-      return { success: true, launched: true };
-    }
-  }
-
   window.SludgeAuditor = SludgeAuditor;
   window.CancelationEngine = CancelationEngine;
-  window.SurveyDOMEngine = SurveyDOMEngine;
-  window.SurveyJunkieDOMEngine = SurveyJunkieDOMEngine;
+  window.__SIDEKICK_PRIVACY_HELPERS__ = {
+    sanitizeString,
+    sanitizeUrl,
+    isPaymentWidgetOrSensitiveField
+  };
 })();

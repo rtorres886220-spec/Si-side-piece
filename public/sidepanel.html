@@ -102,7 +102,7 @@
             <span class="isolation-desc">Sidekick will ONLY control tabs inside this group, keeping all other tabs safe.</span>
           </div>
           <label class="switch">
-            <input type="checkbox" id="isolationToggle" checked>
+            <input type="checkbox" id="isolationToggle">
             <span class="slider round"></span>
           </label>
         </div>
@@ -211,7 +211,7 @@
           <select id="modelSelect" class="flat-select">
             <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite (Only Model)</option>
           </select>
-          <span class="field-caption">Thinking Level: <strong>HIGH</strong> (Deep Reasoning enabled across all agents)</span>
+          <span class="field-caption">Thinking Level: <strong>Adaptive</strong> (<code>LOW</code> actions · <code>MEDIUM–HIGH</code> reasoning &amp; audits)</span>
         </div>
 
         <div class="drawer-actions">
@@ -246,6 +246,11 @@
           </button>
           <button id="doctorRunTestBtn" class="action-btn doctor-secondary-btn" type="button">
             🔄 Retest System
+          </button>
+        </div>
+        <div class="doctor-check-action-row">
+          <button id="doctorOpenCopilotBtn" class="doctor-item-action-btn" type="button">
+            Open Diagnostic Console (Ctrl+Shift+D)
           </button>
         </div>
 
@@ -409,7 +414,7 @@
     <div id="helpModal" class="app-modal hidden">
       <div class="modal-card">
         <div class="modal-header">
-          <span class="modal-title">Slash Command Cheat Sheet (26 Commands)</span>
+          <span class="modal-title">Slash Command Cheat Sheet</span>
           <button id="closeHelpModalBtn" class="modal-close-btn">&times;</button>
         </div>
         <div class="modal-search-row">
@@ -430,7 +435,7 @@
       </div>
     </div>
 
-    <!-- Hidden Diagnostic Copilot Overlay (Toggled via ` or ~) -->
+    <!-- Hidden Diagnostic Copilot Overlay (Toggled via Ctrl+Shift+D) -->
     <div id="diagnosticOverlay" class="diagnostic-overlay hidden" role="dialog" aria-modal="true" aria-label="System Diagnostic Copilot">
       <div class="diagnostic-backdrop" id="diagnosticBackdrop"></div>
       <div class="diagnostic-modal">
@@ -442,7 +447,7 @@
           <button id="closeDiagnosticBtn" class="diagnostic-close" type="button" aria-label="Close diagnostic copilot">&times;</button>
         </div>
         <div class="diagnostic-meta">
-          <span>Toggle with <code>`</code> or <code>~</code></span>
+          <span>Toggle with <code>Ctrl+Shift+D</code></span>
           <span id="diagnosticHealthStatus" class="diagnostic-ping">Checking server…</span>
         </div>
         <div id="diagnosticLog" class="diagnostic-log">
@@ -471,6 +476,8 @@
 
   <!-- 4K 3D Living Cosmos WebGL Engine -->
   <script src="cosmos.bundle.js"></script>
+  <script src="agents/core.js"></script>
+  <script src="agents/pipeline.bundle.js"></script>
   <script src="agents/doctor.js"></script>
   <script src="sidepanel.js"></script>
 </body>

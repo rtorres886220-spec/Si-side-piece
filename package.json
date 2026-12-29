@@ -6,8 +6,9 @@
   "scripts": {
     "dev": "tsx server.ts",
     "build:cosmos": "esbuild src/cosmosEngine.ts --bundle --minify --format=iife --outfile=public/cosmos.bundle.js",
-    "pack:extension": "npm run build:cosmos && tsx scripts/pack-extension.ts",
-    "build": "npm run build:cosmos && tsx scripts/pack-extension.ts && vite build",
+    "build:agents": "esbuild src/pipelineEntry.ts --bundle --minify --format=iife --outfile=public/agents/pipeline.bundle.js",
+    "pack:extension": "npm run build:cosmos && npm run build:agents && tsx scripts/pack-extension.ts",
+    "build": "npm run build:cosmos && npm run build:agents && tsx scripts/pack-extension.ts && vite build",
     "start": "node server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
@@ -17,15 +18,13 @@
     "test:tokens": "tsx scripts/test-token-optimization.ts",
     "test:audit": "tsx scripts/hard-validation-audit.ts",
     "test:red-team": "tsx scripts/production-red-team.ts",
-    "test:multi-agent": "tsx scripts/benchmark-multi-agent.ts",
-    "test:tabgroups": "tsx scripts/test-tabgroup-actionworker.ts",
     "test:scope": "tsx scripts/test-scope-resolution.ts",
     "test:pack": "tsx scripts/test-extension-packaging.ts",
     "test:apikey": "tsx scripts/test-api-key-verification.ts",
-    "test:routing": "tsx scripts/test-phase3-phase4-routing-reliability.ts",
-    "test:survey": "tsx scripts/test-survey-engine.ts",
     "test:doctor": "tsx scripts/test-doctor.ts",
-    "test": "npm run test:doctor && npm run test:apikey && npm run test:grounding && npm run test:benchmark && npm run test:tokens && npm run test:scope && npm run test:tabgroups && npm run test:multi-agent && npm run test:pack && npm run test:routing && npm run test:survey"
+    "test:chromebook": "npx --yes tsx --test scripts/test-chromebook-fixes.ts",
+    "test:pipeline": "npx --yes tsx --test scripts/test-flash-lite-pipeline.ts",
+    "test": "npm run test:chromebook && npm run test:pipeline && npm run test:doctor && npm run test:apikey && npm run test:grounding && npm run test:benchmark && npm run test:tokens && npm run test:scope && npm run test:pack"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

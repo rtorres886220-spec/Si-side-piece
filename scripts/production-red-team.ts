@@ -521,7 +521,7 @@ function runSuite8_RateLimitBurst() {
   for (let i = 0; i < 20; i++) {
     scheduler.recordOutcome({
       timestamp: Date.now(),
-      model: "gemini-3.1-flash-lite",
+      model: "gemini-3.5-flash-lite",
       durationMs: 95,
       isError: i > 14, // 5 simulated 429s
       errorType: i > 14 ? "429" : undefined

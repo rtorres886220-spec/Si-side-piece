@@ -5,18 +5,6 @@ console.log("=================================================================="
 console.log("  3D LIVING PARTICLE GLOBE: AUTHENTICITY & GEOMETRY VERIFICATION  ");
 console.log("==================================================================");
 
-// Mock DOM elements required for canvas creation in Node.js
-if (typeof document === "undefined") {
-  // Simple offscreen canvas mock for Node environment test
-  const { createCanvas } = (() => {
-    try {
-      return require("canvas");
-    } catch {
-      return { createCanvas: null };
-    }
-  })();
-}
-
 // 1. Verify Globe Architecture Generation
 const globeData = generateStellarArchitecture({
   sphereRadius: 42.0,

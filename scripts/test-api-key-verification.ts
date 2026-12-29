@@ -81,7 +81,6 @@ async function runAllTests() {
         <button id="toggleKeyVisibilityBtn"></button>
         <select id="modelSelect">
           <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite</option>
-          <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
         </select>
         <button id="saveSettingsBtn">Save</button>
         <span id="saveStatus"></span>
@@ -182,8 +181,7 @@ async function runAllTests() {
     verifyApiKey,
     VERIFY_ERROR_CATEGORIES,
     sanitizeKeyFromError,
-    DEFAULT_MODEL,
-    FALLBACK_MODEL
+    DEFAULT_MODEL
   } = sidepanel;
 
   assert(typeof verifyApiKey === 'function', 'verifyApiKey function is exported and accessible');
@@ -197,7 +195,7 @@ async function runAllTests() {
   // ---------------------------------------------------------------------------
   console.log('\n--- TEST 1: VALID API KEY & SUCCESSFUL GOOGLE RESPONSE ---');
   let fetchCallCount = 0;
-  (globalThis as any).fetch = async (url: string, opts: any) => {
+  (globalThis as any).fetch = async (_url: string, opts: any) => {
     fetchCallCount++;
     assert(opts.headers['x-goog-api-key'] === 'TEST_VALID_KEY_123', 'Passes correct API key in x-goog-api-key header');
     assert(opts.signal instanceof AbortSignal, 'Attaches finite AbortSignal to fetch request');
@@ -319,41 +317,16 @@ async function runAllTests() {
   assert(quotaResult.error.includes('quota') || quotaResult.error.includes('429'), 'Actionable message explains quota/rate limit');
 
   // ---------------------------------------------------------------------------
-  // TEST 6: Unavailable Model (HTTP 404 & Fallback)
+  // TEST 6: Unavailable Model (HTTP 404 — Single-Model Policy)
   // ---------------------------------------------------------------------------
-  console.log('\n--- TEST 6: UNAVAILABLE MODEL (404) & FALLBACK RESOLUTION ---');
+  console.log('\n--- TEST 6: UNAVAILABLE MODEL (404) SINGLE-MODEL POLICY ---');
   const calledModels: string[] = [];
   (globalThis as any).fetch = async (url: string) => {
     if (url.includes('gemini-3.5-flash-lite')) {
       calledModels.push('gemini-3.5-flash-lite');
-      return {
-        ok: false,
-        status: 404,
-        json: async () => ({
-          error: { code: 404, message: 'models/gemini-3.5-flash-lite is not found', status: 'NOT_FOUND' }
-        })
-      };
+    } else {
+      calledModels.push(url);
     }
-    if (url.includes('gemini-3.1-flash-lite')) {
-      calledModels.push('gemini-3.1-flash-lite');
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          candidates: [{ content: { parts: [{ text: 'hi' }] } }]
-        })
-      };
-    }
-    return { ok: false, status: 500 };
-  };
-
-  const fallbackResult = await verifyApiKey('KEY_WITH_PRIMARY_404', 'gemini-3.5-flash-lite');
-  assert(fallbackResult.valid === true, 'When primary model is 404, fallback model is tried and succeeds');
-  assert(fallbackResult.model === 'gemini-3.1-flash-lite', 'Verified model is set to fallback model');
-  assert(calledModels.includes('gemini-3.5-flash-lite') && calledModels.includes('gemini-3.1-flash-lite'), 'Tried primary model then fallback');
-
-  // Case where BOTH models return 404
-  (globalThis as any).fetch = async (url: string) => {
     return {
       ok: false,
       status: 404,
@@ -362,9 +335,11 @@ async function runAllTests() {
       })
     };
   };
-  const all404Result = await verifyApiKey('KEY_ALL_404', 'gemini-3.5-flash-lite');
-  assert(all404Result.valid === false, 'When all tried models return 404, result is valid: false');
-  assert(all404Result.category === VERIFY_ERROR_CATEGORIES.MODEL_UNAVAILABLE, 'Categorized as MODEL_UNAVAILABLE');
+
+  const single404Result = await verifyApiKey('KEY_ALL_404', 'gemini-3.5-flash-lite');
+  assert(single404Result.valid === false, 'When gemini-3.5-flash-lite returns 404, result is valid: false');
+  assert(single404Result.category === VERIFY_ERROR_CATEGORIES.MODEL_UNAVAILABLE, 'Categorized as MODEL_UNAVAILABLE');
+  assert(calledModels.length === 1 && calledModels[0] === 'gemini-3.5-flash-lite', 'Strictly checks gemini-3.5-flash-lite only with no unavailable fallback');
 
   // ---------------------------------------------------------------------------
   // TEST 7: Race Conditions & Superseded Requests
@@ -373,7 +348,6 @@ async function runAllTests() {
   const controllerA = new AbortController();
   const controllerB = new AbortController();
 
-  let requestACompleted: boolean = false;
   let requestBCompleted: boolean = false;
 
   (globalThis as any).fetch = async (_url: string, opts: any) => {
@@ -383,7 +357,6 @@ async function runAllTests() {
           reject(new DOMException('Aborted by newer request', 'AbortError'));
         });
         setTimeout(() => {
-          requestACompleted = true;
           resolve({ ok: true, status: 200, json: async () => ({}) });
         }, 500);
       });
@@ -424,7 +397,7 @@ async function runAllTests() {
   sidepanel.state.model = DEFAULT_MODEL;
 
   // Mock fetch to reject invalid key attempts
-  (globalThis as any).fetch = async (url: string, opts: any) => {
+  (globalThis as any).fetch = async (_url: string, opts: any) => {
     if (opts.headers['x-goog-api-key'] === 'BAD_NEW_KEY_THAT_FAILS') {
       return {
         ok: false,

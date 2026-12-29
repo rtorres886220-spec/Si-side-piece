@@ -28,7 +28,7 @@ async function runPackagingTestSuite() {
   const result = await validateAndPackExtension({ silent: true });
   assert(result.valid === true, "Packaging script completes with valid status");
   assert(result.manifestVersion === "1.1.3", "Manifest version is parsed correctly (v1.1.3)");
-  assert(result.fileCount >= 27, `Package contains all required files (found ${result.fileCount})`);
+  assert(result.fileCount >= 21, `Package contains all required files (found ${result.fileCount})`);
   assert(fs.existsSync("public/sidekick-extension.zip"), "Generated release ZIP exists at public/sidekick-extension.zip");
 
   // TEST 2: Deep ZIP Structure & Content Verification
@@ -46,17 +46,13 @@ async function runPackagingTestSuite() {
   assert(zipManifest.permissions.includes("sidePanel"), "ZIP manifest includes 'sidePanel' permission");
   assert(zipManifest.permissions.includes("tabGroups"), "ZIP manifest includes 'tabGroups' permission");
 
-  // Verify all 7 agent files in agents/ inside ZIP
+  // Verify privacy.js & active agent files inside ZIP
+  const privacyJsEntry = loadedZip.file("privacy.js");
+  assert(privacyJsEntry !== null, "ZIP archive contains privacy.js");
   const requiredAgents = [
-    "apiClient.js",
-    "coordinator.js",
-    "critic.js",
+    "core.js",
     "doctor.js",
-    "gate.js",
-    "retriever.js",
-    "router.js",
-    "surveyEngine.js",
-    "workers.js"
+    "pipeline.bundle.js"
   ];
   for (const ag of requiredAgents) {
     const entry = loadedZip.file(`agents/${ag}`);
@@ -102,7 +98,7 @@ async function runPackagingTestSuite() {
     // Scenario B: Missing agent module
     // Copy public dir to tempDir, but remove one agent
     fs.cpSync("public", path.join(tempDir, "public"), { recursive: true });
-    const victimAgent = path.join(tempDir, "public/agents/coordinator.js");
+    const victimAgent = path.join(tempDir, "public/agents/core.js");
     fs.unlinkSync(victimAgent);
 
     let failedAgent = false;
@@ -110,15 +106,15 @@ async function runPackagingTestSuite() {
       await validateAndPackExtension({ rootDir: tempDir, silent: true });
     } catch (e: any) {
       failedAgent = true;
-      assert(e.message.includes("coordinator.js"), "Missing agent file triggers explicit error naming the missing file");
+      assert(e.message.includes("core.js"), "Missing agent file triggers explicit error naming the missing file");
     }
     assert(failedAgent, "Packaging strictly fails when any agent module is missing");
 
     // Scenario C: Missing cosmos bundle
     const victimCosmos = path.join(tempDir, "public/cosmos.bundle.js");
     if (fs.existsSync(victimCosmos)) fs.unlinkSync(victimCosmos);
-    // restore coordinator.js first
-    fs.copyFileSync("public/agents/coordinator.js", victimAgent);
+    // restore core.js first
+    fs.copyFileSync("public/agents/core.js", victimAgent);
 
     let failedCosmos = false;
     try {

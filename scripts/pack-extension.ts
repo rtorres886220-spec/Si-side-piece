@@ -85,6 +85,7 @@ export async function validateAndPackExtension(options: {
     "content.js",
     "cosmos.bundle.js",
     "privacy.html",
+    "privacy.js",
   ];
 
   for (const relFile of rootRequiredFiles) {
@@ -106,7 +107,7 @@ export async function validateAndPackExtension(options: {
     );
   }
 
-  log(`[VALIDATION 2/5] All 8 core extension files verified (cosmos.bundle.js: ${cosmosStat.size} bytes)`);
+  log(`[VALIDATION 2/5] All ${rootRequiredFiles.length} core extension files verified (cosmos.bundle.js: ${cosmosStat.size} bytes)`);
 
   // 4. Validate HTML Script & Link References
   const sidepanelHtmlPath = path.join(publicDir, manifest.side_panel.default_path);
@@ -129,17 +130,11 @@ export async function validateAndPackExtension(options: {
 
   log(`[VALIDATION 3/5] sidepanel.html referenced scripts verified: ${referencedScripts.join(", ")}`);
 
-  // 5. Verify Multi-Agent Modules
+  // 5. Verify Agent Modules
   const requiredAgents = [
-    "apiClient.js",
-    "coordinator.js",
-    "critic.js",
+    "core.js",
     "doctor.js",
-    "gate.js",
-    "retriever.js",
-    "router.js",
-    "surveyEngine.js",
-    "workers.js",
+    "pipeline.bundle.js",
   ];
 
   const agentsDir = path.join(publicDir, "agents");
@@ -150,7 +145,7 @@ export async function validateAndPackExtension(options: {
   for (const agentFile of requiredAgents) {
     const full = path.join(agentsDir, agentFile);
     if (!fs.existsSync(full)) {
-      throw new Error(`[pack-extension] CRITICAL: Required multi-agent module missing: ${full}`);
+      throw new Error(`[pack-extension] CRITICAL: Required agent module missing: ${full}`);
     }
     const stat = fs.statSync(full);
     if (stat.size === 0) {
@@ -158,7 +153,24 @@ export async function validateAndPackExtension(options: {
     }
   }
 
-  log(`[VALIDATION 4/5] All 7 client-side multi-agent modules verified in public/agents/`);
+  const pipelineStat = fs.statSync(path.join(agentsDir, "pipeline.bundle.js"));
+  if (pipelineStat.size < 10000) {
+    throw new Error(
+      `[pack-extension] CRITICAL: agents/pipeline.bundle.js is unexpectedly small (${pipelineStat.size} bytes). Run 'npm run build:agents' first.`
+    );
+  }
+
+  // Drift check: ensure core.js enforces explicit purchase verbs before benign exemptions
+  const coreJsText = fs.readFileSync(path.join(agentsDir, "core.js"), "utf-8");
+  const verbIdx = coreJsText.indexOf("EXPLICIT_PURCHASE_VERBS.test(combined)");
+  const exemptIdx = coreJsText.indexOf("BENIGN_EXEMPTIONS.test(combined)");
+  if (verbIdx === -1 || exemptIdx === -1 || verbIdx > exemptIdx) {
+    throw new Error(
+      "[pack-extension] CRITICAL: Safety regression in public/agents/core.js — EXPLICIT_PURCHASE_VERBS must be checked before BENIGN_EXEMPTIONS."
+    );
+  }
+
+  log(`[VALIDATION 4/5] All ${requiredAgents.length} client-side agent modules verified in public/agents/ (pipeline.bundle.js: ${pipelineStat.size} bytes)`);
 
   // 6. Verify Icons & Fonts
   const requiredIcons = [16, 32, 48, 128];
@@ -277,7 +289,7 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
     );
   }
 
-  // Ensure all 7 agents are in the ZIP
+  // Ensure all required agents are in the ZIP
   for (const ag of requiredAgents) {
     const entry = reloadedZip.file(`agents/${ag}`);
     if (!entry) {

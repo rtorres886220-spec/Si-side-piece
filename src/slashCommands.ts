@@ -216,11 +216,11 @@ export const SLASH_COMMANDS: SlashCommandDef[] = [
     aliases: [],
     tier: 2,
     tierLabel: "Tier 2: Action, Data & Audio",
-    syntax: "/model [default | fallback]",
-    description: "Switch between 3.5 Flash-Lite and 3.1 Flash-Lite",
+    syntax: "/model [default]",
+    description: "Verify active model (gemini-3.5-flash-lite only)",
     category: "Utility",
-    example: "/model fallback",
-    argSuggestions: ["default", "fallback"]
+    example: "/model default",
+    argSuggestions: ["default"]
   },
   {
     id: "readaloud",

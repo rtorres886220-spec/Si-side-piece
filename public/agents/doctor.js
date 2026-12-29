@@ -29,6 +29,8 @@
   const RESTRICTED_SCHEMES = [
     "chrome://",
     "chrome-extension://",
+    "chrome-untrusted://",
+    "devtools://",
     "chrome-search://",
     "edge://",
     "brave://",
@@ -39,6 +41,23 @@
     "data:",
     "view-source:"
   ];
+
+  const API_VALIDATION_CACHE_KEY = "sidekickApiKeyValidation";
+  const API_VALIDATION_TTL_MS = 30 * 60 * 1000; // 30 minutes
+
+  function localKeyFingerprint(key) {
+    if (typeof globalThis !== "undefined" && globalThis.SidekickCore?.fingerprintApiKey) {
+      return globalThis.SidekickCore.fingerprintApiKey(key);
+    }
+    const s = String(key || "").trim();
+    if (!s) return "";
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return `k_${(h >>> 0).toString(16)}_${s.length}`;
+  }
 
   const SENSITIVE_AUTOMATION_DENYLIST = [
     "chase.com", "wellsfargo.com", "bankofamerica.com", "citibank.com",
@@ -71,7 +90,24 @@
      */
     async testApiKey(apiKey, options = {}) {
       const cleanKey = (apiKey || "").replace(/['"\s]/g, "").trim();
+      const model = "gemini-3.5-flash-lite";
+      const forceLive = options.forceLive === true;
+      const proxyUrl = String(options.proxyUrl || "").trim().replace(/\/+$/, "");
+
       if (!cleanKey) {
+        if (proxyUrl) {
+          return {
+            id: "api_key",
+            title: "Gemini Connection",
+            status: CHECK_STATUS.INFO,
+            valid: true,
+            model,
+            category: "USING_PROXY",
+            message: `Using configured Server Proxy (${proxyUrl}) instead of a local API key.`,
+            actionText: null,
+            actionId: null
+          };
+        }
         return {
           id: "api_key",
           title: "Gemini API Key",
@@ -84,29 +120,84 @@
         };
       }
 
-      if (!cleanKey.startsWith("AIzaSy")) {
+      if (!cleanKey.startsWith("AIza")) {
         return {
           id: "api_key",
           title: "Gemini API Key",
           status: CHECK_STATUS.WARN,
           valid: false,
           category: "SUSPICIOUS_KEY_FORMAT",
-          message: "API key does not start with standard prefix 'AIzaSy'. Verify your key from Google AI Studio.",
+          message: "API key does not start with standard prefix 'AIza'. Verify your key from Google AI Studio.",
           actionText: "Check Key Format",
           actionId: "OPEN_SETTINGS_KEY"
         };
       }
 
-      const model = options.model || "gemini-3.5-flash-lite";
+      const keyFp = localKeyFingerprint(cleanKey);
+
+      // Return cached validation result unless caller explicitly requested a live probe
+      if (!forceLive && typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
+        try {
+          const cachedWrap = await chrome.storage.local.get(API_VALIDATION_CACHE_KEY);
+          const cached = cachedWrap?.[API_VALIDATION_CACHE_KEY];
+          const cachedFp = cached?.keyFingerprint || cached?.fingerprint || "";
+          const cachedOk = cached?.ok !== undefined ? Boolean(cached.ok) : Boolean(cached?.valid);
+          if (cached && cachedFp === keyFp && cached.checkedAt && (Date.now() - cached.checkedAt < API_VALIDATION_TTL_MS)) {
+            return {
+              id: "api_key",
+              title: "Gemini API Key",
+              status: cachedOk ? CHECK_STATUS.PASS : (cached.category === "QUOTA_EXCEEDED" ? CHECK_STATUS.WARN : CHECK_STATUS.FAIL),
+              valid: Boolean(cached.valid !== undefined ? cached.valid : cachedOk),
+              model,
+              cached: true,
+              category: cached.category || (cachedOk ? "VALID" : "ERROR"),
+              message: cached.message || (cachedOk ? `Key verified recently (${model}).` : "API key validation previously failed. Click Retest System to retry."),
+              actionText: cachedOk ? null : "Retry Test",
+              actionId: cachedOk ? null : "TEST_API_KEY"
+            };
+          }
+        } catch {}
+        // Passive browsing check: do NOT burn API quota automatically on tab switches
+        return {
+          id: "api_key",
+          title: "Gemini API Key",
+          status: CHECK_STATUS.INFO,
+          valid: true,
+          model,
+          cached: false,
+          category: "UNVERIFIED_CACHE",
+          message: `API key saved locally (${model}). Open Doctor or click Retest System to verify live.`,
+          actionText: "Verify Now",
+          actionId: "TEST_API_KEY"
+        };
+      }
+
+      const saveCache = async (entry) => {
+        if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
+          try {
+            await chrome.storage.local.set({
+              [API_VALIDATION_CACHE_KEY]: {
+                keyFingerprint: keyFp,
+                checkedAt: Date.now(),
+                ...entry
+              }
+            });
+          } catch {}
+        }
+      };
+
       const controller = new AbortController();
       const timeoutMs = options.timeoutMs || 8000;
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
       try {
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${cleanKey}`;
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
         const res = await fetch(endpoint, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": cleanKey
+          },
           body: JSON.stringify({
             contents: [{ parts: [{ text: "hi" }] }]
           }),
@@ -115,8 +206,8 @@
         clearTimeout(timeoutId);
 
         if (res.ok) {
-          const data = await res.json().catch(() => ({}));
-          const hasCandidate = Boolean(data?.candidates?.[0]?.content?.parts?.length);
+          const msg = `Key verified successfully with Google AI Studio (${model}).`;
+          await saveCache({ ok: true, valid: true, category: "VALID", message: msg });
           return {
             id: "api_key",
             title: "Gemini API Key",
@@ -124,7 +215,7 @@
             valid: true,
             model,
             category: "VALID",
-            message: `Key verified successfully with Google AI Studio (${model}).`,
+            message: msg,
             actionText: null,
             actionId: null
           };
@@ -137,39 +228,61 @@
         } catch {}
         const rawErrMsg = errJson?.error?.message || res.statusText || "";
 
-        if (status === 400 || status === 403 || rawErrMsg.includes("API_KEY_INVALID") || rawErrMsg.includes("not valid")) {
+        if (status === 404 || rawErrMsg.includes("NOT_FOUND") || rawErrMsg.toLowerCase().includes("not found")) {
+          const msg = `The locked model ${model} is unavailable or not accessible for this API key.`;
+          await saveCache({ ok: false, valid: false, category: "MODEL_UNAVAILABLE", message: msg });
+          return {
+            id: "api_key",
+            title: "Gemini API Key",
+            status: CHECK_STATUS.FAIL,
+            valid: false,
+            model,
+            category: "MODEL_UNAVAILABLE",
+            message: msg,
+            actionText: "Retry Test",
+            actionId: "TEST_API_KEY"
+          };
+        }
+
+        if (status === 400 || status === 401 || status === 403 || rawErrMsg.includes("API_KEY_INVALID") || rawErrMsg.includes("not valid")) {
+          const msg = "API key was rejected by Google AI Studio. Please enter a valid API key.";
+          await saveCache({ ok: false, valid: false, category: "INVALID_KEY", message: msg });
           return {
             id: "api_key",
             title: "Gemini API Key",
             status: CHECK_STATUS.FAIL,
             valid: false,
             category: "INVALID_KEY",
-            message: "API key was rejected by Google AI Studio. Please enter a valid API key.",
+            message: msg,
             actionText: "Update API Key",
             actionId: "OPEN_SETTINGS_KEY"
           };
         }
 
         if (status === 429 || rawErrMsg.includes("RESOURCE_EXHAUSTED")) {
+          const msg = "API key is valid, but rate limit or quota is currently saturated. Pacing will handle backoff.";
+          await saveCache({ ok: false, valid: true, category: "QUOTA_EXCEEDED", message: msg });
           return {
             id: "api_key",
             title: "Gemini API Key",
             status: CHECK_STATUS.WARN,
             valid: true,
             category: "QUOTA_EXCEEDED",
-            message: "API key is valid, but rate limit or quota is currently saturated. Pacing will handle backoff.",
+            message: msg,
             actionText: "View Quota in AI Studio",
             actionId: "OPEN_AI_STUDIO_QUOTA"
           };
         }
 
+        const fallbackMsg = `Google API returned status ${status}: ${rawErrMsg.slice(0, 100)}`;
+        await saveCache({ ok: false, valid: false, category: `HTTP_${status}`, message: fallbackMsg });
         return {
           id: "api_key",
           title: "Gemini API Key",
           status: CHECK_STATUS.WARN,
           valid: false,
           category: `HTTP_${status}`,
-          message: `Google API returned status ${status}: ${rawErrMsg.slice(0, 100)}`,
+          message: fallbackMsg,
           actionText: "Retry Test",
           actionId: "TEST_API_KEY"
         };
@@ -212,7 +325,22 @@
 
       const urlLower = tab.url.toLowerCase();
 
-      // Check restricted internal schemes
+      // Check built-in Chrome PDF viewer & ChromeOS restricted schemes
+      if (urlLower.startsWith("chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai")) {
+        return {
+          id: "target_tab",
+          title: "Target Webpage",
+          status: CHECK_STATUS.WARN,
+          eligible: false,
+          category: "PDF_VIEWER_UNSUPPORTED",
+          currentUrl: tab.url,
+          message: "Chrome's built-in PDF viewer cannot be automated by extensions.",
+          actionText: "Open Test Webpage (Wikipedia)",
+          actionId: "OPEN_TEST_PAGE",
+          suggestedUrl: "https://en.wikipedia.org/wiki/Artificial_intelligence"
+        };
+      }
+
       for (const scheme of RESTRICTED_SCHEMES) {
         if (urlLower.startsWith(scheme)) {
           let specificHint = "Chrome security blocks extensions from automating internal browser pages.";
@@ -220,6 +348,10 @@
             specificHint = "You are currently on the extensions manager (chrome://extensions). Open a public webpage (e.g. Wikipedia) to automate.";
           } else if (urlLower.startsWith("chrome://newtab") || urlLower.startsWith("about:blank")) {
             specificHint = "This is a blank new tab. Navigate to any website to begin browsing.";
+          } else if (urlLower.startsWith("chrome-untrusted://")) {
+            specificHint = "ChromeOS system/untrusted viewer pages cannot be automated by extensions.";
+          } else if (urlLower.startsWith("devtools://")) {
+            specificHint = "DevTools windows cannot be automated.";
           }
 
           return {
@@ -276,6 +408,22 @@
             suggestedUrl: "https://en.wikipedia.org/wiki/Artificial_intelligence"
           };
         }
+      }
+
+      if (urlLower.includes("docs.google.com/document") || urlLower.includes("docs.google.com/presentation") || urlLower.includes("docs.google.com/spreadsheets")) {
+        return {
+          id: "target_tab",
+          title: "Target Webpage",
+          status: CHECK_STATUS.WARN,
+          eligible: true,
+          currentUrl: tab.url,
+          currentTitle: tab.title || "Google Docs Editor",
+          tabId: tab.id,
+          category: "CANVAS_EDITOR",
+          message: "Google Docs/Sheets/Slides use canvas rendering; automated clicking and text reading may be limited.",
+          actionText: null,
+          actionId: null
+        };
       }
 
       return {
@@ -382,7 +530,7 @@
      * 4. Test CDP Hardware Debugger Availability
      * Tests ephemeral attach/detach to detect whether F12 DevTools or another debugger has locked CDP.
      */
-    async testDebugger(tabId, tabUrl = "") {
+    async testDebugger(tabId, tabUrl = "", options = {}) {
       if (!tabId || typeof chrome === "undefined" || !chrome.debugger) {
         return {
           id: "cdp_debugger",
@@ -390,9 +538,35 @@
           status: CHECK_STATUS.INFO,
           mode: "DOM_FALLBACK",
           category: "NO_DEBUGGER_API",
-          message: "chrome.debugger API not available. Will use 11-event DOM synthetic fallback.",
+          message: "chrome.debugger API not available. Will use DOM synthetic fallback.",
           actionText: null,
           actionId: null
+        };
+      }
+
+      if (options.isDebuggerBusy) {
+        return {
+          id: "cdp_debugger",
+          title: "Hardware CDP Controller",
+          status: CHECK_STATUS.INFO,
+          mode: "IN_USE",
+          category: "ACTIVE_TASK",
+          message: "Debugger currently active for running task.",
+          actionText: null,
+          actionId: null
+        };
+      }
+
+      if (options.allowLiveProbe === false) {
+        return {
+          id: "cdp_debugger",
+          title: "Hardware CDP Controller",
+          status: CHECK_STATUS.INFO,
+          mode: "STANDBY",
+          category: "STANDBY_NO_FLASH",
+          message: "On standby (auto-probe skipped on tab switch so the debugging bar never flashes).",
+          actionText: "Test Now",
+          actionId: "TEST_DEBUGGER"
         };
       }
 
@@ -425,7 +599,6 @@
           });
         });
 
-        // Detach immediately
         try {
           await new Promise((resolve) => {
             chrome.debugger.detach(target, () => resolve(true));
@@ -444,6 +617,19 @@
         };
       } catch (err) {
         const errMsg = err?.message || "";
+        const lower = errMsg.toLowerCase();
+        if (lower.includes("policy") || lower.includes("enterprise") || lower.includes("administrator")) {
+          return {
+            id: "cdp_debugger",
+            title: "Hardware CDP Controller",
+            status: CHECK_STATUS.WARN,
+            mode: "DOM_FALLBACK",
+            category: "MANAGED_POLICY_BLOCKED",
+            message: "Your school/work administrator policy blocks the debugger permission. DOM fallback remains available.",
+            actionText: null,
+            actionId: null
+          };
+        }
         const isLockedByDevTools = errMsg.includes("Another debugger") || errMsg.includes("already attached");
         if (isLockedByDevTools) {
           return {
@@ -452,7 +638,7 @@
             status: CHECK_STATUS.INFO,
             mode: "DOM_SYNTHETIC_FALLBACK",
             category: "DEVTOOLS_OPEN",
-            message: "F12 DevTools is open on target tab. Sidekick will use trusted 11-event synthetic pointer fallback.",
+            message: "F12 DevTools is open on target tab (or an active run is attached). DOM synthetic fallback ready.",
             actionText: "Close F12 for CDP",
             actionId: "INFO_DEVTOOLS"
           };
@@ -464,7 +650,7 @@
           status: CHECK_STATUS.INFO,
           mode: "DOM_FALLBACK",
           category: "ATTACH_ERROR",
-          message: `Debugger attach note: ${errMsg.slice(0, 80)}. 11-event DOM synthetic actions ready.`,
+          message: `Debugger attach note: ${errMsg.slice(0, 80)}. DOM synthetic actions ready.`,
           actionText: null,
           actionId: null
         };
@@ -500,7 +686,7 @@
         keyPresent,
         configuredModel,
         category: "OK",
-        message: hasStorage ? "Local encrypted storage verified. MV3 manifest permissions intact." : "Storage API unavailable.",
+        message: hasStorage ? "Stored locally in Chrome extension storage on this device profile (not encrypted with a custom passphrase)." : "Storage API unavailable.",
         actionText: null,
         actionId: null
       };
@@ -522,16 +708,22 @@
       // 1. Storage & Key check
       const permCheck = await this.checkStorageAndPermissions();
       let apiKey = options.apiKey;
-      if (!apiKey && typeof chrome !== "undefined" && chrome.storage) {
+      let proxyUrl = options.proxyUrl || "";
+      if (typeof chrome !== "undefined" && chrome.storage) {
         try {
-          const res = await chrome.storage.local.get("gemini_sidekick_api_key");
-          apiKey = res?.gemini_sidekick_api_key;
+          const res = await chrome.storage.local.get(["gemini_sidekick_api_key", "gemini_sidekick_proxy_url"]);
+          if (!apiKey) apiKey = res?.gemini_sidekick_api_key;
+          if (!proxyUrl) proxyUrl = res?.gemini_sidekick_proxy_url || "";
         } catch {}
       }
 
-      // 2. Parallel check runs
+      // 2. Parallel check runs (passive preflight skips live API ping & live debugger attach unless explicitly requested)
       const [apiKeyCheck, tabCheck] = await Promise.all([
-        this.testApiKey(apiKey, { model: permCheck.configuredModel }),
+        this.testApiKey(apiKey, {
+          model: permCheck.configuredModel,
+          proxyUrl,
+          forceLive: options.forceLive === true
+        }),
         Promise.resolve(this.checkTabEligibility(activeTab))
       ]);
 
@@ -554,7 +746,10 @@
       if (tabCheck.eligible && activeTab && activeTab.id) {
         [contentScriptCheck, debuggerCheck] = await Promise.all([
           this.pingContentScript(activeTab.id),
-          this.testDebugger(activeTab.id, activeTab.url)
+          this.testDebugger(activeTab.id, activeTab.url, {
+            allowLiveProbe: options.allowLiveDebuggerProbe === true,
+            isDebuggerBusy: options.isDebuggerBusy === true
+          })
         ]);
       }
 

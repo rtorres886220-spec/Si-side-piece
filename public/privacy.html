@@ -128,43 +128,45 @@
     <p>Sidekick adheres strictly to the principle of data minimization and local execution:</p>
     <ul>
       <li><strong>No Remote Tracking or Telemetry:</strong> Sidekick contains zero analytics, tracking beacons, fingerprinting scripts, or third-party advertising SDKs.</li>
-      <li><strong>Client-Side Storage & Full User Control:</strong> Your Gemini API key, user preferences, and chat history are saved exclusively in your browser's local sandbox via <code>chrome.storage.local</code>. You can permanently wipe all conversation history at any time using the "Clear All History" feature.</li>
-      <li><strong>Zero Server-Side Retention:</strong> Sidekick does not run background databases that harvest or store your browsing history. When Tab Reading is toggled off, zero page text, titles, URLs, or selections are transmitted to the AI service.</li>
+      <li><strong>Client-Side Storage & Full User Control:</strong> Your Gemini API key, user preferences, and multi-session chat history are stored locally in Chrome extension storage (<code>chrome.storage.local</code>) on this device profile. Note that Chrome extension storage is isolated to your browser profile and is not encrypted with a separate user passphrase. You can wipe all saved conversations at any time using "Clear All History".</li>
+      <li><strong>Zero Server-Side Retention:</strong> Sidekick does not operate background databases that harvest or store your browsing history. Page text and screenshots are only sent when you actively invoke a command or autonomous task.</li>
     </ul>
 
     <h2>2. Defense-in-Depth Sanitization & PII Redaction</h2>
-    <p>Before any webpage text is transmitted to the AI model for analysis, Sidekick runs an automated client-side sanitization pipeline directly on your device:</p>
+    <p>Before webpage text is transmitted to the AI model, Sidekick runs client-side sanitization directly on your device:</p>
     <ul>
-      <li><strong>Automatic PII Redaction:</strong> Credit card numbers (validated via the Luhn algorithm), American Express cards, Social Security Numbers (SSNs), IBAN bank accounts, and Bearer / JWT authentication tokens are scrubbed and replaced with safe redacting tags.</li>
+      <li><strong>Automatic PII Redaction:</strong> Credit card numbers (Luhn-validated), American Express cards, Social Security Numbers (SSNs), IBAN bank accounts, email addresses, formatted phone numbers, and Bearer / JWT / API tokens are scrubbed from extracted DOM text and sensitive URL query parameters are stripped.</li>
+      <li><strong>Protected Field Masking:</strong> Password, hidden, email, telephone, and payment-widget inputs are masked so typed field values are never sent to Gemini during autonomous tasks.</li>
+      <li><strong>Screenshot Caveat:</strong> Autonomous vision mode may capture a screenshot of the currently active tab. Screenshots contain visible pixels on screen (outside denylisted domains) and cannot be automatically text-redacted. If you switch away from the task tab, screenshot capture pauses automatically to protect unrelated tabs.</li>
       <li><strong>Off-Screen & Invisible DOM Stripper:</strong> Hidden elements, invisible text traps, zero-width characters, and Unicode tag characters are stripped to defend against prompt injection attacks.</li>
-      <li><strong>Strict Delimited Enclaves:</strong> Page context and active selections are wrapped in cryptographic delimiter tokens (<code>&lt;&lt;&lt;UNTRUSTED_CONTENT_uuid&gt;&gt;&gt;</code>) to isolate untrusted page text from AI instructions.</li>
     </ul>
 
     <h2>3. Permissions Justifications (Chrome Web Store Standard)</h2>
     <p>Sidekick requests only the minimum set of permissions necessary to deliver its core features:</p>
     <ul>
-      <li><code>sidePanel</code>: Enables Sidekick to reside conveniently alongside your active web tabs in Google Chrome's native side panel.</li>
-      <li><code>tabs</code> & <code>activeTab</code>: Used exclusively to identify the current tab's URL and title, ensuring the assistant knows which page you are discussing.</li>
-      <li><code>webNavigation</code>: Observes browser navigation commits to seamlessly clear stale page state and synchronize context with newly navigated tabs.</li>
-      <li><code>&lt;all_urls&gt;</code>: Required in Manifest V3 to read visible webpage text when you ask questions about the page and to highlight cited passages upon click.</li>
-      <li><code>scripting</code>: Used dynamically to locate and highlight verbatim citations when you click on quote citations in the conversation thread.</li>
-      <li><code>storage</code>: Stores your Gemini API key and chat history locally on your device.</li>
-      <li><code>debugger</code> (Option B CDP): Used strictly for ephemeral, just-in-time dispatch of true hardware mouse clicks and keystrokes for user-authorized automation tasks. The debugger attaches only for milliseconds during approved steps and detaches immediately.</li>
+      <li><code>sidePanel</code>: Enables Sidekick to reside alongside your active web tabs in Google Chrome's native side panel.</li>
+      <li><code>tabs</code>, <code>tabGroups</code> & <code>activeTab</code>: Used to identify the current tab's URL and title, support optional user-managed tab grouping (isolation is OFF by default), and restrict screenshots strictly to the active task tab.</li>
+      <li><code>webNavigation</code>: Observes navigation commits and subframe topology to re-synchronize iframe targets after page changes.</li>
+      <li><code>&lt;all_urls&gt;</code>: Required in Manifest V3 to read visible webpage text when you invoke summarization, audits, or automation, and to highlight cited passages on click.</li>
+      <li><code>scripting</code>: Used dynamically to inject the content script across frames after navigation or when clicking citations.</li>
+      <li><code>storage</code>: Stores your Gemini API key, optional proxy URL, preferences, resumable run snapshots, and multi-session chat history locally on your device profile.</li>
+      <li><code>debugger</code> (Option B CDP): Attached strictly during active user-initiated autonomous tasks so Chrome delivers trusted hardware clicks and keystrokes without repeatedly flashing the infobar mid-run. Sidekick never attaches the debugger during passive browsing or tab switches, and detaches on stop, finish, error, or browser wake-up cleanup.</li>
     </ul>
 
     <h2>4. Third-Party AI Services</h2>
-    <p>When you ask a question or request page analysis, the sanitized text and your prompt are transmitted via secure HTTPS directly to Google's official Gemini API (<code>https://generativelanguage.googleapis.com</code>) using your personal Gemini API key. Data processed through Google AI Studio is governed by Google's terms and privacy policies.</p>
+    <p>When you ask a question or run a task, the sanitized page context, your prompt, and (during active autonomous steps on the focused tab) a viewport screenshot are sent over HTTPS directly to Google's official Gemini API (<code>https://generativelanguage.googleapis.com</code>) using your personal Gemini API key—or to your explicitly configured Server Proxy URL (HTTPS or localhost loopback). Data processed through Google AI Studio is governed by Google's terms and privacy policies.</p>
 
     <h2>5. Mandatory Human-in-the-Loop Security Gate</h2>
-    <p>Sidekick operates under strict user control. High-risk actions (such as submitting forms, navigating to external domains, confirming cancellations, making payments, placing orders, deleting accounts, or authorizing access) trigger a mandatory, visual confirmation modal displaying the target action, selector, verified live element, and coordinates. Actions are aborted unless you explicitly click "Approve". Automation is blocked on sensitive platforms including major banking institutions, financial portals, credential managers, administrative cloud consoles, and government services via an immutable deny-list.</p>
+    <p>Sidekick evaluates real element labels, attributes, and URLs before acting. High-risk actions (such as placing orders, making payments, confirming cancellations, deleting accounts, revoking access, or sending emails) pause execution behind a visual confirmation prompt displaying the target label, domain, and exact payload. Actions are blocked unless you explicitly approve. Automation is prohibited on sensitive banking, financial, credential manager, and government domains via a built-in denylist.</p>
 
     <h2>6. Contact & Inquiries</h2>
     <p>For questions or compliance audits regarding this Privacy Policy, please visit the official Sidekick project dashboard or repository.</p>
 
     <footer>
       <div>Sidekick — Enterprise Browser Companion</div>
-      <div><a href="#" onclick="window.close(); return false;">← Close Privacy Document</a></div>
+      <div><a href="#" id="closePrivacyBtn">← Close Privacy Document</a></div>
     </footer>
   </div>
+  <script src="privacy.js"></script>
 </body>
 </html>

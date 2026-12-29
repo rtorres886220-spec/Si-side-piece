@@ -12,19 +12,22 @@ This report provides an exhaustive, component-by-component audit of all agents, 
 
 ---
 
-## 1. Master Agent Configuration Matrix
+## 1. Master Agent Configuration Matrix (Live Runtime — Single-Model `gemini-3.5-flash-lite`)
 
-| Agent / Sub-System | Primary Model | Fallback Model | Temp | Top P | Thinking Level | Response Format | Tool / Function Mode |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Mechanical Bypass** | *Zero-LLM (Regex)* | N/A | N/A | N/A | N/A | Direct DOM Action | Pure Deterministic (0ms) |
-| **Deterministic Router** | *Zero-LLM / Grammar* | `gemini-3.1-flash-lite` | `0.1 – 0.5` | `0.95` | `LOW` / `HIGH` | `application/json` | Schema-constrained JSON |
-| **Discrete Retriever** | *Heuristic Indexer* | N/A | N/A | N/A | N/A | Text / Section Chunks | Token-budgeted windowing |
-| **Action Worker** | `gemini-3.5-flash-lite` | `gemini-3.1-flash-lite` | `0.1 – 0.2` | `0.95` | `LOW` | `application/json` or Tool Call | Element `[#ID]` + CDP Tools |
-| **Answer Worker** | `gemini-3.5-flash-lite` | `gemini-3.1-flash-lite` | `0.1 – 0.2` | `0.95` | `LOW` | `application/json` | `finish_task` with receipts |
-| **Transform Worker** | `gemini-3.5-flash-lite` | `gemini-3.1-flash-lite` | `0.5 – 0.7` | `0.95` | `LOW` / `HIGH` | `application/json` | Open synthesis Markdown |
-| **Deterministic Invariant Gate** | *Zero-LLM Invariant* | N/A | N/A | N/A | N/A | Boolean / Audit Code | Hard regex & AST checks |
-| **Critic Verifier** | `gemini-3.5-flash-lite` | `gemini-3.1-flash-lite` | `0.1 – 0.2` | `0.95` | `LOW` | `application/json` | One-shot targeted repair |
-| **Server Unified Orchestrator** | `gemini-3.5-flash-lite` | Cascade (see §8) | `0.5` | `0.95` | `HIGH` | Tool / JSON | `AUTO` Multi-tool dispatch |
+| Agent / Sub-System | Live Module(s) | Temp | Thinking Level | `maxOutputTokens` | Response Format | Execution Mode |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Mechanical Bypass** | `pipeline.bundle.js` (`routeUserRequest`) | N/A | N/A | N/A | Direct DOM Action | Zero-LLM (0ms) |
+| **Deterministic Router** | `pipeline.bundle.js` (`src/deterministicRouter.ts`) | `0.0` | `LOW` | `2048` | Structured Intent | Regex fast-path → optional LLM |
+| **Adaptive Retriever** | `pipeline.bundle.js` (`src/adaptiveEvidenceRetriever.ts`) | N/A | N/A | N/A | Token-budgeted chunks | Zero-LLM heuristic indexer |
+| **Action Worker (Normal)** | `background.js` + `core.js` | `0.1` | `LOW` | `2048` | `application/json` (`AGENT_DECISION_RESPONSE_SCHEMA`) | Live `[tag_id]` + CDP tools |
+| **Action Worker (Recovery / Modal)** | `background.js` + `core.js` | `0.1` | `MEDIUM` | `4096` | `application/json` (`AGENT_DECISION_RESPONSE_SCHEMA`) | Recovery + conditional vision |
+| **Answer Worker (Factual Q&A)** | `background.js` + `pipeline.bundle.js` + `server.ts` | `0.1` | `MEDIUM` (`HIGH` deep audit) | `4096` (`6144` deep) | `application/json` (`finish_task`) | Grounded receipts + verbatim quotes |
+| **Transform / Conversational** | `background.js` + `server.ts` | `0.5` | `LOW` | `2048–4096` | Text / JSON | Voice persona separated from grounding |
+| **Deterministic Invariant Gate** | `core.js` (`validateActionInvariants`) + `pipeline.bundle.js` | N/A | N/A | N/A | Boolean / Audit Report | Zero-LLM hard checks |
+| **Critic Verifier (1-shot repair)** | `background.js` + `pipeline.bundle.js` | `0.0` | `MEDIUM` | `4096` | `application/json` | Max 1 targeted repair call |
+| **Server Proxy & Orchestrator** | `server.ts` (`@google/genai` Interactions API) | Per-role | Adaptive (`low`–`high`) | Per-role | JSON / Tool / Text | Single-model retry w/ backoff |
+
+> **Runtime Note:** Client-side agent modules live in `public/agents/core.js`, `public/agents/doctor.js`, and the esbuild-compiled shared bundle `public/agents/pipeline.bundle.js` (built from `src/pipelineEntry.ts`). Legacy docs referencing separate `router.js`, `retriever.js`, `workers.js`, `gate.js`, `critic.js`, or `apiClient.js` files are superseded by this unified bundle architecture.
 
 ---
 
@@ -66,7 +69,7 @@ This report provides an exhaustive, component-by-component audit of all agents, 
 * **Files:** `/public/agents/workers.js`, `/src/actionResolver.ts`
 * **Role:** Directs physical browser automation via Chrome DevTools Protocol (CDP).
 * **Settings:**
-  * **Primary Model:** `gemini-3.5-flash-lite` (Fallback: `gemini-3.1-flash-lite`).
+  * **Primary Model:** `gemini-3.5-flash-lite` (single-model policy).
   * **Temperature:** `0.1` (Required for deterministic coordinate targeting).
   * **Top P:** `0.95`.
   * **Thinking Level:** `LOW`.
@@ -84,7 +87,7 @@ This report provides an exhaustive, component-by-component audit of all agents, 
 * **Files:** `/public/agents/workers.js`, `/src/groundingEngine.ts`
 * **Role:** Answers factual queries with verifiable proof and verbatim quote receipts.
 * **Settings:**
-  * **Primary Model:** `gemini-3.5-flash-lite` (Fallback: `gemini-3.1-flash-lite`).
+  * **Primary Model:** `gemini-3.5-flash-lite` (single-model policy).
   * **Temperature:** `0.1` (Crucial to eliminate hallucinated numbers/dates).
   * **Top P:** `0.95`.
   * **Thinking Level:** `LOW`.
@@ -111,7 +114,7 @@ This report provides an exhaustive, component-by-component audit of all agents, 
 * **Files:** `/public/agents/workers.js`
 * **Role:** Summarization, translation, code refactoring, opinion breakdowns, deal evaluations ("is this worth it?").
 * **Settings:**
-  * **Primary Model:** `gemini-3.5-flash-lite` (Fallback: `gemini-3.1-flash-lite`).
+  * **Primary Model:** `gemini-3.5-flash-lite` (single-model policy).
   * **Temperature:** `0.5 – 0.7` (Permits stylistic versatility and cognitive reasoning).
   * **Top P:** `0.95`.
   * **Thinking Level:** `LOW` or `HIGH` depending on analytical complexity.
@@ -158,7 +161,7 @@ This report provides an exhaustive, component-by-component audit of all agents, 
 * **Backoff Multiplier:** `2x` exponential backoff.
 * **Jitter Formula:** $\pm 25\%$ randomized spread (`(Math.random() - 0.5) * 0.5 * delayMs`).
 * **Transient Status Codes:** `429` (Rate Limit) and `503` (Service Unavailable).
-* **Non-Persisted Failover:** If retries exhaust on primary model, attempts one emergency call to `gemini-3.1-flash-lite` without overwriting user settings.
+* **Single-Model Policy:** Strictly uses `gemini-3.5-flash-lite`. If retries exhaust or the model is unavailable, surfaces the error directly without switching models.
 
 ---
 
@@ -166,6 +169,6 @@ This report provides an exhaustive, component-by-component audit of all agents, 
 
 1. **Temperature Synchronization:** Ensure all action-oriented workers remain locked at `0.1 – 0.2` to eliminate hallucinated target coordinates and invalid integer IDs.
 2. **Thinking Level Alignment:** Keep `thinkingLevel: "LOW"` for real-time interactive DOM actions (<500ms TTFT), and reserve `thinkingLevel: "HIGH"` for complex deep multi-table evidence auditing.
-3. **Status:** Pipeline configurations, invariants, and fallback models are verified and active across all endpoints.
+3. **Status:** Pipeline configurations and invariants are locked to `gemini-3.5-flash-lite`.
 
 *Awaiting next instructions.*

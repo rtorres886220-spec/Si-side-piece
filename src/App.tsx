@@ -13,11 +13,7 @@ import {
   Sliders,
   Clock,
   Plus,
-  ArrowUp,
   ArrowUpRight,
-  Square,
-  Activity,
-  Power,
   X,
   FileCode,
   Shield,
@@ -48,340 +44,14 @@ import {
 import { routeUserRequest } from "./deterministicRouter";
 import { GalaxyStarSystem } from "./GalaxyStarSystem";
 
-// Option B Manifest & Background Script constants for code viewer and zip generator
-const MANIFEST_CONTENT = `{
-  "manifest_version": 3,
-  "name": "Sidekick",
-  "version": "1.1.3",
-  "minimum_chrome_version": "116",
-  "description": "Minimalist browser companion with Just-In-Time CDP automation, click-to-locate citations, and enterprise-grade defense-in-depth security.",
-  "permissions": [
-    "sidePanel",
-    "tabs",
-    "tabGroups",
-    "activeTab",
-    "webNavigation",
-    "scripting",
-    "storage",
-    "debugger",
-    "alarms"
-  ],
-  "host_permissions": [
-    "<all_urls>",
-    "https://generativelanguage.googleapis.com/*"
-  ],
-  "content_security_policy": {
-    "extension_pages": "default-src 'self'; connect-src https://generativelanguage.googleapis.com http://localhost:* http://127.0.0.1:* https://*.run.app; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; base-uri 'none';"
-  },
-  "side_panel": {
-    "default_path": "sidepanel.html"
-  },
-  "content_scripts": [
-    {
-      "matches": ["<all_urls>"],
-      "js": ["content.js"],
-      "run_at": "document_idle",
-      "all_frames": true,
-      "match_about_blank": true
-    }
-  ],
-  "background": {
-    "service_worker": "background.js"
-  },
-  "action": {
-    "default_title": "Open Sidekick",
-    "default_icon": {
-      "16": "icons/icon16.png",
-      "32": "icons/icon32.png",
-      "48": "icons/icon48.png",
-      "128": "icons/icon128.png"
-    }
-  },
-  "icons": {
-    "16": "icons/icon16.png",
-    "32": "icons/icon32.png",
-    "48": "icons/icon48.png",
-    "128": "icons/icon128.png"
+/// Fetch live extension source text with cache busting so code viewer and ZIP fallback never serve stale copies
+async function fetchExtensionFile(filename: string): Promise<string> {
+  const res = await fetch(`/${filename}?t=${Date.now()}`);
+  if (!res.ok) {
+    throw new Error(`Failed to load ${filename} (HTTP ${res.status})`);
   }
-}`;
-
-const BACKGROUND_CONTENT = `/**
- * Sidekick - Background Service Worker (Manifest V3)
- * Just-In-Time (JIT) Chrome DevTools Protocol Engine with Ephemeral Attachment
- * Enterprise Defense-in-Depth Security & Hardware Event Dispatcher
- */
-
-// Side panel behavior
-if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
-  chrome.sidePanel
-    .setPanelBehavior({ openPanelOnActionClick: true })
-    .catch((error) => console.error("Failed to set panel behavior:", error));
+  return res.text();
 }
-
-// Keep-Alive Alarm (MV3 compliant)
-const KEEP_ALIVE_ALARM = "sidekick-keep-alive-alarm";
-if (chrome.alarms) {
-  chrome.alarms.get(KEEP_ALIVE_ALARM, (alarm) => {
-    if (!alarm) chrome.alarms.create(KEEP_ALIVE_ALARM, { periodInMinutes: 1.0 });
-  });
-  chrome.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === KEEP_ALIVE_ALARM && chrome.storage?.session) {
-      chrome.storage.session.set({ _keepAliveTick: Date.now() }).catch(() => {});
-    }
-  });
-}
-
-// Sidepanel port connection keeper
-const activePorts = new Set();
-chrome.runtime.onConnect.addListener((port) => {
-  if (port.name === "sidekick-sidepanel" || port.name === "sidekick-keepalive") {
-    activePorts.add(port);
-    port.onMessage.addListener((msg) => {
-      if (msg.type === "PING") port.postMessage({ type: "PONG", timestamp: Date.now() });
-    });
-    port.onDisconnect.addListener(() => activePorts.delete(port));
-  }
-});
-
-function broadcastToSidepanel(message) {
-  for (const port of activePorts) {
-    try { port.postMessage(message); } catch {}
-  }
-  chrome.runtime.sendMessage(message).catch(() => {});
-}
-
-const AUTOMATION_DENYLIST = [
-  "chase.com",
-  "wellsfargo.com",
-  "bankofamerica.com",
-  "citibank.com",
-  "capitalone.com",
-  "paypal.com",
-  "stripe.com",
-  "coinbase.com",
-  "binance.com",
-  "kraken.com",
-  "1password.com",
-  "bitwarden.com",
-  "lastpass.com",
-  "console.aws.amazon.com/billing",
-  "console.cloud.google.com/billing"
-];
-
-const PAYMENT_PATTERNS = [
-  "stripe", "paypal", "braintree", "credit-card", "cardnumber",
-  "cvv", "cvc", "exp-date", "cc-number", "payment-widget"
-];
-
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.type === "EXECUTE_CDP_ACTION") {
-    handleCDPAction(message)
-      .then((result) => sendResponse({ success: true, result }))
-      .catch((err) => sendResponse({ success: false, error: err.message }));
-    return true;
-  }
-
-  if (message.type === "CAPTURE_VISION_SCREENSHOT") {
-    captureTabScreenshot(message.tabId, message.options)
-      .then((dataUrl) => sendResponse({ success: true, dataUrl }))
-      .catch((err) => sendResponse({ success: false, error: err.message }));
-    return true;
-  }
-
-  if (message.type === "START_AGENT_LOOP") {
-    broadcastToSidepanel({ type: "AGENT_STATE_UPDATED", state: { status: "RUNNING", step: 1 } });
-    sendResponse({ success: true });
-    return true;
-  }
-});
-
-async function handleCDPAction({ tabId, action, params }) {
-  if (!tabId) throw new Error("Missing target tabId for CDP action");
-
-  const tab = await chrome.tabs.get(tabId);
-  if (!tab || !tab.url) throw new Error("Target tab not accessible");
-
-  if (action === "navigate") {
-    let targetUrl = (params?.url || "").trim();
-    if (targetUrl && !/^https?:\/\//i.test(targetUrl)) targetUrl = "https://" + targetUrl;
-    if (!targetUrl || (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://"))) {
-      throw new Error("Security Exception: Navigation is restricted to HTTP/HTTPS protocols only.");
-    }
-    for (const denied of AUTOMATION_DENYLIST) {
-      if (targetUrl.toLowerCase().includes(denied)) {
-        throw new Error("Security Exception: Automation is strictly prohibited on sensitive domain (" + denied + ").");
-      }
-    }
-    await chrome.tabs.update(tabId, { url: targetUrl });
-    return { navigated: true, url: targetUrl };
-  }
-
-  const urlLower = tab.url.toLowerCase();
-  for (const denied of AUTOMATION_DENYLIST) {
-    if (urlLower.includes(denied)) {
-      throw new Error("Security Exception: Automation is strictly prohibited on sensitive domain (" + denied + ").");
-    }
-  }
-
-  if (urlLower.startsWith("chrome://") || urlLower.startsWith("chrome-extension://") || urlLower.startsWith("edge://") || urlLower.startsWith("about:")) {
-    throw new Error("Security Exception: Cannot attach debugger to internal browser pages.");
-  }
-
-  if (params && params.selector) {
-    const selLower = params.selector.toLowerCase();
-    for (const pat of PAYMENT_PATTERNS) {
-      if (selLower.includes(pat)) {
-        throw new Error("Security Exception: Automated interaction with payment widgets or checkout card elements is strictly blocked.");
-      }
-    }
-  }
-
-  const debugTarget = { tabId };
-
-  try {
-    await chrome.debugger.attach(debugTarget, "1.3");
-  } catch (attachErr) {
-    if (attachErr.message && attachErr.message.includes("Another debugger is already attached")) {
-      throw new Error("Chrome DevTools (F12) is already open on this tab. Please close DevTools to allow Sidekick CDP automation.");
-    }
-    console.debug("JIT Attach notice:", attachErr.message);
-  }
-
-  try {
-    switch (action) {
-      case "click": {
-        const { x, y } = params;
-        await sendCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-        await sendCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
-        try {
-          await sendCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
-        } catch (releaseErr: any) {
-          if (releaseErr?.message?.includes("not attached") || releaseErr?.message?.includes("closed")) {
-            return { clicked: true, navigated: true, x, y };
-          }
-          throw releaseErr;
-        }
-        return { clicked: true, x, y };
-      }
-      case "type": {
-        const { x, y, text, pressEnter } = params;
-        if (x !== undefined && y !== undefined) {
-          await sendCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
-          await delay(30);
-          await sendCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
-        }
-        for (const char of text) {
-          await sendCommand(debugTarget, "Input.dispatchKeyEvent", { type: "keyDown", text: char, unmodifiedText: char });
-          await delay(15);
-          await sendCommand(debugTarget, "Input.dispatchKeyEvent", { type: "keyUp" });
-          await delay(10);
-        }
-        if (pressEnter) {
-          await delay(50);
-          await sendCommand(debugTarget, "Input.dispatchKeyEvent", { type: "keyDown", code: "Enter", key: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
-          await delay(20);
-          await sendCommand(debugTarget, "Input.dispatchKeyEvent", { type: "keyUp", code: "Enter", key: "Enter" });
-        }
-        return { typed: true, textLength: text.length };
-      }
-      case "scroll": {
-        const { x = 200, y = 300, deltaX = 0, deltaY = 300 } = params;
-        await sendCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX, deltaY });
-        return { scrolled: true, deltaY };
-      }
-      case "uploadFile": {
-        const { selector, files } = params;
-        await sendCommand(debugTarget, "DOM.enable", {});
-        const doc = await sendCommand(debugTarget, "DOM.getDocument", {});
-        const node = await sendCommand(debugTarget, "DOM.querySelector", { nodeId: doc.root.nodeId, selector });
-        if (node && node.nodeId) {
-          await sendCommand(debugTarget, "DOM.setFileInputFiles", { files, nodeId: node.nodeId });
-          return { uploaded: true, filesCount: files.length };
-        }
-        throw new Error(\`FileInput element matching '\${selector}' not found\`);
-      }
-      case "select_option": {
-        const { targetId, value } = params;
-        return await new Promise((resolve, reject) => {
-          chrome.tabs.sendMessage(tabId, { action: "SELECT_OPTION", targetId, value }, (res: any) => {
-            if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
-            else if (!res || !res.success) reject(new Error(res?.error || "Failed to select option"));
-            else resolve(res);
-          });
-        });
-      }
-      case "navigate": {
-        const { url } = params;
-        await sendCommand(debugTarget, "Page.enable", {});
-        await sendCommand(debugTarget, "Page.navigate", { url });
-        return { navigated: true, url };
-      }
-      default:
-        throw new Error(\`Unknown CDP action: \${action}\`);
-    }
-  } finally {
-    try {
-      await chrome.debugger.detach(debugTarget);
-    } catch (detachErr) {
-      console.debug("JIT Detach notice:", detachErr.message);
-    }
-  }
-}
-
-function sendCommand(target, method, commandParams) {
-  return new Promise((resolve, reject) => {
-    chrome.debugger.sendCommand(target, method, commandParams, (result) => {
-      if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
-      else resolve(result);
-    });
-  });
-}
-
-async function captureTabScreenshot(tabId, options = {}) {
-  const tab = await chrome.tabs.get(tabId);
-  if (!tab || !tab.url) throw new Error("Invalid tab for screenshot");
-  checkDomainAllowed(tab.url);
-
-  if (options && options.forSurveyOnly && !options.isSurvey) {
-    throw new Error("Security Exception: Visual inspection is strictly restricted to active survey tasks.");
-  }
-
-  const debugTarget = { tabId };
-  try {
-    await chrome.debugger.attach(debugTarget, "1.3");
-  } catch (err) {
-    throw new Error(\`Debugger attach failed: \${err.message}\`);
-  }
-
-  try {
-    await sendCommand(debugTarget, "Page.enable", {});
-    const metrics = await sendCommand(debugTarget, "Page.getLayoutMetrics", {}).catch(() => null);
-    const vp = metrics?.visualViewport || metrics?.cssVisualViewport || { clientWidth: 1280, clientHeight: 800 };
-    const vpWidth = Math.max(320, Math.round(vp.clientWidth || 1280));
-    const vpHeight = Math.max(240, Math.round(vp.clientHeight || 800));
-    const maxDim = options?.maxDimension || 768;
-    const maxCurrentDim = Math.max(vpWidth, vpHeight);
-    const scale = maxCurrentDim > maxDim ? Number((maxDim / maxCurrentDim).toFixed(3)) : 1;
-
-    const requestedFormat = (options?.format || "webp").toLowerCase();
-    const format = (requestedFormat === "webp" || requestedFormat === "png") ? requestedFormat : "jpeg";
-    const quality = options?.quality !== undefined ? Math.max(10, Math.min(100, options.quality)) : 40;
-
-    const screenshot = await sendCommand(debugTarget, "Page.captureScreenshot", {
-      format,
-      clip: { x: 0, y: 0, width: vpWidth, height: vpHeight, scale: Math.max(0.2, Math.min(1, scale)) },
-      quality: format !== "png" ? quality : undefined
-    });
-    const mime = format === "webp" ? "image/webp" : (format === "png" ? "image/png" : "image/jpeg");
-    return \`data:\${mime};base64,\${screenshot.data}\`;
-  } finally {
-    try { await chrome.debugger.detach(debugTarget); } catch {}
-  }
-}
-
-function delay(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}`;
 
 // Simulated demo pages covering all verification scenarios
 const DEMO_PAGES = [
@@ -621,8 +291,8 @@ export default function App() {
 
   // File contents loaded for code viewer
   const [fileContents, setFileContents] = useState<Record<string, string>>({
-    "manifest.json": MANIFEST_CONTENT,
-    "background.js": BACKGROUND_CONTENT,
+    "manifest.json": "",
+    "background.js": "",
     "sidepanel.html": "",
     "sidepanel.css": "",
     "sidepanel.js": "",
@@ -631,31 +301,34 @@ export default function App() {
 
   // Fetch real file contents on load with cache busting
   useEffect(() => {
+    let cancelled = false;
     async function loadFiles() {
-      try {
-        const t = Date.now();
-        const [html, css, js, content, manifest, bg] = await Promise.all([
-          fetch(`/sidepanel.html?t=${t}`).then((r) => r.text()).catch(() => ""),
-          fetch(`/sidepanel.css?t=${t}`).then((r) => r.text()).catch(() => ""),
-          fetch(`/sidepanel.js?t=${t}`).then((r) => r.text()).catch(() => ""),
-          fetch(`/content.js?t=${t}`).then((r) => r.text()).catch(() => ""),
-          fetch(`/manifest.json?t=${t}`).then((r) => r.text()).catch(() => MANIFEST_CONTENT),
-          fetch(`/background.js?t=${t}`).then((r) => r.text()).catch(() => BACKGROUND_CONTENT),
-        ]);
-
-        setFileContents({
-          "sidepanel.html": html,
-          "sidepanel.css": css,
-          "sidepanel.js": js,
-          "content.js": content,
-          "manifest.json": manifest,
-          "background.js": bg,
-        });
-      } catch (e) {
-        console.debug("Failed loading file contents:", e);
+      const files = [
+        "sidepanel.html",
+        "sidepanel.css",
+        "sidepanel.js",
+        "content.js",
+        "manifest.json",
+        "background.js",
+      ] as const;
+      const entries = await Promise.all(
+        files.map(async (name) => {
+          try {
+            return [name, await fetchExtensionFile(name)] as const;
+          } catch (e) {
+            console.debug(`Failed loading ${name}:`, e);
+            return [name, `// Unable to load /${name}. Refresh or check the dev server.`] as const;
+          }
+        })
+      );
+      if (!cancelled) {
+        setFileContents(Object.fromEntries(entries));
       }
     }
     loadFiles();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Check server-side Gemini proxy health
@@ -2105,7 +1778,7 @@ export default function App() {
         errorHelp = "The Gemini API key is invalid or unauthorized. Please verify your GEMINI_API_KEY environment variable or settings.";
       } else if (isHighDemand) {
         badgeTitle = "Gemini Service Busy (503)";
-        errorHelp = "Google Gemini servers are currently experiencing high demand. Please try again or switch to gemini-3.1-flash-lite.";
+        errorHelp = "Google Gemini servers are currently experiencing high demand. Please retry in a moment.";
       }
 
       setChatMessages((p) => [
@@ -2669,16 +2342,18 @@ export default function App() {
 
       const zip = new JSZip();
 
-      // Read current files with cache-busting to ensure latest code including 3D cosmos engine bundle
-      const [manifestRes, bgRes, htmlRes, cssRes, jsRes, contentRes, cosmosRes, readmeRes] = await Promise.all([
-        fetch(`/manifest.json?t=${t}`).then((r) => r.text()).catch(() => MANIFEST_CONTENT),
-        fetch(`/background.js?t=${t}`).then((r) => r.text()).catch(() => BACKGROUND_CONTENT),
-        fetch(`/sidepanel.html?t=${t}`).then((r) => r.text()).catch(() => ""),
-        fetch(`/sidepanel.css?t=${t}`).then((r) => r.text()).catch(() => ""),
-        fetch(`/sidepanel.js?t=${t}`).then((r) => r.text()).catch(() => ""),
-        fetch(`/content.js?t=${t}`).then((r) => r.text()).catch(() => ""),
-        fetch(`/cosmos.bundle.js?t=${t}`).then((r) => r.text()).catch(() => ""),
-        fetch(`/README.md?t=${t}`).then((r) => r.text()).catch(() => ""),
+      // Read current files via shared helper so latest code (including 3D cosmos bundle) is always packaged
+      const [manifestRes, bgRes, htmlRes, cssRes, jsRes, contentRes, cosmosRes, privacyHtmlRes, privacyJsRes, readmeRes] = await Promise.all([
+        fetchExtensionFile("manifest.json"),
+        fetchExtensionFile("background.js"),
+        fetchExtensionFile("sidepanel.html"),
+        fetchExtensionFile("sidepanel.css"),
+        fetchExtensionFile("sidepanel.js"),
+        fetchExtensionFile("content.js"),
+        fetchExtensionFile("cosmos.bundle.js").catch(() => ""),
+        fetchExtensionFile("privacy.html").catch(() => ""),
+        fetchExtensionFile("privacy.js").catch(() => ""),
+        fetchExtensionFile("README.md").catch(() => ""),
       ]);
 
       zip.file("manifest.json", manifestRes);
@@ -2690,18 +2365,17 @@ export default function App() {
       if (cosmosRes) {
         zip.file("cosmos.bundle.js", cosmosRes);
       }
+      if (privacyHtmlRes) {
+        zip.file("privacy.html", privacyHtmlRes);
+      }
+      if (privacyJsRes) {
+        zip.file("privacy.js", privacyJsRes);
+      }
 
-      // Multi-Agent Pipeline modules
+      // Active Extension Modules
       const agentsFolder = zip.folder("agents");
       const agentFiles = [
-        "apiClient.js",
-        "retriever.js",
-        "router.js",
-        "workers.js",
-        "gate.js",
-        "critic.js",
-        "coordinator.js",
-        "surveyEngine.js",
+        "core.js",
         "doctor.js"
       ];
       for (const ag of agentFiles) {
@@ -2775,7 +2449,7 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
 6. **Set Up Gemini API Key**:
    - Click the **Sidekick** extension icon in your Chrome toolbar or side panel.
    - On first launch, enter your free Gemini API key (starts with \`AIzaSy...\`) from Google AI Studio.
-   - Default model is **\`gemini-3.5-flash-lite\`** (with auto-fallback to \`gemini-3.1-flash-lite\`).
+   - Default model is **\`gemini-3.5-flash-lite\`**.
 
 ---
 

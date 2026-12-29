@@ -34,7 +34,7 @@ dotenv.config();
 
 const apiKey = process.env.GEMINI_API_KEY || "";
 const ai = new GoogleGenAI({ apiKey });
-const fallbackModel = "gemini-3.1-flash-lite";
+const fallbackModel = "gemini-3.5-flash-lite";
 
 async function countTokens(contents: string): Promise<number> {
   if (!contents) return 0;
@@ -190,7 +190,7 @@ async function auditSection1_Claims() {
   testCollector.record({
     id: "test-req-1",
     timestamp: Date.now(),
-    model: "gemini-3.1-flash-lite",
+    model: "gemini-3.5-flash-lite",
     intent: "informational",
     requestType: "lite_synthesis",
     tokens: {
@@ -252,7 +252,6 @@ async function auditSection2_Tokens() {
     { name: "type_text", parameters: { type: "OBJECT", properties: { text: { type: "STRING" }, x: { type: "NUMBER" }, y: { type: "NUMBER" }, press_enter: { type: "BOOLEAN" } } } },
     { name: "scroll_viewport", parameters: { type: "OBJECT", properties: { direction: { type: "STRING" }, pixels: { type: "NUMBER" } } } },
     { name: "navigate_to", parameters: { type: "OBJECT", properties: { url: { type: "STRING" } } } },
-    { name: "upload_file", parameters: { type: "OBJECT", properties: { element_selector: { type: "STRING" }, file_path: { type: "STRING" } } } },
     { name: "finish_task", parameters: { type: "OBJECT", properties: { paragraphs: { type: "ARRAY" }, atomicClaims: { type: "ARRAY" }, contextSeparationNotes: { type: "ARRAY" }, unverifiedClaims: { type: "ARRAY" } } } },
   ]);
   const dom45Elements = Array.from({ length: 45 }, (_, i) => `[#${i + 1}] button "Action Button ${i + 1}" at (${(i * 30) % 800}, ${(i * 20) % 600})`).join("\n");
@@ -264,7 +263,7 @@ async function auditSection2_Tokens() {
 
   console.log(`Baseline Component Token Costs:`);
   console.log(`- System instructions: ${unoptSystemTokens} tokens`);
-  console.log(`- All 6 tools definitions: ${unoptToolsTokens} tokens`);
+  console.log(`- All 5 tools definitions: ${unoptToolsTokens} tokens`);
   console.log(`- 25k page body text: ${unoptPageTokens} tokens`);
   console.log(`- 45 interactive DOM elements: ${unoptDomTokens} tokens`);
 
@@ -720,7 +719,7 @@ async function auditSection11_FallbackCascade() {
   console.log("AUDIT SECTION 11: TEST THE FALLBACK CASCADE");
   console.log("==================================================");
 
-  console.log("Cascade Order: gemini-3.5-flash-lite -> gemini-3.1-flash-lite");
+  console.log("Active Model: gemini-3.5-flash-lite (single-model policy)");
   console.log("Trigger Conditions:");
   console.log("- HTTP 503 (High Demand / Overloaded): Cascades immediately");
   console.log("- HTTP 429 (Resource Exhausted / Free Tier RPM): Bounded backoff retry, then cascades");
@@ -743,7 +742,7 @@ async function auditSection12_RateLimiting() {
   for (let i = 0; i < 10; i++) {
     scheduler.recordOutcome({
       timestamp: Date.now(),
-      model: "gemini-3.1-flash-lite",
+      model: "gemini-3.5-flash-lite",
       durationMs: 120,
       isError: false,
     });

@@ -74,11 +74,6 @@ export function isConsequentialAction(
 ): { isConsequential: boolean; reason?: string } {
   const combined = `${actionType || ""} ${target.label || ""} ${target.role || ""} ${target.selector || ""} ${target.ariaLabel || ""} ${additionalText || ""}`.toLowerCase();
 
-  // Benign UI exemptions
-  if (/\b(?:filter|filters|sort|sorting|cookie|cookies|continue\s+reading|next\s+page|theme|view|learn\s+more)\b/i.test(combined)) {
-    return { isConsequential: false };
-  }
-
   for (const kw of CONSEQUENTIAL_KEYWORDS) {
     const wordRegex = new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
     if (wordRegex.test(combined)) {
@@ -87,6 +82,11 @@ export function isConsequentialAction(
         reason: `Consequential action detected: "${kw}" on target [${target.label || actionType}]`,
       };
     }
+  }
+
+  // Benign UI exemptions (only apply when no consequential verb/keyword is present)
+  if (/\b(?:filter|filters|sort|sorting|cookie|cookies|continue\s+reading|next\s+page|theme|view|learn\s+more)\b/i.test(combined)) {
+    return { isConsequential: false };
   }
 
   return { isConsequential: false };
@@ -128,7 +128,7 @@ export function verifyElementFreshness(
   // 3. Label/role mutation check
   const normOld = (candidate.label || "").toLowerCase().trim();
   const normNew = (matched.label || "").toLowerCase().trim();
-  if (normOld && normNew && normOld !== normNew && !normNew.includes(normOld) && !normNew.includes(normOld)) {
+  if (normOld && normNew && normOld !== normNew && !normNew.includes(normOld) && !normOld.includes(normNew)) {
     return {
       isFresh: false,
       driftPx: Math.round(drift),
