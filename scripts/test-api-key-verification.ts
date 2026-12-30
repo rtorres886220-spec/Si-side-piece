@@ -47,14 +47,6 @@ async function runAllTests() {
         <button id="historyBtn"></button>
         <button id="settingsBtn"></button>
         <button id="emergencyStopBtn"></button>
-        <div id="activeTaskLedger" class="hidden"></div>
-        <span id="ledgerStepBadge"></span>
-        <span id="ledgerTimer"></span>
-        <button id="ledgerStopBtn"></button>
-        <div id="ledgerObjective"></div>
-        <div id="ledgerChecklist"></div>
-        <details id="ledgerThoughtsAccordion"></details>
-        <div id="ledgerThoughtsText"></div>
         <div id="tabGroupBar"></div>
         <button id="groupBadgeBtn"></button>
         <span id="groupColorDot"></span>

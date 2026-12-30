@@ -5,124 +5,189 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sidekick - Privacy Policy</title>
   <style>
-    :root {
-      --bg: #07080b;
-      --card-bg: rgba(255, 255, 255, 0.03);
-      --border: rgba(255, 255, 255, 0.08);
-      --text: #eceef4;
-      --muted: #8b92a5;
-      --sky: #38bdf8;
-      --emerald: #34d399;
-      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    @font-face {
+      font-family: "Geist";
+      font-weight: 100 900;
+      font-style: normal;
+      src: url("fonts/Geist-VariableFont.woff2") format("woff2-variations"),
+           url("fonts/Geist-VariableFont.woff2") format("woff2");
+      font-display: swap;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    @font-face {
+      font-family: "Geist Mono";
+      font-weight: 100 900;
+      font-style: normal;
+      src: url("fonts/GeistMono-VariableFont.woff2") format("woff2-variations"),
+           url("fonts/GeistMono-VariableFont.woff2") format("woff2");
+      font-display: swap;
+    }
+
+    :root {
+      --bg: #0e0f12;
+      --ink: #e2e5ea;
+      --ink-dim: #98a0ac;
+      --mute: #767f8e;
+      --hairline: rgba(255, 255, 255, 0.1);
+      --font-sans: "Geist", sans-serif;
+      --font-mono: "Geist Mono", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
     body {
       background-color: var(--bg);
-      color: var(--text);
+      color: var(--ink);
       font-family: var(--font-sans);
+      font-size: 14px;
+      font-weight: 300;
       line-height: 1.65;
-      padding: 40px 20px 80px;
+      letter-spacing: 0;
+      padding: 48px 24px 80px;
       display: flex;
       justify-content: center;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
     }
+
     .container {
-      max-width: 760px;
+      max-width: 720px;
       width: 100%;
     }
+
     header {
       margin-bottom: 36px;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid var(--hairline);
       padding-bottom: 24px;
     }
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
-      background: rgba(56, 189, 248, 0.1);
-      border: 1px solid rgba(56, 189, 248, 0.25);
-      border-radius: 999px;
-      color: var(--sky);
-      font-family: var(--font-mono);
+
+    .eyebrow {
+      color: var(--mute);
+      font-family: var(--font-sans);
       font-size: 11px;
-      margin-bottom: 12px;
+      font-weight: 400;
+      letter-spacing: 0.06em;
       text-transform: uppercase;
-      letter-spacing: 0.05em;
+      margin-bottom: 10px;
     }
+
     h1 {
-      font-size: 28px;
-      font-weight: 600;
-      color: #fff;
+      font-family: var(--font-sans);
+      font-size: 20px;
+      font-weight: 300;
+      line-height: 1.32;
+      letter-spacing: -0.005em;
+      color: var(--ink);
       margin-bottom: 8px;
     }
+
     .effective-date {
-      color: var(--muted);
-      font-size: 13px;
+      color: var(--mute);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 300;
     }
+
+    .statement {
+      padding: 20px 0;
+      border-bottom: 1px solid var(--hairline);
+      margin-bottom: 28px;
+      color: var(--ink-dim);
+      font-size: 14px;
+      line-height: 1.65;
+    }
+
+    .statement strong {
+      color: var(--ink);
+      font-weight: 400;
+    }
+
     h2 {
-      font-size: 18px;
-      font-weight: 600;
-      color: #fff;
+      font-family: var(--font-sans);
+      font-size: 16px;
+      font-weight: 400;
+      line-height: 1.35;
+      color: var(--ink);
       margin-top: 32px;
       margin-bottom: 12px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
     }
+
     p {
-      color: #c9cdd8;
-      font-size: 14.5px;
+      color: var(--ink-dim);
+      font-size: 14px;
+      font-weight: 300;
       margin-bottom: 14px;
     }
+
     ul {
       margin-bottom: 16px;
-      padding-left: 20px;
-      color: #c9cdd8;
-      font-size: 14.5px;
+      padding-left: 18px;
+      color: var(--ink-dim);
+      font-size: 14px;
+      font-weight: 300;
     }
-    li { margin-bottom: 6px; }
-    .card {
-      background: var(--card-bg);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 18px 20px;
-      margin: 18px 0;
+
+    li {
+      margin-bottom: 8px;
     }
-    .card strong { color: #fff; }
+
+    li strong {
+      color: var(--ink);
+      font-weight: 400;
+    }
+
     code {
       font-family: var(--font-mono);
-      font-size: 12.5px;
-      background: rgba(255, 255, 255, 0.06);
-      padding: 2px 6px;
-      border-radius: 4px;
-      color: var(--sky);
+      font-size: 12px;
+      font-weight: 300;
+      color: var(--ink);
+      background: none;
+      border: none;
+      padding: 0;
     }
+
     footer {
       margin-top: 48px;
       padding-top: 24px;
-      border-top: 1px solid var(--border);
-      color: var(--muted);
-      font-size: 13px;
+      border-top: 1px solid var(--hairline);
+      color: var(--mute);
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 300;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
     }
-    a { color: var(--sky); text-decoration: none; }
-    a:hover { text-decoration: underline; }
+
+    a {
+      color: var(--ink);
+      text-decoration: none;
+      border-bottom: 1px solid rgba(226, 229, 234, 0.35);
+      padding-bottom: 1px;
+    }
+
+    a:hover {
+      border-bottom-color: var(--ink);
+    }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
-      <div class="badge">Official Compliance Document</div>
+      <div class="eyebrow">Official Compliance Document</div>
       <h1>Sidekick Chrome Extension Privacy Policy</h1>
-      <div class="effective-date">Effective Date: October 2026 • Version 1.1.3</div>
+      <div class="effective-date">Effective Date: October 2026 · Version 1.1.3</div>
     </header>
 
-    <div class="card">
+    <p class="statement">
       <strong>Single-Purpose Statement:</strong> Sidekick is an AI-powered browser companion that grounds generative responses in your active browser tab, highlights cited passages in the page, and executes user-approved UI actions via Chrome DevTools Protocol.
-    </div>
+    </p>
 
     <h2>1. Data Minimization & Local-First Architecture</h2>
     <p>Sidekick adheres strictly to the principle of data minimization and local execution:</p>

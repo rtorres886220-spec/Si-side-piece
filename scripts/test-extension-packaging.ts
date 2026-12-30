@@ -28,7 +28,7 @@ async function runPackagingTestSuite() {
   const result = await validateAndPackExtension({ silent: true });
   assert(result.valid === true, "Packaging script completes with valid status");
   assert(result.manifestVersion === "1.1.3", "Manifest version is parsed correctly (v1.1.3)");
-  assert(result.fileCount >= 21, `Package contains all required files (found ${result.fileCount})`);
+  assert(result.fileCount >= 19, `Package contains all required files (found ${result.fileCount})`);
   assert(fs.existsSync("public/sidekick-extension.zip"), "Generated release ZIP exists at public/sidekick-extension.zip");
 
   // TEST 2: Deep ZIP Structure & Content Verification
@@ -61,11 +61,12 @@ async function runPackagingTestSuite() {
     assert(data.length > 500, `agents/${ag} inside ZIP is non-empty (${data.length} bytes)`);
   }
 
-  // Verify 3D particle cosmos bundle
-  const cosmosEntry = loadedZip.file("cosmos.bundle.js");
-  assert(cosmosEntry !== null, "ZIP archive contains cosmos.bundle.js");
-  const cosmosData = await cosmosEntry!.async("nodebuffer");
-  assert(cosmosData.length > 50000, `cosmos.bundle.js inside ZIP has authentic compiled size (${cosmosData.length} bytes)`);
+  // Verify cropped local city diorama backdrop & dead globe bundle excluded
+  const dioramaEntry = loadedZip.file("assets/city-diorama.webp");
+  assert(dioramaEntry !== null, "ZIP archive contains assets/city-diorama.webp");
+  const dioramaData = await dioramaEntry!.async("nodebuffer");
+  assert(dioramaData.length > 5000, `assets/city-diorama.webp inside ZIP is valid (${dioramaData.length} bytes)`);
+  assert(loadedZip.file("cosmos.bundle.js") === null, "ZIP archive excludes decommissioned cosmos.bundle.js");
 
   // Verify icons
   for (const size of [16, 32, 48, 128]) {
@@ -110,20 +111,20 @@ async function runPackagingTestSuite() {
     }
     assert(failedAgent, "Packaging strictly fails when any agent module is missing");
 
-    // Scenario C: Missing cosmos bundle
-    const victimCosmos = path.join(tempDir, "public/cosmos.bundle.js");
-    if (fs.existsSync(victimCosmos)) fs.unlinkSync(victimCosmos);
+    // Scenario C: Missing city-diorama.webp backdrop asset
+    const victimDiorama = path.join(tempDir, "public/assets/city-diorama.webp");
+    if (fs.existsSync(victimDiorama)) fs.unlinkSync(victimDiorama);
     // restore core.js first
     fs.copyFileSync("public/agents/core.js", victimAgent);
 
-    let failedCosmos = false;
+    let failedDiorama = false;
     try {
       await validateAndPackExtension({ rootDir: tempDir, silent: true });
     } catch (e: any) {
-      failedCosmos = true;
-      assert(e.message.includes("cosmos.bundle.js"), "Missing cosmos.bundle.js triggers explicit error");
+      failedDiorama = true;
+      assert(e.message.includes("city-diorama.webp"), "Missing city-diorama.webp triggers explicit error");
     }
-    assert(failedCosmos, "Packaging strictly fails when cosmos.bundle.js is missing");
+    assert(failedDiorama, "Packaging strictly fails when city-diorama.webp is missing");
 
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });

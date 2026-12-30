@@ -83,7 +83,6 @@ export async function validateAndPackExtension(options: {
     "sidepanel.css",
     "sidepanel.js",
     "content.js",
-    "cosmos.bundle.js",
     "privacy.html",
     "privacy.js",
   ];
@@ -99,17 +98,22 @@ export async function validateAndPackExtension(options: {
     }
   }
 
-  // Verify cosmos.bundle.js has substantive size (> 50KB) proving compilation from src/cosmosEngine.ts
-  const cosmosStat = fs.statSync(path.join(publicDir, "cosmos.bundle.js"));
-  if (cosmosStat.size < 50000) {
+  // Verify cropped local city diorama backdrop asset
+  const dioramaRelPath = "assets/city-diorama.webp";
+  const dioramaFullPath = path.join(publicDir, dioramaRelPath);
+  if (!fs.existsSync(dioramaFullPath)) {
+    throw new Error(`[pack-extension] CRITICAL: Required backdrop asset missing: ${dioramaFullPath}`);
+  }
+  const dioramaStat = fs.statSync(dioramaFullPath);
+  if (dioramaStat.size < 5000) {
     throw new Error(
-      `[pack-extension] CRITICAL: cosmos.bundle.js is unexpectedly small (${cosmosStat.size} bytes). Run 'npm run build:cosmos' first.`
+      `[pack-extension] CRITICAL: ${dioramaRelPath} is unexpectedly small (${dioramaStat.size} bytes).`
     );
   }
 
-  log(`[VALIDATION 2/5] All ${rootRequiredFiles.length} core extension files verified (cosmos.bundle.js: ${cosmosStat.size} bytes)`);
+  log(`[VALIDATION 2/5] All ${rootRequiredFiles.length} core extension files + diorama verified (${dioramaRelPath}: ${dioramaStat.size} bytes)`);
 
-  // 4. Validate HTML Script & Link References
+  // 4. Validate HTML Script & Image References
   const sidepanelHtmlPath = path.join(publicDir, manifest.side_panel.default_path);
   const sidepanelHtml = fs.readFileSync(sidepanelHtmlPath, "utf-8");
 
@@ -128,7 +132,22 @@ export async function validateAndPackExtension(options: {
     }
   }
 
-  log(`[VALIDATION 3/5] sidepanel.html referenced scripts verified: ${referencedScripts.join(", ")}`);
+  // Extract local <img src="...">
+  const imgRegex = /<img\s+[^>]*src=["']([^"']+)["'][^>]*>/gi;
+  let imgMatch: RegExpExecArray | null;
+  const referencedImages: string[] = [];
+  while ((imgMatch = imgRegex.exec(sidepanelHtml)) !== null) {
+    const src = imgMatch[1];
+    if (!/^https?:|^data:/i.test(src)) {
+      referencedImages.push(src);
+      const full = path.join(publicDir, src);
+      if (!fs.existsSync(full)) {
+        throw new Error(`[pack-extension] CRITICAL: sidepanel.html references missing image: ${src} (full path: ${full})`);
+      }
+    }
+  }
+
+  log(`[VALIDATION 3/5] sidepanel.html scripts (${referencedScripts.join(", ")}) & images (${referencedImages.join(", ") || "none"}) verified`);
 
   // 5. Verify Agent Modules
   const requiredAgents = [
@@ -219,6 +238,10 @@ export async function validateAndPackExtension(options: {
     zipIconsFolder?.file(iconName, fs.readFileSync(path.join(iconsDir, iconName)));
   }
 
+  // Assets folder (cropped city diorama backdrop)
+  const zipAssetsFolder = zip.folder("assets");
+  zipAssetsFolder?.file("city-diorama.webp", fs.readFileSync(dioramaFullPath));
+
   // Fonts folder
   if (fontFiles.length > 0) {
     const zipFontsFolder = zip.folder("fonts");
@@ -297,10 +320,13 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
     }
   }
 
-  // Ensure cosmos engine is in the ZIP
-  const zipCosmos = reloadedZip.file("cosmos.bundle.js");
-  if (!zipCosmos) {
-    throw new Error("[pack-extension] CRITICAL: cosmos.bundle.js missing inside generated ZIP");
+  // Ensure cropped city diorama backdrop is in the ZIP and dead globe bundle is excluded
+  const zipDiorama = reloadedZip.file("assets/city-diorama.webp");
+  if (!zipDiorama) {
+    throw new Error("[pack-extension] CRITICAL: assets/city-diorama.webp missing inside generated ZIP");
+  }
+  if (reloadedZip.file("cosmos.bundle.js")) {
+    throw new Error("[pack-extension] CRITICAL: decommissioned cosmos.bundle.js should not be packaged inside generated ZIP");
   }
 
   // Ensure all icons are in the ZIP

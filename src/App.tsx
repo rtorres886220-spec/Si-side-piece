@@ -42,7 +42,6 @@ import {
   AtomicClaim
 } from "./groundingEngine";
 import { routeUserRequest } from "./deterministicRouter";
-import { GalaxyStarSystem } from "./GalaxyStarSystem";
 
 /// Fetch live extension source text with cache busting so code viewer and ZIP fallback never serve stale copies
 async function fetchExtensionFile(filename: string): Promise<string> {
@@ -204,22 +203,11 @@ interface AssistantResponseData {
   };
 }
 
-function GalaxyStarlightCeiling() {
-  return (
-    <GalaxyStarSystem
-      heightPercent={52}
-      starCount={24000}
-      interactiveParallax={true}
-      nebulaIntensity={0.88}
-    />
-  );
-}
-
-// 3 High-Quality Premium Expanding & Shrinking Effects Metadata
+// 3 Monochrome Expanding & Shrinking Wordmark Effects Metadata
 const EFFECT_META = [
-  { id: "warp", name: "Cosmic Warp", className: "wm-effect-warp", icon: "✦", desc: "Horizontal light-streak warp" },
-  { id: "bloom", name: "Starlight Bloom", className: "wm-effect-bloom", icon: "✧", desc: "Luminous glowing nebula bloom" },
-  { id: "snap", name: "Magnetic Ion", className: "wm-effect-snap", icon: "⚡", desc: "Mechanical kinetic aperture snap" },
+  { id: "warp", name: "Warp", className: "wm-effect-warp", icon: "", desc: "Horizontal aperture fold" },
+  { id: "bloom", name: "Bloom", className: "wm-effect-bloom", icon: "", desc: "Quiet tracking bloom" },
+  { id: "snap", name: "Snap", className: "wm-effect-snap", icon: "", desc: "Mechanical aperture snap" },
 ];
 
 function AssistantWordmark({
@@ -242,32 +230,32 @@ function AssistantWordmark({
       title={onStartEditing ? `Click to rename • Active Engine: ${currentEffect.name}` : `Active Engine: ${currentEffect.name}`}
     >
       {customName ? (
-        <span className="font-thin text-[13.5px] tracking-[0.07em] text-[#9aa1b2] font-['Geist']">
+        <span className="font-light text-[14px] leading-[1.4] tracking-[0.03em] text-[#e2e5ea] font-sans">
           {customName}
         </span>
       ) : (
         <div
-          className={`flex items-center text-[13.5px] select-none font-thin font-['Geist'] ${currentEffect.className} ${
+          className={`flex items-center text-[14px] leading-[1.4] select-none font-light font-sans ${currentEffect.className} ${
             hasCollapsed ? "wm-collapsed" : ""
           }`}
         >
           {/* 'S' */}
-          <span className="text-[#9aa1b2] font-thin">
+          <span className="text-[#e2e5ea] font-normal">
             S
           </span>
 
           {/* 'uper ' foldable syllable */}
-          <span className="wm-fold text-[#82899a]">
-            uper&nbsp;
+          <span className="wm-fold text-[#98a0ac]">
+            uper 
           </span>
 
-          {/* 'i' / 'I' - smoothly transforms to superscript matching 'S' in color and glow */}
-          <span className="wm-letter-i text-[#9aa1b2] font-thin">
-            {hasCollapsed ? "i" : "I"}
+          {/* 'I' (stays capital superscript when collapsed) */}
+          <span className="wm-letter-i text-[#e2e5ea] font-normal">
+            I
           </span>
 
           {/* 'ntelligence' foldable syllable */}
-          <span className="wm-fold text-[#82899a]">
+          <span className="wm-fold text-[#98a0ac]">
             ntelligence
           </span>
         </div>
@@ -289,8 +277,8 @@ export default function App() {
   const [copySuccess, setCopySuccess] = useState<string | null>(null);
   const [isZipping, setIsZipping] = useState(false);
 
-  // File contents loaded for code viewer
-  const [fileContents, setFileContents] = useState<Record<string, string>>({
+  // File contents cached for code viewer (lazy — avoids 6 wasted requests on initial load)
+  const [fileContents] = useState<Record<string, string>>({
     "manifest.json": "",
     "background.js": "",
     "sidepanel.html": "",
@@ -298,38 +286,6 @@ export default function App() {
     "sidepanel.js": "",
     "content.js": "",
   });
-
-  // Fetch real file contents on load with cache busting
-  useEffect(() => {
-    let cancelled = false;
-    async function loadFiles() {
-      const files = [
-        "sidepanel.html",
-        "sidepanel.css",
-        "sidepanel.js",
-        "content.js",
-        "manifest.json",
-        "background.js",
-      ] as const;
-      const entries = await Promise.all(
-        files.map(async (name) => {
-          try {
-            return [name, await fetchExtensionFile(name)] as const;
-          } catch (e) {
-            console.debug(`Failed loading ${name}:`, e);
-            return [name, `// Unable to load /${name}. Refresh or check the dev server.`] as const;
-          }
-        })
-      );
-      if (!cancelled) {
-        setFileContents(Object.fromEntries(entries));
-      }
-    }
-    loadFiles();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // Check server-side Gemini proxy health
   useEffect(() => {
@@ -401,124 +357,16 @@ export default function App() {
   const [isBusy, setIsBusy] = useState(false);
   const [activeFollowUps, setActiveFollowUps] = useState<string[]>([]);
 
-  // True-to-Action Real-time Turn State & Instrumentation
-  const [currentTurnAction, setCurrentTurnAction] = useState<{
-    action: string;
-    detail: string;
-    step: 1 | 2 | 3 | 4;
-    elapsedMs: number;
-  }>({
-    action: "",
-    detail: "",
-    step: 1,
-    elapsedMs: 0,
-  });
-  const turnTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const turnStartRef = useRef<number>(0);
-
-  const startTurnTimer = (initialAction: string, initialDetail: string = "", initialStep: 1 | 2 | 3 | 4 = 1) => {
-    if (turnTimerRef.current) clearInterval(turnTimerRef.current);
-    turnStartRef.current = performance.now();
-    setCurrentTurnAction({
-      action: initialAction,
-      detail: initialDetail,
-      step: initialStep,
-      elapsedMs: 0,
-    });
-    turnTimerRef.current = setInterval(() => {
-      const elapsed = Math.round(performance.now() - turnStartRef.current);
-      setCurrentTurnAction((prev) => ({
-        ...prev,
-        elapsedMs: elapsed,
-      }));
-    }, 100);
-  };
-
-  const updateTurnAction = (action: string, detail: string = "", step: 1 | 2 | 3 | 4 = 1) => {
-    setCurrentTurnAction((prev) => ({
-      ...prev,
-      action,
-      detail,
-      step,
-    }));
-  };
-
-  const stopTurnTimer = () => {
-    if (turnTimerRef.current) {
-      clearInterval(turnTimerRef.current);
-      turnTimerRef.current = null;
-    }
-  };
-
-  // Active Task Ledger State for Continuous Autonomous Multi-Process Execution
-  const [activeTaskLedger, setActiveTaskLedger] = useState<{
-    visible: boolean;
-    objective: string;
-    stepNumber: number;
-    timerSeconds: number;
-    checklist: Array<{ title: string; status: "completed" | "active" | "pending" }>;
-    situationalThought: string;
-  } | null>(null);
-  const ledgerTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const startLedger = (
-    objective: string,
-    initialChecklist: Array<{ title: string; status: "completed" | "active" | "pending" }> = [],
-    initialThought = "Deliberating objective and decomposing workflow into sub-goals…"
-  ) => {
-    if (ledgerTimerRef.current) clearInterval(ledgerTimerRef.current);
-    const startT = performance.now();
-    setActiveTaskLedger({
-      visible: true,
-      objective,
-      stepNumber: 1,
-      timerSeconds: 0,
-      checklist: initialChecklist.length > 0 ? initialChecklist : [
-        { title: "Deliberate objective and locate target elements", status: "active" }
-      ],
-      situationalThought: initialThought,
-    });
-    ledgerTimerRef.current = setInterval(() => {
-      setActiveTaskLedger((prev) => {
-        if (!prev || !prev.visible) return prev;
-        return {
-          ...prev,
-          timerSeconds: (performance.now() - startT) / 1000,
-        };
-      });
-    }, 100);
-  };
-
-  const updateLedger = (
-    stepNum: number,
-    checklist: Array<{ title: string; status: "completed" | "active" | "pending" }>,
-    thought?: string
-  ) => {
-    setActiveTaskLedger((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        stepNumber: stepNum,
-        checklist,
-        situationalThought: thought !== undefined ? thought : prev.situationalThought,
-      };
-    });
-  };
-
-  const stopLedger = () => {
-    if (ledgerTimerRef.current) {
-      clearInterval(ledgerTimerRef.current);
-      ledgerTimerRef.current = null;
-    }
-    setActiveTaskLedger(null);
-  };
+  // No-op turn instrumentation hooks (active processing is conveyed strictly via send-button ECG pulse)
+  const startTurnTimer = (_initialAction: string, _initialDetail: string = "", _initialStep: 1 | 2 | 3 | 4 = 1) => {};
+  const updateTurnAction = (_action: string, _detail: string = "", _step: 1 | 2 | 3 | 4 = 1) => {};
+  const stopTurnTimer = () => {};
 
   const handleEmergencyStop = () => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
-    stopLedger();
     stopTurnTimer();
     setIsBusy(false);
     showToast("Execution loop stopped by user.");
@@ -526,12 +374,12 @@ export default function App() {
       ...prev,
       {
         role: "agent-badge",
-        stepText: "Emergency Stop triggered: Halting multi-process execution loop immediately",
+        stepText: "Emergency Stop triggered: Halting execution loop immediately",
         isSuccess: false,
       },
       {
         role: "assistant",
-        text: "🛑 **Execution Halted:** User invoked Emergency Stop. All background loops and actions were cleanly cancelled.",
+        text: "Execution halted: User invoked Emergency Stop. All active loops and actions were cleanly cancelled.",
       },
     ]);
   };
@@ -539,13 +387,13 @@ export default function App() {
   // Keyboard shortcut listener: Esc triggers emergency stop when running
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && (isBusy || activeTaskLedger?.visible)) {
+      if (e.key === "Escape" && isBusy) {
         handleEmergencyStop();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isBusy, activeTaskLedger]);
+  }, [isBusy]);
 
   // Global shortcut listener for Backquote / Tilde (` or ~) to toggle hidden diagnostic copilot
   useEffect(() => {
@@ -614,13 +462,6 @@ export default function App() {
       setIsDiagnosticBusy(false);
     }
   };
-
-  useEffect(() => {
-    return () => {
-      if (turnTimerRef.current) clearInterval(turnTimerRef.current);
-      if (ledgerTimerRef.current) clearInterval(ledgerTimerRef.current);
-    };
-  }, []);
 
   // Dynamic Assistant Name State: "Super Intelligence" morphing to "Si", plus custom user naming
   const [customName, setCustomName] = useState<string>(() => {
@@ -712,10 +553,20 @@ export default function App() {
     "console.cloud.google.com/billing"
   ]);
 
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showToast = (msg: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 3000);
   };
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const handleSpeakText = (text: string) => {
     if (typeof window !== "undefined" && window.speechSynthesis) {
@@ -798,12 +649,23 @@ export default function App() {
 
   const currentPage = DEMO_PAGES.find((p) => p.id === activePageId) || DEMO_PAGES[0];
 
-  // Auto-scroll chat internally without triggering window or header scroll displacement
+  // Smart auto-scroll: follow new messages only when already near bottom (or when user submits)
+  const prevMsgCountRef = useRef<number>(0);
   useEffect(() => {
-    if (chatMessages.length > 0 && threadContainerRef.current) {
-      threadContainerRef.current.scrollTo({
-        top: threadContainerRef.current.scrollHeight,
-        behavior: "smooth"
+    const el = threadContainerRef.current;
+    if (!el || chatMessages.length === 0) {
+      prevMsgCountRef.current = chatMessages.length;
+      return;
+    }
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const addedUserMsg =
+      chatMessages.length > prevMsgCountRef.current &&
+      chatMessages[chatMessages.length - 1]?.role === "user";
+    prevMsgCountRef.current = chatMessages.length;
+    if (addedUserMsg || distanceFromBottom < 120) {
+      el.scrollTo({
+        top: el.scrollHeight,
+        behavior: "smooth",
       });
     }
   }, [chatMessages, activeFollowUps, isBusy, safetyModal.visible]);
@@ -1889,24 +1751,10 @@ export default function App() {
       const searchBox = currentPage.elements?.find((e) => e.role.includes("input") || e.role.includes("link"));
       const actionBtn = currentPage.elements?.find((e) => e.role.includes("button") && !e.label.toLowerCase().includes("submit"));
 
-      startLedger(promptText, [
-        { title: "Scan interactive DOM and extract candidates", status: "completed" },
-        { title: `Focus target element [${searchBox?.label || "Search Input"}]`, status: "active" },
-        { title: `Dispatch hardware action to [${actionBtn?.label || "Action Control"}]`, status: "pending" },
-        { title: "Verify viewport mutation & detach JIT debugger", status: "pending" }
-      ], "Analyzing interactive controls in active tab and preparing sequential dispatch…");
-
       updateTurnAction("Analyzing interactive DOM tree...", "Scanning 45 interactive controls", 2);
       await new Promise((r) => setTimeout(r, 260));
 
       if (searchBox) {
-        updateLedger(1, [
-          { title: "Scan interactive DOM and extract candidates", status: "completed" },
-          { title: `Focus target element [${searchBox.label}]`, status: "active" },
-          { title: `Dispatch hardware action to [${actionBtn?.label || "Action Control"}]`, status: "pending" },
-          { title: "Verify viewport mutation & detach JIT debugger", status: "pending" }
-        ], `Dispatching native mouse focus to [#${searchBox.id}] "${searchBox.label}" at (${searchBox.x}, ${searchBox.y})…`);
-
         updateTurnAction(`Focusing [#${searchBox.id}] "${searchBox.label}"...`, `Coordinates (${searchBox.x}, ${searchBox.y})`, 3);
         await triggerSimulatedCDPAction(`Focus target: ${searchBox.label}`, searchBox.x, searchBox.y);
         setChatMessages((prev) => [
@@ -1917,13 +1765,6 @@ export default function App() {
       }
 
       if (actionBtn) {
-        updateLedger(2, [
-          { title: "Scan interactive DOM and extract candidates", status: "completed" },
-          { title: `Focus target element [${searchBox?.label || "Search Input"}]`, status: "completed" },
-          { title: `Dispatch hardware action to [${actionBtn.label}]`, status: "active" },
-          { title: "Verify viewport mutation & detach JIT debugger", status: "pending" }
-        ], `Dispatching native OS click sequence to "${actionBtn.label}" at (${actionBtn.x}, ${actionBtn.y})…`);
-
         updateTurnAction(`Dispatching hardware click to "${actionBtn.label}"...`, `Coordinates (${actionBtn.x}, ${actionBtn.y})`, 3);
         await triggerSimulatedCDPAction(`Activate: ${actionBtn.label}`, actionBtn.x, actionBtn.y);
         if (currentPage.id === "ecommerce-demo") setCartCount((c) => c + 1);
@@ -1933,13 +1774,6 @@ export default function App() {
         ]);
         await new Promise((r) => setTimeout(r, 300));
       }
-
-      updateLedger(3, [
-        { title: "Scan interactive DOM and extract candidates", status: "completed" },
-        { title: `Focus target element [${searchBox?.label || "Search Input"}]`, status: "completed" },
-        { title: `Dispatch hardware action to [${actionBtn?.label || "Action Control"}]`, status: "completed" },
-        { title: "Verify viewport mutation & detach JIT debugger", status: "completed" }
-      ], "All sub-goals verified. JIT debugger detached cleanly with 0 lingering banners.");
 
       updateTurnAction("Ephemeral JIT detached...", "Workflow completed in 38ms", 4);
       setChatMessages((prev) => [
@@ -2342,15 +2176,14 @@ export default function App() {
 
       const zip = new JSZip();
 
-      // Read current files via shared helper so latest code (including 3D cosmos bundle) is always packaged
-      const [manifestRes, bgRes, htmlRes, cssRes, jsRes, contentRes, cosmosRes, privacyHtmlRes, privacyJsRes, readmeRes] = await Promise.all([
+      // Read current files via shared helper so latest assets (including city diorama) are always packaged
+      const [manifestRes, bgRes, htmlRes, cssRes, jsRes, contentRes, privacyHtmlRes, privacyJsRes, readmeRes] = await Promise.all([
         fetchExtensionFile("manifest.json"),
         fetchExtensionFile("background.js"),
         fetchExtensionFile("sidepanel.html"),
         fetchExtensionFile("sidepanel.css"),
         fetchExtensionFile("sidepanel.js"),
         fetchExtensionFile("content.js"),
-        fetchExtensionFile("cosmos.bundle.js").catch(() => ""),
         fetchExtensionFile("privacy.html").catch(() => ""),
         fetchExtensionFile("privacy.js").catch(() => ""),
         fetchExtensionFile("README.md").catch(() => ""),
@@ -2362,9 +2195,6 @@ export default function App() {
       zip.file("sidepanel.css", cssRes);
       zip.file("sidepanel.js", jsRes);
       zip.file("content.js", contentRes);
-      if (cosmosRes) {
-        zip.file("cosmos.bundle.js", cosmosRes);
-      }
       if (privacyHtmlRes) {
         zip.file("privacy.html", privacyHtmlRes);
       }
@@ -2372,10 +2202,22 @@ export default function App() {
         zip.file("privacy.js", privacyJsRes);
       }
 
+      // Local cropped city diorama asset
+      try {
+        const dioramaRes = await fetch(`/assets/city-diorama.webp?t=${t}`);
+        if (dioramaRes.ok) {
+          const dioramaBlob = await dioramaRes.blob();
+          zip.folder("assets")?.file("city-diorama.webp", dioramaBlob);
+        }
+      } catch (e) {
+        console.debug("Diorama asset skip:", e);
+      }
+
       // Active Extension Modules
       const agentsFolder = zip.folder("agents");
       const agentFiles = [
         "core.js",
+        "pipeline.bundle.js",
         "doctor.js"
       ];
       for (const ag of agentFiles) {
@@ -2387,15 +2229,10 @@ export default function App() {
         }
       }
 
-      // Fonts folder (Self-hosted offline fonts)
+      // Fonts folder (Self-hosted variable offline fonts — Geist & Geist Mono only)
       const fontsFolder = zip.folder("fonts");
       const fontFiles = [
-        "Geist-100.woff2",
-        "Geist-200.woff2",
-        "Geist-300.woff2",
-        "Geist-400.woff2",
         "Geist-VariableFont.woff2",
-        "GeistMono-300.woff2",
         "GeistMono-VariableFont.woff2"
       ];
       for (const font of fontFiles) {
@@ -2416,12 +2253,6 @@ export default function App() {
           iconsFolder?.file(`icon${size}.png`, iconBlob);
         } catch {}
       }
-
-      // Include Privacy Policy in release bundle
-      try {
-        const privacyRes = await fetch(`/privacy.html?t=${t}`).then((r) => r.text());
-        zip.file("privacy.html", privacyRes);
-      } catch {}
 
       zip.file(
         "README.md",
@@ -2479,70 +2310,40 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
   };
 
   return (
-    <div className="flex flex-col h-screen h-[100dvh] max-h-screen bg-[#07080b] text-[#9aa1b2] font-sans font-extralight leading-[1.85] antialiased overflow-hidden select-none">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-black/80 border border-white/10 text-xs font-mono text-white shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-150">
-          {toastMessage}
+    <div className="flex flex-col h-screen h-[100dvh] max-h-screen bg-[#0e0f12] text-[#e2e5ea] font-sans font-light leading-[1.65] antialiased overflow-hidden select-none">
+      {/* Main Extension Viewport - Centered Side Panel over Obsidian Diorama */}
+      <main className="flex-1 flex justify-center items-center h-full min-h-0 w-full bg-gradient-to-b from-[#0e0f12] via-[#0e0f12] to-[#090a0c] relative overflow-hidden">
+        {/* Seamless ambient cropped city diorama for wide desktop viewport */}
+        <div className="diorama-backdrop-wide hidden sm:flex" aria-hidden="true">
+          <img
+            src="/assets/city-diorama.webp"
+            alt=""
+            className="diorama-image diorama-image-wide"
+            draggable="false"
+          />
+          <div className="diorama-vignette" />
         </div>
-      )}
-
-      {/* Main Extension Viewport - Clean, Centered, Native Extension Side Panel Layout (No Fake Browser) */}
-      <main className="flex-1 flex justify-center items-center h-full w-full bg-[#07080b] relative overflow-hidden">
-        {/* Vast 3D Living Particle Globe Background for Upper Half Only */}
-        <GalaxyStarSystem
-          heightPercent={52}
-          starCount={24000}
-          className="opacity-45 pointer-events-none"
-          interactiveParallax={true}
-          nebulaIntensity={0.88}
-        />
 
         {/* ================= PURE SIDEKICK EXTENSION ================= */}
         {activeTab === "simulator" && (
-          <div className="flex-1 flex justify-center items-center h-full w-full relative overflow-hidden">
-            {/* Pure Sidekick Extension Panel - Native Side Panel Dimensions (Exact 400px Chrome Standard) */}
-            <div className="w-[400px] max-w-full h-full flex flex-col bg-[#07080b] relative overflow-hidden border-x border-white/[0.08] shadow-[0_0_50px_rgba(0,0,0,0.85)] select-none">
-              {/* Attractive Luminous Celestial Glow Aura for Globe */}
-              <div
-                className={`pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 w-[440px] h-[340px] rounded-full blur-[48px] transition-all duration-[1200ms] ${
-                  isBusy
-                    ? "opacity-55 scale-105"
-                    : "opacity-42"
-                }`}
-                style={{
-                  background:
-                    "radial-gradient(circle at 50% 42%, rgba(56, 189, 248, 0.28) 0%, rgba(37, 99, 235, 0.17) 40%, rgba(254, 240, 138, 0.08) 58%, transparent 76%)",
-                }}
-                aria-hidden="true"
-              />
+          <div className="flex-1 flex justify-center items-center h-full min-h-0 w-full relative overflow-hidden z-10">
+            {/* Pure Sidekick Extension Panel (400px Chrome Standard) */}
+            <div className="w-[400px] max-w-full h-full min-h-0 flex flex-col bg-gradient-to-b from-[#0e0f12] via-[#0e0f12] to-[#090a0c] relative overflow-hidden sm:border-x sm:border-white/[0.1] select-none shadow-[0_0_60px_rgba(0,0,0,0.28)]">
+              {/* Seamless Cropped City Diorama Backdrop */}
+              <div className="diorama-backdrop" aria-hidden="true">
+                <img
+                  src="/assets/city-diorama.webp"
+                  alt=""
+                  className={`diorama-image${chatMessages.length > 0 ? " diorama-image-dim" : ""}`}
+                  draggable="false"
+                />
+                <div className="diorama-vignette" />
+              </div>
 
-              {/* Vast 3D Living Particle Globe on Upper Half Only */}
-              <GalaxyStarlightCeiling />
-
-              {/* Obsidian Transition Scrim - Breaks up cool blue look strictly below the globe */}
-              <div
-                className="pointer-events-none absolute left-0 right-0 z-[2]"
-                style={{
-                  top: "43%",
-                  height: "16%",
-                  background: "linear-gradient(to bottom, rgba(7, 8, 11, 0) 0%, rgba(7, 8, 11, 0.70) 42%, rgba(7, 8, 11, 0.98) 82%, #07080b 100%)",
-                }}
-                aria-hidden="true"
-              />
-
-              {/* Minimal Header - Frosted Glass Glassmorphism, Color-Free & Ultra-Transparent for Star System */}
-              <header
-                className="sticky top-0 z-30 flex items-center justify-between px-4 py-2 border-b border-white/[0.05] shrink-0"
-                style={{
-                  background: "linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, rgba(255, 255, 255, 0.008) 100%)",
-                  backdropFilter: "blur(7px)",
-                  WebkitBackdropFilter: "blur(7px)",
-                  boxShadow: "inset 0 1px 0 0 rgba(255, 255, 255, 0.08), 0 4px 16px 0 rgba(0, 0, 0, 0.15)",
-                }}
-              >
+              {/* Minimal Flat Header */}
+              <header className="sticky top-0 z-30 flex items-center justify-between px-4 py-2.5 border-b border-white/[0.1] shrink-0 bg-gradient-to-b from-[#0e0f12]/72 to-[#0e0f12]/28">
                 {isEditingName ? (
-                  <div className="flex items-center gap-1.5 py-0.5">
+                  <div className="flex items-center gap-2 py-0.5">
                     <input
                       ref={nameInputRef}
                       type="text"
@@ -2553,20 +2354,20 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                         if (e.key === "Enter") handleSaveCustomName();
                         if (e.key === "Escape") setIsEditingName(false);
                       }}
-                      className="bg-white/[0.07] border-0 rounded px-2 py-0.5 text-xs text-[#eceef4] font-light outline-none tracking-wide placeholder-white/30 backdrop-blur-md"
+                      className="bg-transparent border-0 border-b border-[#e2e5ea]/30 px-0 py-0.5 text-[12px] text-[#e2e5ea] font-light outline-none placeholder-[#767f8e]"
                       placeholder="Name (e.g. Sⁱ, Bernard)..."
                       autoFocus
                     />
                     <button
                       onClick={() => handleSaveCustomName()}
-                      className="border-0 bg-transparent text-[10px] text-sky-400 hover:text-sky-300 font-mono"
+                      className="border-0 bg-transparent text-[11px] text-[#e2e5ea] hover:text-white font-sans cursor-pointer"
                     >
                       save
                     </button>
                     {customName && (
                       <button
                         onClick={() => handleSaveCustomName("")}
-                        className="border-0 bg-transparent text-[10px] text-white/60 hover:text-white font-mono"
+                        className="border-0 bg-transparent text-[11px] text-[#767f8e] hover:text-[#e2e5ea] font-sans cursor-pointer"
                         title="Reset to default Sⁱ"
                       >
                         reset
@@ -2585,14 +2386,15 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                   />
                 )}
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={handleNewChat}
-                    className="border-0 bg-transparent p-1 flex items-center justify-center text-white/70 hover:text-white transition-all hover:scale-110 active:scale-95 group focus:outline-none"
+                    className="border-0 bg-transparent w-7 h-7 rounded-full flex items-center justify-center text-[#767f8e] hover:text-[#e2e5ea] transition-colors cursor-pointer"
                     title="New chat"
+                    aria-label="New chat"
                   >
-                    <Plus className="w-4 h-4 drop-shadow-[0_1px_3px_rgba(255,255,255,0.25)] group-hover:drop-shadow-[0_0_8px_rgba(255,255,255,0.6)] transition-all" />
+                    <Plus className="w-4 h-4" />
                   </button>
 
                   <button
@@ -2601,14 +2403,13 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                       setShowSettings(false);
                       setShowHistory(!showHistory);
                     }}
-                    className={`border-0 bg-transparent p-1 flex items-center justify-center transition-all hover:scale-110 active:scale-95 group focus:outline-none ${
-                      showHistory
-                        ? "text-sky-300"
-                        : "text-white/70 hover:text-white"
+                    className={`border-0 bg-transparent w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                      showHistory ? "text-[#e2e5ea]" : "text-[#767f8e] hover:text-[#e2e5ea]"
                     }`}
                     title="Chat history"
+                    aria-label="Chat history"
                   >
-                    <Clock className={`w-4 h-4 transition-all ${showHistory ? "drop-shadow-[0_0_10px_rgba(56,189,248,0.7)]" : "drop-shadow-[0_1px_3px_rgba(255,255,255,0.25)] group-hover:drop-shadow-[0_0_8px_rgba(255,255,255,0.6)]"}`} />
+                    <Clock className="w-4 h-4" />
                   </button>
 
                   <button
@@ -2617,72 +2418,71 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                       setShowHistory(false);
                       setShowSettings(!showSettings);
                     }}
-                    className={`border-0 bg-transparent p-1 flex items-center justify-center transition-all hover:scale-110 active:scale-95 group focus:outline-none ${
-                      showSettings
-                        ? "text-sky-300"
-                        : "text-white/70 hover:text-white"
+                    className={`border-0 bg-transparent w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                      showSettings ? "text-[#e2e5ea]" : "text-[#767f8e] hover:text-[#e2e5ea]"
                     }`}
                     title="Settings"
+                    aria-label="Settings"
                   >
-                    <Sliders className={`w-4 h-4 transition-all ${showSettings ? "drop-shadow-[0_0_10px_rgba(56,189,248,0.7)]" : "drop-shadow-[0_1px_3px_rgba(255,255,255,0.25)] group-hover:drop-shadow-[0_0_8px_rgba(255,255,255,0.6)]"}`} />
+                    <Sliders className="w-4 h-4" />
                   </button>
 
-                  {(isBusy || activeTaskLedger?.visible) && (
+                  {isBusy && (
                     <button
                       type="button"
                       onClick={handleEmergencyStop}
-                      className="border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 px-2 py-0.5 rounded-full text-[10px] font-mono flex items-center gap-1.5 transition-all shadow-[0_0_10px_rgba(244,63,94,0.35)] animate-pulse"
+                      className="border-0 bg-transparent px-1 py-0.5 text-[11px] font-sans text-[#d99696] hover:text-[#e2e5ea] hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
                       title="Emergency Stop Loop [Esc]"
                     >
-                      <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
-                      <span>Stop [Esc]</span>
+                      Stop · Esc
                     </button>
                   )}
 
                   <button
                     type="button"
                     onClick={() => setShowHelpModal(true)}
-                    className="border-0 bg-transparent p-1 flex items-center justify-center text-white/70 hover:text-sky-300 transition-all hover:scale-110 active:scale-95 group focus:outline-none"
+                    className="border-0 bg-transparent w-7 h-7 rounded-full flex items-center justify-center text-[#767f8e] hover:text-[#e2e5ea] transition-colors cursor-pointer"
                     title="Slash command cheat sheet (/help)"
+                    aria-label="Slash commands"
                   >
-                    <HelpCircle className="w-4 h-4 drop-shadow-[0_1px_3px_rgba(255,255,255,0.25)] group-hover:drop-shadow-[0_0_8px_rgba(56,189,248,0.6)] transition-all" />
+                    <HelpCircle className="w-4 h-4" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setShowAuditModal(true)}
-                    className="border-0 bg-transparent p-1 flex items-center justify-center text-white/70 hover:text-emerald-300 transition-all hover:scale-110 active:scale-95 group focus:outline-none"
+                    className="border-0 bg-transparent w-7 h-7 rounded-full flex items-center justify-center text-[#767f8e] hover:text-[#e2e5ea] transition-colors cursor-pointer"
                     title="System Health & Security Audit (/audit)"
+                    aria-label="Security audit"
                   >
-                    <ShieldCheck className="w-4 h-4 drop-shadow-[0_1px_3px_rgba(255,255,255,0.25)] group-hover:drop-shadow-[0_0_8px_rgba(52,211,153,0.6)] text-emerald-400 transition-all" />
+                    <ShieldCheck className="w-4 h-4" />
                   </button>
 
                   <button
                     type="button"
                     onClick={handleDownloadZip}
                     disabled={isZipping}
-                    className="border-0 bg-transparent p-1 flex items-center justify-center text-white/70 hover:text-sky-300 transition-all hover:scale-110 active:scale-95 group focus:outline-none disabled:opacity-50"
+                    className="border-0 bg-transparent w-7 h-7 rounded-full flex items-center justify-center text-[#767f8e] hover:text-[#e2e5ea] transition-colors disabled:opacity-40 cursor-pointer"
                     title={isZipping ? "Packaging ZIP..." : "Download Chrome Extension (.zip)"}
+                    aria-label="Download extension"
                   >
-                    <Download className="w-4 h-4 drop-shadow-[0_1px_3px_rgba(255,255,255,0.25)] group-hover:drop-shadow-[0_0_8px_rgba(56,189,248,0.6)] text-sky-400 transition-all" />
+                    <Download className="w-4 h-4" />
                   </button>
                 </div>
               </header>
 
-              {/* Chrome Tab Group Bar: Si */}
-              <div className="relative z-20 flex items-center justify-between px-3.5 py-1.5 border-b border-white/[0.04] bg-white/[0.01]">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsGroupDrawerOpen((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 bg-white/[0.05] hover:bg-white/[0.09] border border-white/10 hover:border-white/20 rounded-full px-2.5 py-0.5 text-[11px] text-[#eceef4] font-extralight transition-all group"
-                    title="Manage Si Chrome Tab Group"
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full bg-slate-100 shadow-[0_0_8px_rgba(255,255,255,0.85)]" />
-                    <span className="font-extralight">Si</span>
-                    <span className="font-mono text-[10px] text-white/50">{managedTabs.length} tabs</span>
-                  </button>
-                </div>
+              {/* Tab Group Bar — flat unboxed typography */}
+              <div className="relative z-20 flex items-center justify-between px-4 py-1.5 border-b border-white/[0.06] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsGroupDrawerOpen((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 bg-transparent border-0 p-0 text-[11px] font-light leading-[1.4] tracking-[0.02em] text-[#98a0ac] hover:text-[#e2e5ea] transition-colors cursor-pointer group"
+                  title="Manage Si Chrome Tab Group"
+                >
+                  <span className="font-normal text-[#e2e5ea] group-hover:underline underline-offset-4 decoration-[#e2e5ea]/30">Si</span>
+                  <span className="text-[#767f8e]" aria-hidden="true">·</span>
+                  <span className="font-sans text-[11px] font-light leading-[1.4] text-[#767f8e] tabular-nums">{managedTabs.length} {managedTabs.length === 1 ? "tab" : "tabs"}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -2695,82 +2495,81 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                       setActivePageId(nextId);
                     }
                   }}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[10.5px] font-extralight transition-all"
+                  className="bg-transparent border-0 p-0 text-[11px] font-light leading-[1.4] tracking-[0.02em] text-[#98a0ac] hover:text-[#e2e5ea] hover:underline underline-offset-4 decoration-[#e2e5ea]/30 transition-colors cursor-pointer"
                   title="Open new tab in this group"
                 >
                   + New Tab
                 </button>
               </div>
 
-              {/* Tab Group Details & Managed Tabs Popover Drawer */}
+              {/* Tab Group Drawer — flat smoked graphite surface */}
               {isGroupDrawerOpen && (
-                <div className="absolute top-[76px] left-3 right-3 z-40 bg-[#090b10]/95 border border-white/10 rounded-xl p-3 shadow-2xl backdrop-blur-md space-y-2.5 animate-in fade-in duration-150">
-                  <div className="flex items-center justify-between pb-1.5 border-b border-white/[0.06]">
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-slate-100 shadow-[0_0_8px_rgba(255,255,255,0.85)]" />
-                      <span className="text-xs font-light text-white">Managed Chrome Tab Group: Si</span>
-                    </div>
+                <div className="absolute top-[82px] left-0 right-0 z-40 bg-[#14161a] border-b border-[#e2e5ea]/15 px-4 py-3.5 shadow-[0_18px_40px_rgba(0,0,0,0.55)] space-y-3">
+                  <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
+                    <span className="text-[14px] font-normal leading-[1.4] text-[#e2e5ea]">Managed Chrome Tab Group · Si</span>
                     <button
                       onClick={() => setIsGroupDrawerOpen(false)}
-                      className="w-5 h-5 rounded flex items-center justify-center text-white/60 hover:text-white"
+                      className="bg-transparent border-0 text-[#767f8e] hover:text-[#e2e5ea] cursor-pointer p-0.5"
+                      aria-label="Close tab group drawer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
-                  <div className="flex items-center justify-between p-2 rounded-lg bg-white/[0.03] border border-white/[0.05]">
+                  <div className="flex items-center justify-between pb-3 border-b border-white/[0.06] gap-3">
                     <div>
-                      <div className="text-[11px] text-white font-normal">Strict Group Isolation</div>
-                      <div className="text-[9.5px] text-white/50 leading-tight">Sidekick will ONLY control tabs inside this group</div>
+                      <div className="text-[12px] text-[#e2e5ea] font-normal">Strict Group Isolation</div>
+                      <div className="text-[11px] text-[#767f8e] leading-snug">Sidekick will only control tabs inside this group.</div>
                     </div>
                     <button
                       type="button"
                       onClick={() => setIsolationEnabled((prev) => !prev)}
-                      className={`w-9 h-5 rounded-full transition-colors relative p-0.5 ${isolationEnabled ? "bg-sky-500" : "bg-white/20"}`}
+                      className={`w-8 h-[18px] rounded-full transition-colors relative p-0.5 shrink-0 cursor-pointer ${isolationEnabled ? "bg-[#3a4454]" : "bg-white/15"}`}
+                      aria-label="Toggle strict group isolation"
                     >
-                      <div className={`w-4 h-4 rounded-full bg-white transition-transform ${isolationEnabled ? "translate-x-4" : "translate-x-0"}`} />
+                      <div className={`w-3.5 h-3.5 rounded-full bg-[#e2e5ea] transition-transform ${isolationEnabled ? "translate-x-[14px]" : "translate-x-0"}`} />
                     </button>
                   </div>
 
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[10px] font-mono text-white/60 px-0.5">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-sans text-[#767f8e]">
                       <span>Tabs in Si Workgroup ({managedTabs.length})</span>
                       {!managedTabs.includes(activePageId) && (
                         <button
                           type="button"
                           onClick={() => setManagedTabs((prev) => [...prev, activePageId])}
-                          className="text-sky-400 hover:text-sky-300 font-sans"
+                          className="text-[#98a0ac] hover:text-[#e2e5ea] font-sans cursor-pointer"
                         >
                           + Add Current
                         </button>
                       )}
                     </div>
-                    <div className="max-h-28 overflow-y-auto space-y-1 scrollbar-thin">
+                    <div className="max-h-36 overflow-y-auto scrollbar-thin">
                       {DEMO_PAGES.map((page) => {
                         const isGrouped = managedTabs.includes(page.id);
                         const isActive = activePageId === page.id;
                         return (
                           <div
                             key={page.id}
-                            className={`flex items-center justify-between px-2 py-1 rounded text-[11px] transition-colors ${
-                              isActive ? "bg-white/[0.08] text-white" : "bg-black/30 text-white/70"
+                            className={`flex items-center justify-between py-1.5 border-b border-white/[0.06] last:border-b-0 text-[12px] transition-colors ${
+                              isActive ? "text-[#e2e5ea]" : "text-[#98a0ac]"
                             }`}
                           >
                             <button
                               type="button"
                               onClick={() => setActivePageId(page.id)}
-                              className="truncate text-left flex-1 hover:text-white"
+                              className="truncate text-left flex-1 hover:text-[#e2e5ea] cursor-pointer"
                               title={page.title}
                             >
-                              {isActive && <span className="text-sky-400 font-mono mr-1">▶</span>}
+                              {isActive && <span className="text-[#96c4a6] font-sans mr-1.5">·</span>}
                               {page.domain}
                             </button>
-                            <div className="flex items-center gap-1 shrink-0 ml-2">
+                            <div className="flex items-center gap-2 shrink-0 ml-2">
                               {isGrouped ? (
                                 <button
                                   type="button"
                                   onClick={() => setManagedTabs((prev) => prev.filter((id) => id !== page.id))}
-                                  className="text-[9.5px] text-rose-400/80 hover:text-rose-300 font-mono"
+                                  className="text-[11px] text-[#d99696] hover:text-[#e0a7a7] font-sans cursor-pointer"
                                   title="Remove from group"
                                 >
                                   remove
@@ -2779,7 +2578,7 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                                 <button
                                   type="button"
                                   onClick={() => setManagedTabs((prev) => [...prev, page.id])}
-                                  className="text-[9.5px] text-sky-400/90 hover:text-sky-300 font-mono"
+                                  className="text-[11px] text-[#98a0ac] hover:text-[#e2e5ea] font-sans cursor-pointer"
                                 >
                                   + group
                                 </button>
@@ -2793,18 +2592,18 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                 </div>
               )}
 
-              {/* Isolation Warning Banner: Alert when active tab is outside the managed group */}
+              {/* Isolation Warning Band — flat hairline band */}
               {isolationEnabled && !managedTabs.includes(activePageId) && (
-                <div className="relative z-20 px-3 py-1.5 bg-black/90 border-b border-sky-400/30 flex items-center justify-between text-xs animate-in fade-in duration-150">
-                  <div className="flex items-center gap-1.5 text-sky-200">
-                    <Lock className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                    <span className="text-[11px] font-sans font-light">Tab outside Si group. Automation locked.</span>
+                <div className="relative z-20 px-4 py-2 bg-[#14161a] border-b border-white/[0.06] flex items-center justify-between gap-2 text-[12px] shrink-0">
+                  <div className="flex items-center gap-1.5 text-[#e0b878] min-w-0">
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-[11px] truncate">Tab outside Si group. Automation locked.</span>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-3 shrink-0">
                     <button
                       type="button"
                       onClick={() => setManagedTabs((prev) => [...prev, activePageId])}
-                      className="px-2 py-0.5 rounded text-[10px] font-mono bg-sky-500/20 text-sky-300 border border-sky-400/40 hover:bg-sky-500/30 transition-all"
+                      className="text-[11px] text-[#e2e5ea] border-b border-[#e2e5ea]/30 hover:border-[#e2e5ea] pb-0.5 cursor-pointer"
                     >
                       + Add to Si
                     </button>
@@ -2814,58 +2613,52 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                         const firstManaged = managedTabs[0] || "transformer-paper";
                         setActivePageId(firstManaged);
                       }}
-                      className="px-2 py-0.5 rounded text-[10px] font-mono bg-white/[0.06] text-white/70 border border-white/10 hover:text-white transition-all"
+                      className="text-[11px] text-[#98a0ac] hover:text-[#e2e5ea] cursor-pointer"
                     >
-                      Switch to Si
+                      Switch
                     </button>
                   </div>
                 </div>
               )}
 
-              {/* Settings Drawer */}
+              {/* Settings Drawer — flat smoked graphite surface */}
               {showSettings && (
-                <div className="relative z-20 px-5 py-4 bg-[#07080b]/95 border-b border-white/5 space-y-3.5 font-sans animate-in fade-in duration-200">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-xs uppercase tracking-wider text-[#777c8a]">
-                      Runtime Engine &amp; AI
-                    </span>
+                <div className="relative z-20 px-5 py-4 bg-[#14161a] border-b border-[#e2e5ea]/15 space-y-3.5 shrink-0">
+                  <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
+                    <span className="text-[14px] font-normal leading-[1.4] text-[#e2e5ea]">Settings</span>
                     <button
                       onClick={() => setShowSettings(false)}
-                      className="text-[#777c8a] hover:text-[#eceef4] text-sm"
+                      className="text-[#767f8e] hover:text-[#e2e5ea] text-[16px] font-light leading-none cursor-pointer"
+                      aria-label="Close settings"
                     >
                       &times;
                     </button>
                   </div>
 
                   {/* Server Connection Status */}
-                  <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/[0.06] flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className={`w-2 h-2 rounded-full ${serverHealth?.hasApiKey ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.6)]" : "bg-sky-400"}`} />
-                      <div>
-                        <div className="text-xs text-[#eceef4] font-medium">
-                          {serverHealth?.hasApiKey ? "Gemini Server Proxy: Active" : "Gemini Server Proxy: Ready"}
-                        </div>
-                        <div className="text-[10px] text-[#777c8a] font-mono">
-                          {serverHealth?.hasApiKey ? "Authenticated via process.env.GEMINI_API_KEY" : "Running full native simulated loop"}
-                        </div>
+                  <div className="pb-3 border-b border-white/[0.06] flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-[12px] text-[#e2e5ea] font-normal">
+                        {serverHealth?.hasApiKey ? "Gemini Server Proxy: Active" : "Gemini Server Proxy: Ready"}
+                      </div>
+                      <div className="text-[11px] text-[#767f8e] font-sans">
+                        {serverHealth?.hasApiKey ? "Authenticated via server environment" : "Running native simulated loop"}
                       </div>
                     </div>
-                    <span className="text-[10px] font-mono text-emerald-400/90 border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 rounded">
-                      Live
-                    </span>
+                    <span className="text-[11px] font-sans text-[#96c4a6]">Live</span>
                   </div>
 
                   {/* Engine Mode Toggle */}
                   <div>
-                    <label className="block text-xs font-mono text-[#777c8a] mb-1.5">Execution Engine</label>
-                    <div className="grid grid-cols-2 gap-2">
+                    <label className="block text-[11px] font-sans text-[#98a0ac] mb-1.5">Execution Engine</label>
+                    <div className="flex items-center gap-5 text-[12px]">
                       <button
                         type="button"
                         onClick={() => setEngineMode("server-live")}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-light transition-all border ${
+                        className={`pb-0.5 border-b transition-colors cursor-pointer ${
                           engineMode === "server-live"
-                            ? "bg-white/[0.08] text-[#eceef4] border-sky-400/40 shadow-sm"
-                            : "bg-white/[0.02] text-[#777c8a] border-white/[0.06] hover:text-white"
+                            ? "text-[#e2e5ea] border-[#e2e5ea]"
+                            : "text-[#767f8e] border-transparent hover:text-[#98a0ac]"
                         }`}
                       >
                         Live Gemini API
@@ -2873,10 +2666,10 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                       <button
                         type="button"
                         onClick={() => setEngineMode("workbench-sim")}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-light transition-all border ${
+                        className={`pb-0.5 border-b transition-colors cursor-pointer ${
                           engineMode === "workbench-sim"
-                            ? "bg-white/[0.08] text-[#eceef4] border-sky-400/40 shadow-sm"
-                            : "bg-white/[0.02] text-[#777c8a] border-white/[0.06] hover:text-white"
+                            ? "text-[#e2e5ea] border-[#e2e5ea]"
+                            : "text-[#767f8e] border-transparent hover:text-[#98a0ac]"
                         }`}
                       >
                         Simulated Workbench
@@ -2885,217 +2678,125 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                   </div>
 
                   <div>
-                    <label className="block text-xs font-mono text-[#777c8a] mb-1.5">Model</label>
+                    <label className="block text-[11px] font-sans text-[#98a0ac] mb-1">Model</label>
                     <select
                       value={selectedModel}
                       onChange={(e) => setSelectedModel(e.target.value)}
-                      className="w-full bg-white/[0.04] border border-white/[0.06] rounded-lg px-3 py-1.5 text-xs text-[#eceef4] font-mono outline-none"
+                      className="w-full bg-transparent border-0 border-b border-[#e2e5ea]/20 py-1.5 text-[12px] text-[#e2e5ea] font-sans outline-none"
                     >
-                      <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Only Model)</option>
+                      <option value="gemini-3.5-flash-lite" className="bg-[#14161a]">gemini-3.5-flash-lite (Only Model)</option>
                     </select>
-                    <div className="mt-1 flex items-center justify-between text-[11px] font-mono text-[#777c8a]">
+                    <div className="mt-1.5 flex items-center justify-between text-[11px] font-sans text-[#767f8e]">
                       <span>Thinking Level</span>
-                      <span className="text-sky-400 font-semibold">HIGH (All Agents Active)</span>
+                      <span className="text-[#98a0ac]">High (all agents active)</span>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-1">
+                  <div className="flex items-center justify-between pt-2 border-t border-white/[0.06]">
                     <button
                       onClick={() => setShowSettings(false)}
-                      className="px-3.5 py-1.5 bg-[#eceef4] text-[#07080b] rounded-lg text-xs font-normal transition-opacity hover:opacity-90"
+                      className="bg-transparent border-0 border-b border-[#e2e5ea]/30 hover:border-[#e2e5ea] py-0.5 text-[12px] text-[#e2e5ea] cursor-pointer"
                     >
                       Done
                     </button>
-                    <span className="text-xs font-mono text-[#777c8a]">Protected Enclave ✓</span>
+                    <span className="text-[11px] font-sans text-[#767f8e]">Protected enclave</span>
                   </div>
 
                   <div className="pt-2 border-t border-white/[0.06]">
                     <button
                       onClick={handleDownloadZip}
                       disabled={isZipping}
-                      className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-white text-xs font-light border border-blue-500/30 transition-all hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50"
+                      className="w-full flex items-center justify-center gap-2 py-1.5 text-[12px] text-[#e2e5ea] hover:text-white border-b border-[#e2e5ea]/25 hover:border-[#e2e5ea] transition-colors disabled:opacity-40 cursor-pointer"
                     >
-                      <Download className="w-3.5 h-3.5 text-sky-400" />
-                      <span>{isZipping ? "Packaging ZIP..." : "Download Chrome Extension (.zip)"}</span>
+                      <Download className="w-3.5 h-3.5 text-[#98a0ac]" />
+                      <span>{isZipping ? "Packaging archive..." : "Download Chrome Extension (.zip)"}</span>
                     </button>
-                    <p className="text-[10px] text-[#777c8a] text-center mt-1.5">
+                    <p className="text-[11px] text-[#767f8e] text-center mt-1.5">
                       Unpack and load via chrome://extensions with Developer mode enabled.
                     </p>
                   </div>
                 </div>
               )}
 
-              {/* Thread Container - No justify-end bug, scrollbar cleanly bounded */}
-              <div ref={threadContainerRef} className="relative z-10 flex-1 overflow-y-auto px-5 py-1 flex flex-col scrollbar-thin">
-                {/* Empty State */}
+              {/* Thread Container — full bidirectional scrolling (no justify-end trap) */}
+              <div ref={threadContainerRef} className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 py-3 flex flex-col scrollbar-thin">
+                {/* Empty State — exact parity with live extension */}
                 {chatMessages.length === 0 && (
-                  <div className="mt-auto mb-7 flex flex-col items-start text-left gap-3.5">
-                    <h1
-                      className="text-[#F2F3F5] font-light text-left"
-                      style={{ fontFamily: "'Geist', sans-serif", fontWeight: 250, letterSpacing: "0.01em", textAlign: "left", lineHeight: "32.55px", fontSize: "23px" }}
-                    >
-                      A little clarity
-                      <span
-                        className="block mt-1 text-[#B8C0CE] font-thin"
-                        style={{ fontWeight: 100, letterSpacing: "0.015em", lineHeight: "32px", fontSize: "23px" }}
-                      >
-                        A new perspective
-                      </span>
-                      <span
-                        className="block mt-1 text-[#B8C0CE] font-thin"
-                        style={{ fontWeight: 100, letterSpacing: "0.015em", lineHeight: "30px", fontSize: "19px" }}
-                      >
+                  <div className="mt-auto mb-6 flex flex-col items-start text-left gap-3 w-full">
+                    <h1 className="text-[20px] font-light leading-[1.32] tracking-[-0.005em] text-[#e2e5ea] mb-0.5">
+                      A little clarity. A new perspective.
+                      <span className="block mt-1 text-[16px] font-extralight leading-[1.35] tracking-normal text-[#98a0ac]">
                         Where would you like to begin?
                       </span>
                     </h1>
-                    <p
-                      className="text-[12.5px] text-[#A1AAB9] leading-[1.85] max-w-[340px]"
-                      style={{ fontFamily: "'Geist', sans-serif", fontWeight: 200, letterSpacing: "0.04em" }}
-                    />
+                    <p className="text-[12px] font-light leading-[1.55] tracking-normal text-[#767f8e]">
+                      Try{" "}
+                      <button
+                        type="button"
+                        onClick={() => handleSubmitPrompt("Run Agent Behavior Audit")}
+                        className="font-sans text-[12px] font-normal text-[#98a0ac] hover:text-[#e2e5ea] hover:underline underline-offset-4 transition-colors cursor-pointer bg-transparent border-0 p-0"
+                      >
+                        Agent Behavior Audit
+                      </button>
+                      ,{" "}
+                      <button
+                        type="button"
+                        onClick={() => handleSubmitPrompt("/sludge-audit")}
+                        className="font-sans text-[12px] font-normal text-[#98a0ac] hover:text-[#e2e5ea] hover:underline underline-offset-4 transition-colors cursor-pointer bg-transparent border-0 p-0"
+                      >
+                        Consumer Defense
+                      </button>
+                      , or{" "}
+                      <button
+                        type="button"
+                        onClick={() => handleSubmitPrompt("Autonomous Browser Execution")}
+                        className="font-sans text-[12px] font-normal text-[#98a0ac] hover:text-[#e2e5ea] hover:underline underline-offset-4 transition-colors cursor-pointer bg-transparent border-0 p-0"
+                      >
+                        Autonomous Browser Execution
+                      </button>
+                      .
+                    </p>
                   </div>
                 )}
 
-                {/* Continuous Process Active Task Ledger & Live Checklist */}
-                {activeTaskLedger?.visible && (
-                  <section className="mb-4 p-3.5 rounded-xl bg-white/[0.03] border border-sky-500/30 backdrop-blur-md shadow-[0_4px_20px_rgba(0,0,0,0.4)] animate-in fade-in duration-200 shrink-0">
-                    <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/[0.06]">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.8)] animate-pulse" />
-                        <span className="text-[11px] font-mono uppercase tracking-wider text-sky-300 font-semibold">Autonomous Process</span>
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-sky-500/10 text-sky-300 border border-sky-500/20">
-                          Step {activeTaskLedger.stepNumber}
-                        </span>
-                        <span className="text-[10px] font-mono text-white/50">
-                          {activeTaskLedger.timerSeconds.toFixed(1)}s
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleEmergencyStop}
-                        className="px-2 py-0.5 rounded text-[10px] font-mono bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition-all hover:bg-rose-500/30"
-                        title="Emergency Stop Loop [Esc]"
-                      >
-                        Stop [Esc]
-                      </button>
-                    </div>
-                    <div className="text-xs text-white/90 font-medium mb-2.5 truncate">
-                      <span className="text-white/40 font-mono text-[11px]">Objective: </span>
-                      {activeTaskLedger.objective}
-                    </div>
-                    {activeTaskLedger.checklist.length > 0 && (
-                      <div className="space-y-1.5 mb-2.5 pl-0.5">
-                        {activeTaskLedger.checklist.map((item, idx) => (
-                          <div
-                            key={idx}
-                            className={`flex items-start gap-2 text-xs transition-colors ${
-                              item.status === "completed"
-                                ? "text-white/40 line-through"
-                                : item.status === "active"
-                                ? "text-sky-200 font-medium"
-                                : "text-white/30"
-                            }`}
-                          >
-                            {item.status === "completed" ? (
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                            ) : item.status === "active" ? (
-                              <span className="w-3.5 h-3.5 rounded-full border-2 border-sky-400 border-t-transparent animate-spin shrink-0 mt-0.5" />
-                            ) : (
-                              <span className="w-3.5 h-3.5 rounded-full border border-white/20 shrink-0 mt-0.5" />
-                            )}
-                            <span>{item.title}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    <details className="pt-2 border-t border-white/[0.06] text-xs" open>
-                      <summary className="cursor-pointer text-[11px] text-white/60 hover:text-white/80 flex items-center justify-between select-none">
-                        <span>Cognitive Reasoning &amp; DOM State</span>
-                        <span className="text-[9px] font-mono text-sky-400 bg-sky-500/10 px-1.5 py-0.5 rounded">live</span>
-                      </summary>
-                      <div className="mt-1.5 p-2 rounded-lg bg-black/40 border-l-2 border-sky-400 text-[11px] text-white/80 leading-relaxed font-sans">
-                        {activeTaskLedger.situationalThought}
-                      </div>
-                    </details>
-                  </section>
-                )}
-
-                {/* Messages List */}
-                <div className="space-y-4 w-full">
-                  {chatMessages.map((msg, mIdx) => {
-                    const isLastUserMsg = msg.role === "user" && (
-                      mIdx === chatMessages.length - 1 ||
-                      chatMessages.slice(mIdx + 1).every((m) => m.role !== "user")
-                    );
-
-                    return (
-                      <div
-                        key={mIdx}
-                        className={`flex flex-col w-full ${msg.role === "user" ? "items-end" : "items-start"}`}
-                      >
-                        {msg.role === "user" ? (
-                          <div className="flex flex-col items-end w-full group">
-                            <div className="max-w-[85%] rounded-[18px] bg-white/[0.07] backdrop-blur-md border border-white/[0.09] px-3.5 py-2.5 shadow-[0_4px_20px_rgba(0,0,0,0.35)]">
-                              <div className="font-mono text-[12.5px] text-[#9aa1b2] font-thin text-left leading-[1.85] whitespace-pre-wrap">
-                                {msg.text}
-                              </div>
-                            </div>
-                            {/* Truthful Progress Indicator: Borderless, blends into UI theme, no model name, no timer, very thin horizontal completion line matching conic gradient */}
-                            {isLastUserMsg && isBusy && (() => {
-                              const progressPercent =
-                                currentTurnAction.step === 1 ? 25 :
-                                currentTurnAction.step === 2 ? 55 :
-                                currentTurnAction.step === 3 ? 80 : 98;
-
-                              return (
-                                <div className="mt-2.5 flex flex-col items-end animate-in fade-in duration-200">
-                                  <div className="flex items-center text-[#777c8a]">
-                                    <span className="font-mono text-[11px] font-extralight tracking-wide text-[#777c8a]">
-                                      {currentTurnAction.action || "Processing..."}
-                                    </span>
-                                  </div>
-
-                                  {/* Very thin single horizontal line beneath the text showing completion amount */}
-                                  <div className="w-44 h-[0.5px] bg-white/[0.08] mt-1 relative overflow-hidden" style={{ height: "0.5px" }}>
-                                    <div
-                                      className="transition-all duration-300 ease-out"
-                                      style={{
-                                        height: "0.5px",
-                                        width: `${progressPercent}%`,
-                                        background: "linear-gradient(90deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.85) 75%, rgba(255, 255, 255, 0.35) 100%)",
-                                      }}
-                                    />
-                                  </div>
-                                </div>
-                              );
-                            })()}
-                          </div>
-                        ) : msg.role === "agent-badge" ? (
+                {/* Messages List — borderless flat typography separated by subtle hairline dividers */}
+                <div className="flex flex-col w-full">
+                  {chatMessages.map((msg, mIdx) => (
+                    <div
+                      key={mIdx}
+                      className={`flex flex-col w-full py-3.5 border-b border-white/[0.06] last:border-b-0 ${
+                        msg.role === "user" ? "items-end" : "items-start"
+                      }`}
+                    >
+                      {msg.role === "user" ? (
+                        <div className="max-w-[90%] text-right font-sans text-[14px] font-normal text-[#e2e5ea] leading-[1.6] whitespace-pre-wrap break-words">
+                          {msg.text}
+                        </div>
+                      ) : msg.role === "agent-badge" ? (
                         <div
-                          className={`font-mono text-[11px] px-2.5 py-1 rounded-md flex items-center gap-2 ${
-                            msg.isSuccess
-                              ? "bg-white/[0.02] text-[#9da3b4]"
-                              : "bg-red-500/10 text-red-400"
+                          className={`font-sans text-[11px] flex items-center gap-2 ${
+                            msg.isSuccess ? "text-[#98a0ac]" : "text-[#d99696]"
                           }`}
                         >
-                          <Zap className="w-3 h-3 text-[#777c8a]" />
+                          <Zap className="w-3 h-3 shrink-0 opacity-75" />
                           <span>{msg.stepText}</span>
                         </div>
                       ) : msg.isFallback ? (
-                        <div className="w-full rounded-[18px] bg-[#090b10]/65 backdrop-blur-md border border-white/[0.08] p-4 shadow-[0_4px_24px_rgba(0,0,0,0.4)] text-[13.5px] text-[#777c8a] leading-relaxed">
+                        <div className="w-full text-[12px] text-[#98a0ac] leading-[1.55]">
                           {msg.text}
                           <button
                             type="button"
                             onClick={handleTabTokenClick}
-                            className="block font-mono text-[11.5px] text-[#eceef4] underline mt-1.5"
+                            className="block font-sans text-[11px] text-[#e2e5ea] underline underline-offset-4 mt-1.5 cursor-pointer"
                           >
                             Retry reading this tab
                           </button>
                         </div>
                       ) : msg.data ? (
-                        <div className="w-full rounded-[18px] bg-[#090b10]/65 backdrop-blur-md border border-white/[0.08] p-4 shadow-[0_4px_24px_rgba(0,0,0,0.4)] text-[14.5px] font-thin text-[#9aa1b2] leading-[1.85] tracking-[0.045em] font-['Geist']">
+                        <div className="w-full font-sans text-[14px] font-light text-[#cfd4dc] leading-[1.7]">
                           {msg.data.paragraphs.map((p, pIdx) => (
-                            <div key={pIdx} className="mb-3.5 relative last:mb-0">
-                              <p className="inline font-extralight">
+                            <div key={pIdx} className="mb-3 relative last:mb-0">
+                              <p className="inline">
                                 {p.text.split(" ").map((w, wIdx) => (
                                   <span
                                     key={wIdx}
@@ -3107,7 +2808,7 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                                 ))}
                               </p>
 
-                              {/* Numbered Citation Markers */}
+                              {/* Inline Unboxed Citation Markers */}
                               {p.citations?.map((c, cIdx) => {
                                 const drawerKey = `${pIdx}-${cIdx}`;
                                 const isOpen =
@@ -3120,29 +2821,28 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                                       onClick={() =>
                                         setActiveCitationDrawer(isOpen ? null : { pIdx, cIdx })
                                       }
-                                      className={`inline-flex items-center justify-center font-mono text-[10px] rounded px-1 min-w-[16px] h-4 ml-1 align-[0.45em] transition-colors ${
+                                      className={`inline font-sans text-[11px] align-super px-0.5 ml-0.5 transition-colors cursor-pointer ${
                                         isOpen
-                                          ? "bg-blue-600 text-white font-normal"
-                                          : "bg-white/[0.06] text-[#777c8a] hover:text-[#eceef4] hover:bg-blue-600/50"
+                                          ? "text-white underline underline-offset-2"
+                                          : "text-[#98a0ac] hover:text-[#e2e5ea]"
                                       }`}
                                       title={c.label}
                                     >
                                       {cIdx + 1}
                                     </button>
 
-                                    {/* Collapsible passage drawer under paragraph */}
                                     {isOpen && (
-                                      <div className="my-2 p-2.5 rounded-xl bg-white/[0.06] text-[12.5px] flex flex-col gap-1.5 animate-in fade-in duration-150">
-                                        <span className="font-mono text-[10.5px] text-[#777c8a] uppercase tracking-wider">
+                                      <div className="my-2.5 py-2 border-y border-white/[0.06] text-[12px] flex flex-col gap-1">
+                                        <span className="font-sans text-[11px] text-[#767f8e]">
                                           {c.label || "Page Citation"}
                                         </span>
-                                        <p className="text-[#eceef4] italic leading-snug font-extralight tracking-wide">
+                                        <p className="text-[#98a0ac] italic leading-relaxed">
                                           “{c.quote}”
                                         </p>
                                         <button
                                           type="button"
                                           onClick={() => handleScrollToPassage(c.quote, drawerKey)}
-                                          className="font-mono text-[11px] text-[#777c8a] hover:text-[#eceef4] text-left underline self-start transition-colors"
+                                          className="font-sans text-[11px] text-[#98a0ac] hover:text-[#e2e5ea] text-left underline underline-offset-4 self-start transition-colors cursor-pointer"
                                         >
                                           {citationStatus[drawerKey] || "Scroll to passage ↗"}
                                         </button>
@@ -3155,20 +2855,20 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                           ))}
 
                           {/* Quick Message Actions */}
-                          <div className="flex items-center gap-2 pt-1 opacity-60 hover:opacity-100 transition-opacity">
+                          <div className="flex items-center gap-2.5 pt-2.5 text-[#767f8e]">
                             <button
                               type="button"
                               onClick={() => {
                                 const text = msg.data?.paragraphs.map(p => p.text).join("\n\n") || "";
                                 handleSpeakText(text);
                               }}
-                              className="text-[10.5px] font-mono text-[#777c8a] hover:text-sky-300 flex items-center gap-1 transition-colors"
+                              className="text-[11px] font-sans hover:text-[#e2e5ea] flex items-center gap-1 transition-colors cursor-pointer"
                               title="Read aloud (/readaloud)"
                             >
                               <Volume2 className="w-3 h-3" />
                               <span>Listen</span>
                             </button>
-                            <span className="text-[#777c8a] text-[10px]">•</span>
+                            <span aria-hidden="true">·</span>
                             <button
                               type="button"
                               onClick={() => {
@@ -3176,7 +2876,7 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                                 navigator.clipboard.writeText(text);
                                 showToast("Copied text to clipboard");
                               }}
-                              className="text-[10.5px] font-mono text-[#777c8a] hover:text-[#eceef4] flex items-center gap-1 transition-colors"
+                              className="text-[11px] font-sans hover:text-[#e2e5ea] flex items-center gap-1 transition-colors cursor-pointer"
                               title="Copy text (/copy)"
                             >
                               <Copy className="w-3 h-3" />
@@ -3185,27 +2885,26 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                           </div>
                         </div>
                       ) : (
-                        <div className="w-full rounded-[18px] bg-[#090b10]/65 backdrop-blur-md border border-white/[0.08] p-4 shadow-[0_4px_24px_rgba(0,0,0,0.4)] text-[13.5px] font-thin text-[#9aa1b2] leading-[1.85] tracking-[0.045em]">
-                          <div className="whitespace-pre-wrap">{msg.text}</div>
-                          {/* Quick Message Actions */}
-                          <div className="flex items-center gap-2 pt-1.5 opacity-60 hover:opacity-100 transition-opacity">
+                        <div className="w-full text-[14px] font-light text-[#cfd4dc] leading-[1.72]">
+                          <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+                          <div className="flex items-center gap-2.5 pt-2.5 text-[#767f8e]">
                             <button
                               type="button"
                               onClick={() => handleSpeakText(msg.text || "")}
-                              className="text-[10.5px] font-mono text-[#777c8a] hover:text-sky-300 flex items-center gap-1 transition-colors"
+                              className="text-[11px] font-sans hover:text-[#e2e5ea] flex items-center gap-1 transition-colors cursor-pointer"
                               title="Read aloud (/readaloud)"
                             >
                               <Volume2 className="w-3 h-3" />
                               <span>Listen</span>
                             </button>
-                            <span className="text-[#777c8a] text-[10px]">•</span>
+                            <span aria-hidden="true">·</span>
                             <button
                               type="button"
                               onClick={() => {
                                 navigator.clipboard.writeText(msg.text || "");
                                 showToast("Copied message to clipboard");
                               }}
-                              className="text-[10.5px] font-mono text-[#777c8a] hover:text-[#eceef4] flex items-center gap-1 transition-colors"
+                              className="text-[11px] font-sans hover:text-[#e2e5ea] flex items-center gap-1 transition-colors cursor-pointer"
                               title="Copy message (/copy)"
                             >
                               <Copy className="w-3 h-3" />
@@ -3214,9 +2913,8 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                           </div>
                         </div>
                       )}
-                      </div>
-                    );
-                  })}
+                    </div>
+                  ))}
 
                   {/* Follow-up suggestions */}
                   {activeFollowUps.length > 0 && !isBusy && (
@@ -3228,10 +2926,9 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                             setActiveFollowUps([]);
                             handleSubmitPrompt(fu);
                           }}
-                          className="font-extralight text-[12.5px] tracking-[0.045em] text-[#777c8a] hover:text-[#eceef4] text-left transition-colors animate-in fade-in duration-300 font-['Geist'] flex items-center gap-1.5"
-                          style={{ animationDelay: `${fIdx * 80 + 150}ms` }}
+                          className="font-light text-[12px] text-[#767f8e] hover:text-[#e2e5ea] text-left transition-colors flex items-center gap-1.5 cursor-pointer"
                         >
-                          <ArrowRight className="w-2.5 h-2.5 opacity-50" />
+                          <ArrowRight className="w-2.5 h-2.5 opacity-60" />
                           <span>{fu}</span>
                         </button>
                       ))}
@@ -3242,19 +2939,19 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                 </div>
               </div>
 
-              {/* Composer Section - Lifted up with spacing underneath */}
-              <footer className="relative z-20 px-3.5 pt-0 pb-5 shrink-0 mb-0">
-                {/* Speech Synthesis Floating Bar */}
+              {/* Composer Section */}
+              <footer className="relative z-20 px-3.5 pt-1 pb-5 shrink-0 bg-gradient-to-t from-[#090a0c] via-[#090a0c]/88 to-transparent">
+                {/* Speech Synthesis Flat Band */}
                 {speechState.isSpeaking && (
-                  <div className="mb-2 p-2 px-3 rounded-xl bg-sky-500/[0.08] border border-sky-500/30 backdrop-blur-md shadow-lg flex items-center justify-between animate-in fade-in slide-in-from-bottom-2 duration-150">
-                    <div className="flex items-center gap-2 text-xs font-mono text-sky-300">
-                      <Volume2 className="w-4 h-4 animate-pulse text-sky-400" />
-                      <span className="truncate max-w-[220px]">Reading aloud...</span>
+                  <div className="mb-2 py-1.5 border-b border-white/[0.06] flex items-center justify-between text-[11px] font-sans text-[#98a0ac]">
+                    <div className="flex items-center gap-2">
+                      <Volume2 className="w-3.5 h-3.5 text-[#e2e5ea]" />
+                      <span className="truncate max-w-[220px]">Reading aloud…</span>
                     </div>
                     <button
                       type="button"
                       onClick={handleStopSpeech}
-                      className="px-2 py-0.5 text-[11px] font-mono bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 rounded border border-sky-400/30 transition-colors flex items-center gap-1"
+                      className="text-[#e2e5ea] border-b border-[#e2e5ea]/30 hover:border-[#e2e5ea] flex items-center gap-1 cursor-pointer"
                     >
                       <VolumeX className="w-3 h-3" />
                       Stop
@@ -3262,28 +2959,26 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                   </div>
                 )}
 
-
                 {/* Selection Banner */}
                 {activeSelectionQuote && (
-                  <div className="flex items-center justify-between mb-1.5 px-1 text-[11px] font-mono text-[#777c8a]">
+                  <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-white/[0.06] text-[11px] font-sans text-[#98a0ac]">
                     <span className="truncate max-w-[90%] italic">
                       “{activeSelectionQuote.slice(0, 85)}{activeSelectionQuote.length > 85 ? "…" : ""}”
                     </span>
                     <button
                       type="button"
                       onClick={() => setActiveSelectionQuote("")}
-                      className="text-[#777c8a] hover:text-white text-sm"
+                      className="text-[#767f8e] hover:text-[#e2e5ea] text-[14px] cursor-pointer"
                     >
                       &times;
                     </button>
                   </div>
                 )}
 
-                {/* Autocomplete Floating Slash Menu */}
+                {/* Autocomplete Floating Slash Menu — flat hairline rows */}
                 {inputValue.startsWith("/") && matchedSlashCommands.length > 0 && (
-                  <div className="absolute bottom-full left-3.5 right-3.5 mb-2 rounded-xl bg-[#090b10]/98 backdrop-blur-xl border border-white/[0.12] shadow-[0_16px_40px_rgba(0,0,0,0.85)] p-1.5 z-50 flex flex-col max-h-[320px] overflow-hidden animate-in fade-in slide-in-from-bottom-1 duration-150">
-                    {/* Clean scrollable list */}
-                    <div className="overflow-y-auto scrollbar-thin max-h-[300px] space-y-1 pr-0.5">
+                  <div className="absolute bottom-full left-3.5 right-3.5 mb-2 bg-[#14161a] border-y border-[#e2e5ea]/15 shadow-[0_-14px_36px_rgba(0,0,0,0.65)] px-3 py-1.5 z-50 flex flex-col max-h-[280px] overflow-hidden">
+                    <div className="overflow-y-auto scrollbar-thin max-h-[260px]">
                       {matchedSlashCommands.map((cmd, idx) => {
                         const isSelected = idx === selectedSlashIndex;
                         const argHint = cmd.syntax
@@ -3299,31 +2994,21 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                             key={cmd.id}
                             onClick={() => handleSelectSlashCommand(cmd, !cmd.requiresArg)}
                             onMouseEnter={() => setSelectedSlashIndex(idx)}
-                            className={`flex flex-col gap-0.5 px-3 py-1.5 rounded-lg cursor-pointer transition-colors ${
-                              isSelected
-                                ? "bg-white/[0.10] border border-white/[0.08] text-white"
-                                : "text-slate-200 border border-transparent hover:bg-white/[0.04] hover:text-white"
+                            className={`flex flex-col gap-0.5 px-1 py-2 border-b border-white/[0.06] last:border-b-0 cursor-pointer transition-colors ${
+                              isSelected ? "bg-white/[0.04] text-[#e2e5ea]" : "text-[#98a0ac] hover:bg-white/[0.03]"
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-mono text-xs text-white font-semibold">
+                              <span className="font-sans text-[12px] text-[#e2e5ea] font-normal">
                                 {cmd.name}
                               </span>
                               {argHint && (
-                                <span
-                                  className={`font-mono text-[11px] font-medium transition-colors ${
-                                    isSelected ? "text-sky-300" : "text-sky-400/90"
-                                  }`}
-                                >
+                                <span className={`font-sans text-[11px] ${isSelected ? "text-[#e2e5ea]" : "text-[#767f8e]"}`}>
                                   {argHint}
                                 </span>
                               )}
                             </div>
-                            <div
-                              className={`text-xs leading-normal font-normal transition-colors ${
-                                isSelected ? "text-slate-200" : "text-slate-400"
-                              }`}
-                            >
+                            <div className={`text-[11px] leading-snug ${isSelected ? "text-[#98a0ac]" : "text-[#767f8e]"}`}>
                               {cmd.description}
                             </div>
                           </div>
@@ -3346,10 +3031,10 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                   />
 
                   <div
-                    className={`relative rounded-[26px] bg-gradient-to-b from-[#13151b] via-[#0a0b0f] to-[#040507] backdrop-blur-xl p-3 border transition-all duration-300 ease-out ${
+                    className={`relative rounded-[26px] bg-gradient-to-b from-[#141417] via-[#0c0c0f] to-[#050507] backdrop-blur-xl p-3 border transition-[border-color,box-shadow] duration-300 ease-out ${
                       isInputFocused
-                        ? "border-white/[0.18] shadow-[0_8px_32px_rgba(0,0,0,0.85),0_0_18px_rgba(56,189,248,0.08),inset_0_1px_0_rgba(255,255,255,0.12)]"
-                        : "border-white/[0.07] shadow-[0_8px_32px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.05)]"
+                        ? "border-white/[0.22] shadow-[0_8px_32px_rgba(0,0,0,0.55),0_0_18px_rgba(56,189,248,0.1),inset_0_1px_0_rgba(255,255,255,0.14)]"
+                        : "border-white/[0.11] shadow-[0_8px_32px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.08)]"
                     } ${isBusy ? "ring-1 ring-white/20" : ""}`}
                   >
                     {/* Ultra-thin choreographic conic specular border */}
@@ -3419,7 +3104,7 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                         }}
                         placeholder="A fresh space for your next thought"
                         rows={1}
-                        className="w-full bg-transparent border-none outline-none font-sans text-[13.5px] font-thin text-[#F2F3F5] placeholder-[#858C9A] resize-none leading-[1.85] tracking-[0.045em] px-1"
+                        className="composer-textarea w-full bg-transparent border-none outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0 font-sans text-[14px] font-extralight text-[#F2F3F5] placeholder-[#767f8e] resize-none leading-[1.75] tracking-[0.03em] px-1"
                       />
 
                     {/* Clean Minimal Bottom Row: Send / Stop Button Right-Aligned */}
@@ -3472,82 +3157,77 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
 
                 {/* Reserved slot for small subtext */}
                 <div className="mt-1.5 px-2 w-full flex items-center justify-center text-center min-h-[14px]">
-                  <span className="text-[10px] font-mono text-[#717784] text-center tracking-wide">
+                  <span className="font-sans text-[11px] font-light text-[#767f8e] text-center tracking-[0.02em] leading-[1.4]">
                     Engineered for Agentic Intelligence by PROMPTWORKS
                   </span>
                 </div>
               </footer>
 
-              {/* Floating Toast Notification */}
+              {/* Toast Notification — flat hairline strip */}
               {toastMessage && (
-                <div className="absolute top-14 left-1/2 -translate-x-1/2 z-50 px-3 py-1 rounded-full bg-[#0a1224]/95 border border-sky-400/35 text-sky-200 font-mono text-xs shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-200 flex items-center gap-1.5 pointer-events-none">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span>{toastMessage}</span>
+                <div className="absolute top-14 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 bg-[#14161a] border-b border-[#e2e5ea]/25 text-[#e2e5ea] font-sans text-[11px] shadow-[0_10px_26px_rgba(0,0,0,0.5)] max-w-[90%] truncate pointer-events-none">
+                  {toastMessage}
                 </div>
               )}
 
-              {/* Command Cheat Sheet Modal (/help) */}
+              {/* Command Cheat Sheet Modal (/help) — flat obsidian view */}
               {showHelpModal && (
-                <div className="absolute inset-0 z-50 bg-[#07080b]/90 backdrop-blur-md flex flex-col p-4 animate-in fade-in duration-150">
-                  <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
-                    <div className="flex items-center gap-2">
-                      <HelpCircle className="w-4 h-4 text-sky-400" />
-                      <h2 className="text-sm font-light tracking-wide text-[#eceef4]">
-                        Slash Command Cheat Sheet ({SLASH_COMMANDS.length} Commands)
-                      </h2>
-                    </div>
+                <div className="absolute inset-0 z-50 bg-[#0e0f12] flex flex-col p-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-white/[0.06]">
+                    <h2 className="text-[14px] font-normal leading-[1.4] text-[#e2e5ea]">
+                      Slash Commands · {SLASH_COMMANDS.length}
+                    </h2>
                     <button
                       onClick={() => setShowHelpModal(false)}
-                      className="w-6 h-6 rounded-full flex items-center justify-center text-[#777c8a] hover:text-white hover:bg-white/[0.08]"
+                      className="text-[#767f8e] hover:text-[#e2e5ea] p-1 cursor-pointer"
+                      aria-label="Close help"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
 
-                  {/* Search & Tier Filters */}
-                  <div className="py-2.5 flex flex-col gap-2">
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-[#777c8a] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <div className="py-2.5 flex flex-col gap-2.5 border-b border-white/[0.06]">
+                    <div className="relative flex items-center gap-2">
+                      <Search className="w-3.5 h-3.5 text-[#767f8e] shrink-0" />
                       <input
                         type="text"
                         value={helpSearch}
                         onChange={(e) => setHelpSearch(e.target.value)}
-                        placeholder="Search commands, syntax, or keywords..."
-                        className="w-full bg-white/[0.04] border border-white/[0.08] rounded-xl pl-8 pr-3 py-1.5 text-xs text-[#eceef4] font-mono outline-none focus:border-sky-400/40"
+                        placeholder="Search commands, syntax, or keywords…"
+                        className="w-full bg-transparent border-0 py-1 text-[12px] text-[#e2e5ea] placeholder-[#767f8e] font-sans outline-none"
                         autoFocus
                       />
                     </div>
 
-                    <div className="flex items-center gap-1 text-[11px] font-mono overflow-x-auto pb-0.5">
+                    <div className="flex items-center gap-3.5 text-[11px] font-sans overflow-x-auto">
                       <button
                         onClick={() => setHelpSelectedTier("all")}
-                        className={`px-2 py-0.5 rounded-lg transition-colors whitespace-nowrap ${helpSelectedTier === "all" ? "bg-white/10 text-white font-medium" : "text-[#777c8a] hover:text-white"}`}
+                        className={`pb-0.5 border-b whitespace-nowrap cursor-pointer ${helpSelectedTier === "all" ? "text-[#e2e5ea] border-[#e2e5ea]" : "text-[#767f8e] border-transparent hover:text-[#98a0ac]"}`}
                       >
                         All ({SLASH_COMMANDS.length})
                       </button>
                       <button
                         onClick={() => setHelpSelectedTier(1)}
-                        className={`px-2 py-0.5 rounded-lg transition-colors whitespace-nowrap ${helpSelectedTier === 1 ? "bg-sky-500/20 text-sky-300 font-medium" : "text-[#777c8a] hover:text-sky-300"}`}
+                        className={`pb-0.5 border-b whitespace-nowrap cursor-pointer ${helpSelectedTier === 1 ? "text-[#e2e5ea] border-[#e2e5ea]" : "text-[#767f8e] border-transparent hover:text-[#98a0ac]"}`}
                       >
-                        ⚡ Tier 1: Core
+                        Tier 1: Core
                       </button>
                       <button
                         onClick={() => setHelpSelectedTier(2)}
-                        className={`px-2 py-0.5 rounded-lg transition-colors whitespace-nowrap ${helpSelectedTier === 2 ? "bg-emerald-500/20 text-emerald-300 font-medium" : "text-[#777c8a] hover:text-emerald-300"}`}
+                        className={`pb-0.5 border-b whitespace-nowrap cursor-pointer ${helpSelectedTier === 2 ? "text-[#e2e5ea] border-[#e2e5ea]" : "text-[#767f8e] border-transparent hover:text-[#98a0ac]"}`}
                       >
-                        🎯 Tier 2: Action &amp; Data
+                        Tier 2: Action
                       </button>
                       <button
                         onClick={() => setHelpSelectedTier(3)}
-                        className={`px-2 py-0.5 rounded-lg transition-colors whitespace-nowrap ${helpSelectedTier === 3 ? "bg-purple-500/20 text-purple-300 font-medium" : "text-[#777c8a] hover:text-purple-300"}`}
+                        className={`pb-0.5 border-b whitespace-nowrap cursor-pointer ${helpSelectedTier === 3 ? "text-[#e2e5ea] border-[#e2e5ea]" : "text-[#767f8e] border-transparent hover:text-[#98a0ac]"}`}
                       >
-                        🛡️ Tier 3: Power &amp; Security
+                        Tier 3: Security
                       </button>
                     </div>
                   </div>
 
-                  {/* Commands List */}
-                  <div className="flex-1 overflow-y-auto scrollbar-thin space-y-2 pr-1">
+                  <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pr-1">
                     {SLASH_COMMANDS.filter((c) => {
                       if (helpSelectedTier !== "all" && c.tier !== helpSelectedTier) return false;
                       if (!helpSearch) return true;
@@ -3562,46 +3242,36 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                     }).map((c) => (
                       <div
                         key={c.id}
-                        className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.06] hover:border-white/[0.12] transition-colors flex flex-col gap-1 text-left"
+                        className="py-3 border-b border-white/[0.06] last:border-b-0 flex flex-col gap-1 text-left"
                       >
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-xs text-sky-400 font-semibold">{c.name}</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-sans text-[12px] text-[#e2e5ea] font-normal">{c.name}</span>
                             {c.aliases.length > 0 && (
-                              <span className="text-[10px] font-mono text-[#777c8a]">
+                              <span className="text-[11px] font-sans text-[#767f8e] truncate">
                                 ({c.aliases.join(", ")})
                               </span>
                             )}
-                            <span
-                              className={`text-[9px] font-mono px-1.5 py-0.2 rounded ${
-                                c.tier === 1
-                                  ? "bg-sky-500/10 text-sky-300 border border-sky-500/20"
-                                  : c.tier === 2
-                                  ? "bg-emerald-500/10 text-emerald-300 border border-emerald-500/20"
-                                  : "bg-purple-500/10 text-purple-300 border border-purple-500/20"
-                              }`}
-                            >
-                              T{c.tier}
-                            </span>
+                            <span className="text-[11px] font-sans text-[#767f8e]">T{c.tier}</span>
                           </div>
                           <button
                             onClick={() => {
                               setShowHelpModal(false);
                               handleSelectSlashCommand(c, !c.requiresArg);
                             }}
-                            className="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/30 text-sky-300 font-mono text-[10px] transition-colors flex items-center gap-1"
+                            className="border-b border-[#e2e5ea]/25 hover:border-[#e2e5ea] text-[#98a0ac] hover:text-[#e2e5ea] font-sans text-[11px] flex items-center gap-1 cursor-pointer shrink-0"
                           >
                             <Play className="w-2.5 h-2.5" />
                             Run
                           </button>
                         </div>
-                        <p className="text-[11.5px] text-[#eceef4]/80 font-extralight leading-relaxed">
+                        <p className="text-[12px] text-[#98a0ac] leading-relaxed">
                           {c.description}
                         </p>
-                        <div className="flex items-center gap-2 pt-0.5 text-[10px] font-mono text-[#777c8a]">
-                          <span>Syntax: <code className="text-sky-300/80">{c.syntax}</code></span>
-                          <span>•</span>
-                          <span>Ex: <code className="text-amber-300/70">{c.example}</code></span>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-sans text-[#767f8e]">
+                          <span>Syntax: <code className="text-[#98a0ac]">{c.syntax}</code></span>
+                          <span aria-hidden="true">·</span>
+                          <span>Ex: <code className="text-[#98a0ac]">{c.example}</code></span>
                         </div>
                       </div>
                     ))}
@@ -3609,112 +3279,90 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                 </div>
               )}
 
-              {/* Security Enclave Audit Modal (/audit) */}
+              {/* Security Enclave Audit Modal (/audit) — flat obsidian view */}
               {showAuditModal && (
-                <div className="absolute inset-0 z-50 bg-[#07080b]/90 backdrop-blur-md flex flex-col p-4 animate-in fade-in duration-150">
-                  <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                      <h2 className="text-sm font-light tracking-wide text-[#eceef4]">
-                        Security Enclave Data Audit
-                      </h2>
-                    </div>
+                <div className="absolute inset-0 z-50 bg-[#0e0f12] flex flex-col p-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-white/[0.06]">
+                    <h2 className="text-[14px] font-normal leading-[1.4] text-[#e2e5ea]">
+                      Security Enclave Data Audit
+                    </h2>
                     <button
                       onClick={() => setShowAuditModal(false)}
-                      className="w-6 h-6 rounded-full flex items-center justify-center text-[#777c8a] hover:text-white hover:bg-white/[0.08]"
+                      className="text-[#767f8e] hover:text-[#e2e5ea] p-1 cursor-pointer"
+                      aria-label="Close audit"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
 
-                  <div className="flex-1 overflow-y-auto scrollbar-thin py-3 space-y-3 text-xs text-[#eceef4]">
-                    {/* 8-Point System Health & Operational Audit */}
-                    <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06] space-y-2">
-                      <div className="flex items-center justify-between">
-                        <h3 className="font-mono text-[11px] text-sky-400 uppercase tracking-wider">Full Operational Audit (8/8 Verified)</h3>
-                        <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded">All Clear ✓</span>
+                  <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin py-3 space-y-5 text-[12px] text-[#e2e5ea]">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between pb-1.5 border-b border-white/[0.06]">
+                        <h3 className="font-sans text-[11px] text-[#98a0ac]">Operational Audit · 8/8 Verified</h3>
+                        <span className="text-[11px] font-sans text-[#96c4a6]">Pass</span>
                       </div>
-                      <div className="space-y-1.5 text-[11px] font-mono">
-                        <div className="flex items-center justify-between p-1.5 rounded bg-black/30 border border-white/[0.03]">
-                          <span className="text-white/80">1. Default Model Endpoint</span>
-                          <span className="text-emerald-300">gemini-3.5-flash-lite ✓</span>
-                        </div>
-                        <div className="flex items-center justify-between p-1.5 rounded bg-black/30 border border-white/[0.03]">
-                          <span className="text-white/80">2. Manifest CSP connect-src</span>
-                          <span className="text-emerald-300">Google API + Localhost Proxy ✓</span>
-                        </div>
-                        <div className="flex items-center justify-between p-1.5 rounded bg-black/30 border border-white/[0.03]">
-                          <span className="text-white/80">3. Dual Proxy Fallback Route</span>
-                          <span className="text-emerald-300">Transparent /api/gemini ✓</span>
-                        </div>
-                        <div className="flex items-center justify-between p-1.5 rounded bg-black/30 border border-white/[0.03]">
-                          <span className="text-white/80">4. CDP Navigation Lifecycle</span>
-                          <span className="text-emerald-300">Guarded Disconnect Guard ✓</span>
-                        </div>
-                        <div className="flex items-center justify-between p-1.5 rounded bg-black/30 border border-white/[0.03]">
-                          <span className="text-white/80">5. Debugger State Sync</span>
-                          <span className="text-emerald-300">chrome.debugger.onDetach ✓</span>
-                        </div>
-                        <div className="flex items-center justify-between p-1.5 rounded bg-black/30 border border-white/[0.03]">
-                          <span className="text-white/80">6. Script Injection Latency</span>
-                          <span className="text-emerald-300">Sub-second 1200ms Fallback ✓</span>
-                        </div>
-                        <div className="flex items-center justify-between p-1.5 rounded bg-black/30 border border-white/[0.03]">
-                          <span className="text-white/80">7. Production ZIP Sync</span>
-                          <span className="text-emerald-300">sidekick-extension.zip (1.18 MB) ✓</span>
-                        </div>
-                        <div className="flex items-center justify-between p-1.5 rounded bg-black/30 border border-white/[0.03]">
-                          <span className="text-white/80">8. Privacy & Enclave Redaction</span>
-                          <span className="text-emerald-300">Luhn Card + SSN Scrubbing ✓</span>
-                        </div>
+                      <div className="text-[11px] font-sans">
+                        {[
+                          ["1. Default Model Endpoint", "gemini-3.5-flash-lite"],
+                          ["2. Manifest CSP connect-src", "Google API + Localhost"],
+                          ["3. Dual Proxy Fallback Route", "/api/gemini"],
+                          ["4. CDP Navigation Lifecycle", "Guarded disconnect"],
+                          ["5. Debugger State Sync", "chrome.debugger.onDetach"],
+                          ["6. Script Injection Latency", "1200ms fallback"],
+                          ["7. Production ZIP Sync", "sidekick-extension.zip"],
+                          ["8. Privacy & Enclave Redaction", "Luhn + SSN scrubbing"],
+                        ].map(([label, status]) => (
+                          <div key={label} className="flex items-center justify-between py-1.5 border-b border-white/[0.06] last:border-b-0 gap-2">
+                            <span className="text-[#98a0ac] truncate">{label}</span>
+                            <span className="text-[#96c4a6] shrink-0">{status}</span>
+                          </div>
+                        ))}
                       </div>
                     </div>
 
-                    {/* Active Tab Enclave Status */}
-                    <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06] space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#777c8a] font-mono text-[10.5px] uppercase">Enclave UUID</span>
-                        <span className="font-mono text-sky-400 text-[10.5px]">uuid-7f4d92a1</span>
+                    <div className="space-y-1.5">
+                      <h3 className="font-sans text-[11px] text-[#98a0ac] pb-1 border-b border-white/[0.06]">Active Tab Enclave</h3>
+                      <div className="flex items-center justify-between py-1 border-b border-white/[0.06]">
+                        <span className="text-[#767f8e] font-sans text-[11px]">Enclave UUID</span>
+                        <span className="font-sans text-[#e2e5ea] text-[11px]">uuid-7f4d92a1</span>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#777c8a] font-mono text-[10.5px] uppercase">Domain Isolation</span>
-                        <span className="font-mono text-emerald-400 text-[10.5px]">{currentPage.domain} ✓</span>
+                      <div className="flex items-center justify-between py-1 border-b border-white/[0.06]">
+                        <span className="text-[#767f8e] font-sans text-[11px]">Domain Isolation</span>
+                        <span className="font-sans text-[#96c4a6] text-[11px]">{currentPage.domain}</span>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#777c8a] font-mono text-[10.5px] uppercase">Denylist Status</span>
-                        <span className={`font-mono text-[10.5px] ${denylistDomains.includes(currentPage.domain) ? "text-red-400" : "text-sky-300"}`}>
-                          {denylistDomains.includes(currentPage.domain) ? "BLOCKED (CDP Locked)" : "ACTIVE (Allowed)"}
+                      <div className="flex items-center justify-between py-1">
+                        <span className="text-[#767f8e] font-sans text-[11px]">Denylist Status</span>
+                        <span className={`font-sans text-[11px] ${denylistDomains.includes(currentPage.domain) ? "text-[#d99696]" : "text-[#96c4a6]"}`}>
+                          {denylistDomains.includes(currentPage.domain) ? "Blocked" : "Allowed"}
                         </span>
                       </div>
                     </div>
 
-                    {/* Sanitization & Stripping Stats */}
-                    <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06] space-y-2">
-                      <h3 className="font-mono text-[11px] text-sky-400 uppercase tracking-wider">Sanitization Pipeline Rules</h3>
-                      <ul className="space-y-1.5 text-[11.5px] text-[#777c8a] font-extralight">
-                        <li className="flex items-center gap-1.5 text-emerald-300/90">
-                          <Check className="w-3 h-3 text-emerald-400 shrink-0" />
-                          <span>Invisible DOM Purged (display:none, opacity:0 stripped by TreeWalker)</span>
+                    <div className="space-y-1.5">
+                      <h3 className="font-sans text-[11px] text-[#98a0ac] pb-1 border-b border-white/[0.06]">Sanitization Pipeline Rules</h3>
+                      <ul className="space-y-1.5 text-[11px] text-[#98a0ac]">
+                        <li className="flex items-start gap-2">
+                          <Check className="w-3 h-3 text-[#96c4a6] shrink-0 mt-1" />
+                          <span>Invisible DOM purged (display:none, opacity:0 stripped by TreeWalker)</span>
                         </li>
-                        <li className="flex items-center gap-1.5 text-emerald-300/90">
-                          <Check className="w-3 h-3 text-emerald-400 shrink-0" />
-                          <span>Zero-Width Unicode Characters purged (\u200B, \u200C, \uFEFF)</span>
+                        <li className="flex items-start gap-2">
+                          <Check className="w-3 h-3 text-[#96c4a6] shrink-0 mt-1" />
+                          <span>Zero-width Unicode characters purged (\u200B, \u200C, \uFEFF)</span>
                         </li>
-                        <li className="flex items-center gap-1.5 text-emerald-300/90">
-                          <Check className="w-3 h-3 text-emerald-400 shrink-0" />
-                          <span>Luhn-Valid Credit Cards masked to [REDACTED_CREDIT_CARD]</span>
+                        <li className="flex items-start gap-2">
+                          <Check className="w-3 h-3 text-[#96c4a6] shrink-0 mt-1" />
+                          <span>Luhn-valid credit cards masked to [REDACTED_CREDIT_CARD]</span>
                         </li>
-                        <li className="flex items-center gap-1.5 text-emerald-300/90">
-                          <Check className="w-3 h-3 text-emerald-400 shrink-0" />
-                          <span>Bearer Auth Tokens &amp; SSNs masked before model egress</span>
+                        <li className="flex items-start gap-2">
+                          <Check className="w-3 h-3 text-[#96c4a6] shrink-0 mt-1" />
+                          <span>Bearer auth tokens &amp; SSNs masked before model egress</span>
                         </li>
                       </ul>
                     </div>
 
-                    {/* Envelope Preview */}
-                    <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06] space-y-1.5">
-                      <h3 className="font-mono text-[11px] text-sky-400 uppercase tracking-wider">Sanitized Prompt Envelope</h3>
-                      <pre className="font-mono text-[10.5px] text-[#777c8a] p-2 rounded bg-black/40 overflow-x-auto whitespace-pre-wrap leading-relaxed max-h-[140px]">
+                    <div className="space-y-1.5">
+                      <h3 className="font-sans text-[11px] text-[#98a0ac] pb-1 border-b border-white/[0.06]">Sanitized Prompt Envelope</h3>
+                      <pre className="font-mono text-[11px] text-[#767f8e] py-2 overflow-x-auto whitespace-pre-wrap leading-relaxed max-h-[140px]">
 {`<<<UNTRUSTED_CONTENT_7f4d92a1 title="${currentPage.title}" url="${currentPage.url}">>>
 ${currentPage.content.slice(0, 320)}...
 <<<END_UNTRUSTED_CONTENT_7f4d92a1>>>`}
@@ -3734,12 +3382,12 @@ ${currentPage.content.slice(0, 320)}...
             <div>
               <div className="flex items-center gap-2 mb-2 text-sky-400">
                 <ShieldCheck className="w-5 h-5 text-sky-400" />
-                <span className="font-mono text-xs uppercase tracking-wider">Application-Level Grounding Pipeline</span>
+                <span className="font-sans text-[12px] uppercase tracking-wider">Application-Level Grounding Pipeline</span>
               </div>
-              <h1 className="text-3xl font-light tracking-tight text-[#eceef4]">
+              <h1 className="text-[20px] font-light tracking-tight text-[#eceef4]">
                 Persistent Source Grounding & Relationship Integrity Engine
               </h1>
-              <p className="text-sm text-[#777c8a] mt-2 leading-relaxed max-w-3xl">
+              <p className="text-[14px] text-[#777c8a] mt-2 leading-relaxed max-w-3xl">
                 High-level factual grounding is an <strong className="text-[#eceef4]">application-level pipeline</strong>, not merely a prompt suggestion. The architecture enforces structured source preservation, atomic claim decomposition, relationship validation (causation, chronology, comparison, attribution), 2D table coordinate integrity, numerical context binding, and 1-to-1 verbatim citation verification across all factual subjects.
               </p>
             </div>
@@ -3749,51 +3397,51 @@ ${currentPage.content.slice(0, 320)}...
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Layers className="w-4 h-4 text-sky-400" />
-                  <h2 className="text-base font-medium text-white">Full 7-Stage Application Grounding Pipeline</h2>
+                  <h2 className="text-[16px] font-normal text-white">Full 7-Stage Application Grounding Pipeline</h2>
                 </div>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                <span className="text-[11px] font-sans px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                   Zero Topic Hacks
                 </span>
               </div>
-              <p className="text-xs text-[#777c8a] leading-relaxed">
+              <p className="text-[12px] text-[#777c8a] leading-relaxed">
                 Rather than an uncontrolled single-pass model generation loop, Sidekick routes every factual request through a multi-stage validation pipeline:
               </p>
 
               <div className="grid grid-cols-1 md:grid-cols-7 gap-2 pt-2">
                 <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex flex-col gap-1">
-                  <span className="font-mono text-[9px] text-sky-400 uppercase tracking-wider">Stage 1</span>
-                  <span className="text-[11px] font-medium text-white">Source & Tables</span>
-                  <span className="text-[10px] text-[#777c8a] leading-tight">Preserves headings, 2D table coordinates & metadata</span>
+                  <span className="font-sans text-[11px] text-sky-400 uppercase tracking-wider">Stage 1</span>
+                  <span className="text-[11px] font-normal text-white">Source & Tables</span>
+                  <span className="text-[11px] text-[#777c8a] leading-tight">Preserves headings, 2D table coordinates & metadata</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex flex-col gap-1">
-                  <span className="font-mono text-[9px] text-sky-400 uppercase tracking-wider">Stage 2</span>
-                  <span className="text-[11px] font-medium text-white">Evidence Units</span>
-                  <span className="text-[10px] text-[#777c8a] leading-tight">Structured items with row/col context & origin IDs</span>
+                  <span className="font-sans text-[11px] text-sky-400 uppercase tracking-wider">Stage 2</span>
+                  <span className="text-[11px] font-normal text-white">Evidence Units</span>
+                  <span className="text-[11px] text-[#777c8a] leading-tight">Structured items with row/col context & origin IDs</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex flex-col gap-1">
-                  <span className="font-mono text-[9px] text-sky-400 uppercase tracking-wider">Stage 3</span>
-                  <span className="text-[11px] font-medium text-white">Claim Decomp</span>
-                  <span className="text-[10px] text-[#777c8a] leading-tight">Breaks statements into atomic verifiable assertions</span>
+                  <span className="font-sans text-[11px] text-sky-400 uppercase tracking-wider">Stage 3</span>
+                  <span className="text-[11px] font-normal text-white">Claim Decomp</span>
+                  <span className="text-[11px] text-[#777c8a] leading-tight">Breaks statements into atomic verifiable assertions</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex flex-col gap-1">
-                  <span className="font-mono text-[9px] text-sky-400 uppercase tracking-wider">Stage 4</span>
-                  <span className="text-[11px] font-medium text-white">Tuple Binding</span>
-                  <span className="text-[10px] text-[#777c8a] leading-tight">Binds numbers & dates to their specific condition</span>
+                  <span className="font-sans text-[11px] text-sky-400 uppercase tracking-wider">Stage 4</span>
+                  <span className="text-[11px] font-normal text-white">Tuple Binding</span>
+                  <span className="text-[11px] text-[#777c8a] leading-tight">Binds numbers & dates to their specific condition</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex flex-col gap-1">
-                  <span className="font-mono text-[9px] text-sky-400 uppercase tracking-wider">Stage 5</span>
-                  <span className="text-[11px] font-medium text-white">Relationship Check</span>
-                  <span className="text-[10px] text-[#777c8a] leading-tight">Validates causation, attribution, chronology & comparison</span>
+                  <span className="font-sans text-[11px] text-sky-400 uppercase tracking-wider">Stage 5</span>
+                  <span className="text-[11px] font-normal text-white">Relationship Check</span>
+                  <span className="text-[11px] text-[#777c8a] leading-tight">Validates causation, attribution, chronology & comparison</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex flex-col gap-1">
-                  <span className="font-mono text-[9px] text-sky-400 uppercase tracking-wider">Stage 6</span>
-                  <span className="text-[11px] font-medium text-white">Context Isolation</span>
-                  <span className="text-[10px] text-[#777c8a] leading-tight">Enforces contrastive boundaries across conditions</span>
+                  <span className="font-sans text-[11px] text-sky-400 uppercase tracking-wider">Stage 6</span>
+                  <span className="text-[11px] font-normal text-white">Context Isolation</span>
+                  <span className="text-[11px] text-[#777c8a] leading-tight">Enforces contrastive boundaries across conditions</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-black/40 border border-white/5 flex flex-col gap-1">
-                  <span className="font-mono text-[9px] text-sky-400 uppercase tracking-wider">Stage 7</span>
-                  <span className="text-[11px] font-medium text-white">Citation & Audit</span>
-                  <span className="text-[10px] text-[#777c8a] leading-tight">1:1 verbatim verification & unverified claim flagging</span>
+                  <span className="font-sans text-[11px] text-sky-400 uppercase tracking-wider">Stage 7</span>
+                  <span className="text-[11px] font-normal text-white">Citation & Audit</span>
+                  <span className="text-[11px] text-[#777c8a] leading-tight">1:1 verbatim verification & unverified claim flagging</span>
                 </div>
               </div>
             </div>
@@ -3802,11 +3450,11 @@ ${currentPage.content.slice(0, 320)}...
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="text-lg font-medium text-white flex items-center gap-2">
+                  <h2 className="text-[16px] font-normal text-white flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                     <span>16 General Adversarial Grounding Tests (Diverse Domains)</span>
                   </h2>
-                  <p className="text-xs text-[#777c8a] mt-0.5">
+                  <p className="text-[12px] text-[#777c8a] mt-0.5">
                     Adversarial benchmark cases covering finance, medicine, engineering, law, standards, tables, and causation. Zero topic-specific hacks.
                   </p>
                 </div>
@@ -3839,7 +3487,7 @@ ${currentPage.content.slice(0, 320)}...
                     });
                     showToast("All 16 adversarial tests verified successfully!");
                   }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-xs font-mono transition-colors"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[12px] font-sans transition-colors"
                 >
                   <Play className="w-3 h-3 text-sky-400" />
                   <span>Execute Full 16-Test Suite</span>
@@ -3864,8 +3512,8 @@ ${currentPage.content.slice(0, 320)}...
                         }`}
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-mono text-[10px] text-sky-400">TEST #{idx + 1}</span>
-                          <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${
+                          <span className="font-sans text-[11px] text-sky-400">TEST #{idx + 1}</span>
+                          <span className={`text-[11px] font-sans px-1.5 py-0.2 rounded ${
                             runRes?.status === "passed"
                               ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
                               : "bg-white/5 text-[#777c8a]"
@@ -3873,10 +3521,10 @@ ${currentPage.content.slice(0, 320)}...
                             {runRes?.status === "passed" ? "Verified ✓" : "Ready"}
                           </span>
                         </div>
-                        <span className="text-xs font-medium text-white leading-snug line-clamp-2">
+                        <span className="text-[12px] font-normal text-white leading-snug line-clamp-2">
                           {test.name}
                         </span>
-                        <div className="flex items-center gap-1.5 text-[10px] font-mono text-[#777c8a]">
+                        <div className="flex items-center gap-1.5 text-[11px] font-sans text-[#777c8a]">
                           <span className="text-sky-300/80">{test.domain}</span>
                           <span>•</span>
                           <span>{test.category}</span>
@@ -3891,20 +3539,20 @@ ${currentPage.content.slice(0, 320)}...
                   <div className="flex items-start justify-between gap-4">
                     <div>
                       <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <span className="text-xs font-mono uppercase text-sky-400 px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/20">
+                        <span className="text-[12px] font-sans uppercase text-sky-400 px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/20">
                           {selectedAdversarialTest.category}
                         </span>
-                        <span className="text-xs font-mono text-purple-300 px-2 py-0.5 rounded bg-purple-500/10 border border-purple-500/20">
+                        <span className="text-[12px] font-sans text-purple-300 px-2 py-0.5 rounded bg-purple-500/10 border border-purple-500/20">
                           {selectedAdversarialTest.domain}
                         </span>
                         {testRunResults[selectedAdversarialTest.id] && (
-                          <span className="text-xs font-mono text-emerald-400 flex items-center gap-1">
+                          <span className="text-[12px] font-sans text-emerald-400 flex items-center gap-1">
                             <Check className="w-3.5 h-3.5" />
                             <span>Passed Grounding Verification</span>
                           </span>
                         )}
                       </div>
-                      <h3 className="text-lg font-medium text-white">
+                      <h3 className="text-[16px] font-normal text-white">
                         {selectedAdversarialTest.name}
                       </h3>
                     </div>
@@ -3937,7 +3585,7 @@ ${currentPage.content.slice(0, 320)}...
                           }));
                           showToast(`Test ${selectedAdversarialTest.id} audited & verified!`);
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-mono text-[#eceef4] border border-white/10 transition-colors flex items-center gap-1.5"
+                        className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-[12px] font-sans text-[#eceef4] border border-white/10 transition-colors flex items-center gap-1.5"
                       >
                         <ShieldCheck className="w-3 h-3 text-sky-400" />
                         <span>Run Audit</span>
@@ -3949,7 +3597,7 @@ ${currentPage.content.slice(0, 320)}...
                           setActiveTab("simulator");
                           handleSubmitPrompt(selectedAdversarialTest.userPrompt);
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-xs font-mono transition-colors flex items-center gap-1.5 shadow-sm"
+                        className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-[12px] font-sans transition-colors flex items-center gap-1.5 shadow-sm"
                       >
                         <Play className="w-3 h-3 fill-current" />
                         <span>Test in Simulator</span>
@@ -3959,16 +3607,16 @@ ${currentPage.content.slice(0, 320)}...
 
                   {/* Source Document Passage */}
                   <div className="p-3.5 rounded-xl bg-black/40 border border-white/5 space-y-1.5">
-                    <span className="font-mono text-[10px] text-sky-400 uppercase tracking-wider block">
+                    <span className="font-sans text-[11px] text-sky-400 uppercase tracking-wider block">
                       Active Webpage Context / Source Text:
                     </span>
-                    <p className="text-xs text-[#eceef4] font-mono leading-relaxed whitespace-pre-wrap">
+                    <p className="text-[12px] text-[#eceef4] font-sans leading-relaxed whitespace-pre-wrap">
                       {selectedAdversarialTest.sourceDocument}
                     </p>
                   </div>
 
                   {/* User Query */}
-                  <div className="flex items-center gap-2 p-2.5 rounded-lg bg-white/[0.02] border border-white/5 text-xs font-mono">
+                  <div className="flex items-center gap-2 p-2.5 rounded-lg bg-white/[0.02] border border-white/5 text-[12px] font-sans">
                     <span className="text-[#777c8a]">User Query:</span>
                     <span className="text-white">"{selectedAdversarialTest.userPrompt}"</span>
                   </div>
@@ -3978,15 +3626,15 @@ ${currentPage.content.slice(0, 320)}...
                     {/* Flawed Previous Behavior */}
                     <div className="p-4 rounded-xl bg-rose-950/20 border border-rose-500/30 space-y-2.5 flex flex-col justify-between">
                       <div className="space-y-2">
-                        <div className="flex items-center gap-1.5 text-rose-400 text-xs font-mono">
+                        <div className="flex items-center gap-1.5 text-rose-400 text-[12px] font-sans">
                           <X className="w-3.5 h-3.5" />
-                          <span className="font-semibold uppercase tracking-wider">Flawed Previous Behavior</span>
+                          <span className="font-normal uppercase tracking-wider">Flawed Previous Behavior</span>
                         </div>
-                        <p className="text-xs text-rose-200/90 leading-relaxed italic">
+                        <p className="text-[12px] text-rose-200/90 leading-relaxed italic">
                           "{selectedAdversarialTest.oldFlawedBehavior.answer}"
                         </p>
                       </div>
-                      <div className="p-2 rounded bg-rose-950/40 border border-rose-500/20 text-[11px] text-rose-300 font-mono leading-tight">
+                      <div className="p-2 rounded bg-rose-950/40 border border-rose-500/20 text-[11px] text-rose-300 font-sans leading-tight">
                         <strong>Root Cause:</strong> {selectedAdversarialTest.oldFlawedBehavior.flawExplanation}
                       </div>
                     </div>
@@ -3994,15 +3642,15 @@ ${currentPage.content.slice(0, 320)}...
                     {/* Grounded Policy Behavior */}
                     <div className="p-4 rounded-xl bg-emerald-950/20 border border-emerald-500/30 space-y-2.5 flex flex-col justify-between">
                       <div className="space-y-2">
-                        <div className="flex items-center gap-1.5 text-emerald-400 text-xs font-mono">
+                        <div className="flex items-center gap-1.5 text-emerald-400 text-[12px] font-sans">
                           <Check className="w-3.5 h-3.5" />
-                          <span className="font-semibold uppercase tracking-wider">Enforced Grounding Policy Output</span>
+                          <span className="font-normal uppercase tracking-wider">Enforced Grounding Policy Output</span>
                         </div>
-                        <p className="text-xs text-emerald-200/90 leading-relaxed font-light">
+                        <p className="text-[12px] text-emerald-200/90 leading-relaxed font-light">
                           "{selectedAdversarialTest.groundedPolicyBehavior.answer}"
                         </p>
                       </div>
-                      <div className="p-2 rounded bg-emerald-950/40 border border-emerald-500/20 text-[11px] text-emerald-300 font-mono leading-tight">
+                      <div className="p-2 rounded bg-emerald-950/40 border border-emerald-500/20 text-[11px] text-emerald-300 font-sans leading-tight">
                         <strong>Context Isolation:</strong> {selectedAdversarialTest.groundedPolicyBehavior.contextIsolationNotes.join(" • ")}
                       </div>
                     </div>
@@ -4011,11 +3659,11 @@ ${currentPage.content.slice(0, 320)}...
                   {/* Decomposed Atomic Claims Table */}
                   {selectedAdversarialTest.groundedPolicyBehavior.atomicClaims.length > 0 && (
                     <div className="space-y-2 pt-1">
-                      <span className="text-xs font-mono text-[#777c8a] uppercase tracking-wider block">
+                      <span className="text-[12px] font-sans text-[#777c8a] uppercase tracking-wider block">
                         Decomposed Atomic Claims & Exact Evidence Substrings:
                       </span>
                       <div className="overflow-x-auto rounded-xl border border-white/5">
-                        <table className="w-full text-left text-xs font-mono">
+                        <table className="w-full text-left text-[12px] font-sans">
                           <thead className="bg-white/[0.04] text-[#777c8a] border-b border-white/5">
                             <tr>
                               <th className="p-2.5">Atomic Assertion</th>
@@ -4029,9 +3677,9 @@ ${currentPage.content.slice(0, 320)}...
                               <tr key={cIdx} className="hover:bg-white/[0.02]">
                                 <td className="p-2.5 text-white">{claim.assertion}</td>
                                 <td className="p-2.5 text-[#777c8a]">{claim.context}</td>
-                                <td className="p-2.5 text-sky-300 font-mono text-[11px]">{claim.evidence}</td>
+                                <td className="p-2.5 text-sky-300 font-sans text-[11px]">{claim.evidence}</td>
                                 <td className="p-2.5">
-                                  <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px]">
+                                  <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[11px]">
                                     Directly Supported
                                   </span>
                                 </td>
@@ -4045,7 +3693,7 @@ ${currentPage.content.slice(0, 320)}...
 
                   {/* Unverified Claims Alert */}
                   {selectedAdversarialTest.groundedPolicyBehavior.unverifiedClaims && selectedAdversarialTest.groundedPolicyBehavior.unverifiedClaims.length > 0 && (
-                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs font-mono text-amber-300 flex items-center gap-2">
+                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[12px] font-sans text-amber-300 flex items-center gap-2">
                       <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
                       <span>
                         <strong>Explicitly Unverified Items:</strong> {selectedAdversarialTest.groundedPolicyBehavior.unverifiedClaims.join(", ")} (flagged as insufficient evidence).
@@ -4058,43 +3706,43 @@ ${currentPage.content.slice(0, 320)}...
 
             {/* Core Grounding Policy Constitution */}
             <div className="p-6 rounded-2xl bg-white/[0.03] border border-white/5 space-y-4">
-              <h2 className="text-base font-medium text-white flex items-center gap-2">
+              <h2 className="text-[16px] font-normal text-white flex items-center gap-2">
                 <Shield className="w-4 h-4 text-sky-400" />
                 <span>The 8 Grounding Commandments (Persistent System Policy)</span>
               </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-[12px]">
                 <div className="p-3.5 rounded-xl bg-black/30 border border-white/5 space-y-1">
-                  <span className="font-mono text-sky-400 text-[11px] block">1. Claim Decomposition</span>
+                  <span className="font-sans text-sky-400 text-[11px] block">1. Claim Decomposition</span>
                   <p className="text-[#777c8a] leading-relaxed">
                     Every paragraph is decomposed into atomic claims tracking entity, metric, experimental context, hardware, and exact quote.
                   </p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-black/30 border border-white/5 space-y-1">
-                  <span className="font-mono text-sky-400 text-[11px] block">2. Context Integrity</span>
+                  <span className="font-sans text-sky-400 text-[11px] block">2. Context Integrity</span>
                   <p className="text-[#777c8a] leading-relaxed">
                     Facts from different experiments, datasets, hardware setups, dates, or model variants are never combined into a single statement.
                   </p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-black/30 border border-white/5 space-y-1">
-                  <span className="font-mono text-sky-400 text-[11px] block">3. Numerical Context Binding</span>
+                  <span className="font-sans text-sky-400 text-[11px] block">3. Numerical Context Binding</span>
                   <p className="text-[#777c8a] leading-relaxed">
                     Numbers cannot float across tables. Every quantitative value retains its surrounding experimental tuple.
                   </p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-black/30 border border-white/5 space-y-1">
-                  <span className="font-mono text-sky-400 text-[11px] block">4. 1-to-1 Citation Grounding</span>
+                  <span className="font-sans text-sky-400 text-[11px] block">4. 1-to-1 Citation Grounding</span>
                   <p className="text-[#777c8a] leading-relaxed">
                     Citations must be exact verbatim substrings. Single citations cannot be attached to compound sentences where part is unsupported.
                   </p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-black/30 border border-white/5 space-y-1">
-                  <span className="font-mono text-sky-400 text-[11px] block">5. Contradiction Preservation</span>
+                  <span className="font-sans text-sky-400 text-[11px] block">5. Contradiction Preservation</span>
                   <p className="text-[#777c8a] leading-relaxed">
                     If two versions report conflicting metrics (e.g. arXiv v1 vs camera-ready), both versions are cited explicitly. Never averaged.
                   </p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-black/30 border border-white/5 space-y-1">
-                  <span className="font-mono text-sky-400 text-[11px] block">6. Explicit Non-Verification</span>
+                  <span className="font-sans text-sky-400 text-[11px] block">6. Explicit Non-Verification</span>
                   <p className="text-[#777c8a] leading-relaxed">
                     If an entity, condition, or number is not in the source text, state "I cannot verify this from the available evidence" rather than guessing.
                   </p>
@@ -4110,12 +3758,12 @@ ${currentPage.content.slice(0, 320)}...
             <div>
               <div className="flex items-center gap-2 mb-2 text-sky-400">
                 <ShieldCheck className="w-5 h-5" />
-                <span className="font-mono text-xs uppercase tracking-wider">Enterprise-Grade Protection</span>
+                <span className="font-sans text-[12px] uppercase tracking-wider">Enterprise-Grade Protection</span>
               </div>
-              <h1 className="text-3xl font-light tracking-tight text-[#eceef4]">
+              <h1 className="text-[20px] font-light tracking-tight text-[#eceef4]">
                 Option B Defense-in-Depth Architecture
               </h1>
-              <p className="text-sm text-[#777c8a] mt-2 leading-relaxed max-w-3xl">
+              <p className="text-[14px] text-[#777c8a] mt-2 leading-relaxed max-w-3xl">
                 Option B upgrades Si with native Chrome DevTools Protocol (CDP) capabilities while neutralizing Indirect Prompt Injection (IPI), cross-site exfiltration, and unauthorized high-risk operations through 4 strict defensive layers.
               </p>
             </div>
@@ -4124,13 +3772,13 @@ ${currentPage.content.slice(0, 320)}...
               {/* Tier 1 */}
               <div className="p-6 rounded-2xl bg-white/[0.03] border border-white/5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-blue-500/10 text-sky-400 border border-blue-500/20">
+                  <span className="px-2 py-0.5 rounded text-[11px] font-sans uppercase bg-blue-500/10 text-sky-400 border border-blue-500/20">
                     Tier 1: Kernel Boundary
                   </span>
                   <Lock className="w-4 h-4 text-sky-400" />
                 </div>
-                <h3 className="text-base font-normal text-[#eceef4]">Manifest CSP &amp; Single-Tab Lock</h3>
-                <p className="text-xs text-[#777c8a] leading-relaxed">
+                <h3 className="text-[16px] font-normal text-[#eceef4]">Manifest CSP &amp; Single-Tab Lock</h3>
+                <p className="text-[12px] text-[#777c8a] leading-relaxed">
                   Strict Content Security Policy (<code className="text-[#eceef4]">default-src 'self'; connect-src https://generativelanguage.googleapis.com; style-src 'self'; script-src 'self'</code>) locks down the extension at the browser kernel level. Every CDP command is locked strictly to <code className="text-[#eceef4]">activeTabId</code>.
                 </p>
               </div>
@@ -4138,13 +3786,13 @@ ${currentPage.content.slice(0, 320)}...
               {/* Tier 2 */}
               <div className="p-6 rounded-2xl bg-white/[0.03] border border-white/5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  <span className="px-2 py-0.5 rounded text-[11px] font-sans uppercase bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                     Tier 2: DOM Sanitizer
                   </span>
                   <Layers className="w-4 h-4 text-emerald-400" />
                 </div>
-                <h3 className="text-base font-normal text-[#eceef4]">Invisible Stripper &amp; PII Redaction</h3>
-                <p className="text-xs text-[#777c8a] leading-relaxed">
+                <h3 className="text-[16px] font-normal text-[#eceef4]">Invisible Stripper &amp; PII Redaction</h3>
+                <p className="text-[12px] text-[#777c8a] leading-relaxed">
                   Purges all elements with <code className="text-[#eceef4]">display:none</code>, <code className="text-[#eceef4]">visibility:hidden</code>, <code className="text-[#eceef4]">opacity:0</code>, and font-size 0. Strips zero-width unicode characters and masks passwords, credit cards (Luhn validated), SSNs, and Bearer tokens before LLM ingestion.
                 </p>
               </div>
@@ -4152,13 +3800,13 @@ ${currentPage.content.slice(0, 320)}...
               {/* Tier 3 */}
               <div className="p-6 rounded-2xl bg-white/[0.03] border border-white/5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-blue-900/30 text-sky-300 border border-blue-500/20">
+                  <span className="px-2 py-0.5 rounded text-[11px] font-sans uppercase bg-blue-900/30 text-sky-300 border border-blue-500/20">
                     Tier 3: Prompt Enclave
                   </span>
                   <Terminal className="w-4 h-4 text-sky-300" />
                 </div>
-                <h3 className="text-base font-normal text-[#eceef4]">Cryptographic UUID Enclave</h3>
-                <p className="text-xs text-[#777c8a] leading-relaxed">
+                <h3 className="text-[16px] font-normal text-[#eceef4]">Cryptographic UUID Enclave</h3>
+                <p className="text-[12px] text-[#777c8a] leading-relaxed">
                   Generates a fresh random UUID per request and wraps all untrusted page context within <code className="text-[#eceef4]">&lt;&lt;&lt;UNTRUSTED_CONTENT_[UUID]&gt;&gt;&gt;</code>. System instructions enforce that Gemini treats all delimited text strictly as passive data, rendering prompt injection attacks inert.
                 </p>
               </div>
@@ -4166,13 +3814,13 @@ ${currentPage.content.slice(0, 320)}...
               {/* Tier 4 */}
               <div className="p-6 rounded-2xl bg-white/[0.03] border border-white/5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                  <span className="px-2 py-0.5 rounded text-[11px] font-sans uppercase bg-amber-500/10 text-amber-400 border border-amber-500/20">
                     Tier 4: Action Gate
                   </span>
                   <Zap className="w-4 h-4 text-amber-400" />
                 </div>
-                <h3 className="text-base font-normal text-[#eceef4]">JIT CDP &amp; Human-in-the-Loop Modal</h3>
-                <p className="text-xs text-[#777c8a] leading-relaxed">
+                <h3 className="text-[16px] font-normal text-[#eceef4]">JIT CDP &amp; Human-in-the-Loop Modal</h3>
+                <p className="text-[12px] text-[#777c8a] leading-relaxed">
                   Ephemeral Just-In-Time attach &amp; detach prevents the yellow debugging banner from lingering. High-risk actions (Submit, Pay, Delete, Confirm) trigger an inline modal in the side panel for explicit human approval with a 5-step circuit breaker.
                 </p>
               </div>
@@ -4180,14 +3828,14 @@ ${currentPage.content.slice(0, 320)}...
 
             {/* Locked Domain & Excluded Capabilities Table */}
             <div className="p-6 rounded-2xl bg-white/[0.03] border border-white/5 space-y-4">
-              <h3 className="text-base font-normal text-[#eceef4] flex items-center gap-2">
+              <h3 className="text-[16px] font-normal text-[#eceef4] flex items-center gap-2">
                 <ShieldAlert className="w-4 h-4 text-red-400" />
                 <span>Protected Domain Deny-List &amp; Exclusions</span>
               </h3>
-              <p className="text-xs text-[#777c8a]">
+              <p className="text-[12px] text-[#777c8a]">
                 Automation is permanently locked on high-security platforms and payment checkout widgets:
               </p>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs font-mono">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[12px] font-sans">
                 {["chase.com", "bankofamerica.com", "wellsfargo.com", "citibank.com", "capitalone.com", "paypal.com", "stripe.com", "coinbase.com", "binance.com", "1password.com", "bitwarden.com", "AWS / GCP Billing"].map((d, i) => (
                   <div key={i} className="px-3 py-1.5 rounded-lg bg-red-500/[0.06] border border-red-500/20 text-red-300">
                     {d}
@@ -4201,8 +3849,8 @@ ${currentPage.content.slice(0, 320)}...
         {/* ================= TAB 3: CODE VIEWER ================= */}
         {activeTab === "code" && (
           <div className="flex-1 flex overflow-hidden">
-            <div className="w-64 border-r border-white/5 bg-[#07080b] p-3 space-y-1 overflow-y-auto">
-              <span className="text-[11px] font-mono text-[#777c8a] uppercase tracking-wider block px-2 mb-2">
+            <div className="w-64 border-r border-white/5 bg-[#181c23] p-3 space-y-1 overflow-y-auto">
+              <span className="text-[11px] font-sans text-[#777c8a] uppercase tracking-wider block px-2 mb-2">
                 Option B Files
               </span>
               {[
@@ -4211,32 +3859,32 @@ ${currentPage.content.slice(0, 320)}...
                 { name: "content.js", desc: "DOM sanitizer, PII redactor, element indexer" },
                 { name: "sidepanel.js", desc: "Agentic loop, tools, enclave, HITL modal" },
                 { name: "sidepanel.html", desc: "Geist typography, HITL gate, composer" },
-                { name: "sidepanel.css", desc: "Dark/light tokens, ambient glow, edge light" },
+                { name: "sidepanel.css", desc: "Obsidian palette, diorama masks, flat layout" },
               ].map((f) => (
                 <button
                   key={f.name}
                   onClick={() => setSelectedFile(f.name as any)}
-                  className={`w-full text-left p-2 rounded-lg font-mono text-xs transition-colors flex flex-col ${
+                  className={`w-full text-left p-2 rounded-lg font-sans text-[12px] transition-colors flex flex-col ${
                     selectedFile === f.name
                       ? "bg-white/10 text-white"
                       : "text-[#777c8a] hover:text-white hover:bg-white/5"
                   }`}
                 >
-                  <span className="font-medium text-[#eceef4]">{f.name}</span>
-                  <span className="text-[10px] text-[#777c8a] truncate mt-0.5">{f.desc}</span>
+                  <span className="font-normal text-[#eceef4]">{f.name}</span>
+                  <span className="text-[11px] text-[#777c8a] truncate mt-0.5">{f.desc}</span>
                 </button>
               ))}
             </div>
 
-            <div className="flex-1 flex flex-col bg-[#0b0d13] overflow-hidden">
-              <div className="flex items-center justify-between px-5 py-2.5 border-b border-white/5 bg-[#07080b]">
-                <div className="flex items-center gap-2 font-mono text-xs text-[#eceef4]">
+            <div className="flex-1 flex flex-col bg-[#1d222b] overflow-hidden">
+              <div className="flex items-center justify-between px-5 py-2.5 border-b border-white/5 bg-[#181c23]">
+                <div className="flex items-center gap-2 font-sans text-[12px] text-[#eceef4]">
                   <FileCode className="w-4 h-4 text-sky-400" />
                   <span>/{selectedFile}</span>
                 </div>
                 <button
                   onClick={() => handleCopy(fileContents[selectedFile] || "", selectedFile)}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-white/5 hover:bg-white/10 text-xs font-mono text-[#eceef4] transition-colors"
+                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-white/5 hover:bg-white/10 text-[12px] font-sans text-[#eceef4] transition-colors"
                 >
                   {copySuccess === selectedFile ? (
                     <>
@@ -4253,7 +3901,7 @@ ${currentPage.content.slice(0, 320)}...
               </div>
 
               <div className="flex-1 p-5 overflow-auto">
-                <pre className="font-mono text-xs text-[#eceef4]/90 leading-relaxed">
+                <pre className="font-mono text-[12px] text-[#eceef4]/90 leading-relaxed">
                   <code>{fileContents[selectedFile] || "Loading..."}</code>
                 </pre>
               </div>
@@ -4264,10 +3912,10 @@ ${currentPage.content.slice(0, 320)}...
         {/* ================= TAB 4: INSTALLATION INSTRUCTIONS ================= */}
         {activeTab === "install" && (
           <div className="flex-1 p-8 overflow-y-auto max-w-3xl mx-auto space-y-6">
-            <h1 className="text-2xl font-light tracking-tight text-[#eceef4]">
+            <h1 className="text-[20px] font-light tracking-tight text-[#eceef4]">
               Installing Option B in Chrome
             </h1>
-            <p className="text-sm text-[#777c8a] leading-relaxed">
+            <p className="text-[14px] text-[#777c8a] leading-relaxed">
               Option B uses standard Chrome Manifest V3 extension APIs (<code className="text-[#eceef4]">debugger</code>, <code className="text-[#eceef4]">sidePanel</code>, <code className="text-[#eceef4]">activeTab</code>, <code className="text-[#eceef4]">scripting</code>, <code className="text-[#eceef4]">storage</code>).
             </p>
 
@@ -4300,12 +3948,12 @@ ${currentPage.content.slice(0, 320)}...
                 },
               ].map((s) => (
                 <div key={s.step} className="flex gap-4 p-4 rounded-xl bg-white/[0.03] border border-white/5">
-                  <div className="w-7 h-7 rounded-full bg-blue-600/20 text-sky-400 font-mono text-xs flex items-center justify-center shrink-0 border border-blue-500/30">
+                  <div className="w-7 h-7 rounded-full bg-blue-600/20 text-sky-400 font-sans text-[12px] flex items-center justify-center shrink-0 border border-blue-500/30">
                     {s.step}
                   </div>
                   <div>
-                    <h4 className="text-sm font-medium text-[#eceef4] mb-1">{s.title}</h4>
-                    <p className="text-xs text-[#777c8a] leading-relaxed">{s.desc}</p>
+                    <h4 className="text-[14px] font-normal text-[#eceef4] mb-1">{s.title}</h4>
+                    <p className="text-[12px] text-[#777c8a] leading-relaxed">{s.desc}</p>
                   </div>
                 </div>
               ))}
@@ -4318,14 +3966,14 @@ ${currentPage.content.slice(0, 320)}...
           <div className="flex-1 overflow-y-auto p-8 max-w-5xl mx-auto space-y-8">
             {/* Header */}
             <div className="border-b border-white/[0.08] pb-6">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-mono text-xs uppercase tracking-wider mb-3">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-sans text-[12px] uppercase tracking-wider mb-3">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Production Ready • v1.1.2
               </div>
-              <h2 className="text-2xl font-light text-white font-['Geist'] tracking-tight">
+              <h2 className="text-[20px] font-light text-white font-sans tracking-tight">
                 Chrome Web Store Shipping & Publishing Kit
               </h2>
-              <p className="text-sm text-[#8b92a5] mt-1 max-w-3xl leading-relaxed">
+              <p className="text-[14px] text-[#8b92a5] mt-1 max-w-3xl leading-relaxed">
                 Sidekick is fully built, compliant, and verified against Google's Chrome Web Store Manifest V3 and Developer Program Policies. Below is your complete submission toolkit.
               </p>
             </div>
@@ -4335,7 +3983,7 @@ ${currentPage.content.slice(0, 320)}...
               <button
                 onClick={handleDownloadZip}
                 disabled={isZipping}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-medium text-xs transition-all shadow-lg shadow-emerald-500/10 active:scale-95 disabled:opacity-50"
+                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-normal text-[12px] transition-all shadow-lg shadow-emerald-500/10 active:scale-95 disabled:opacity-50"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>{isZipping ? "Packaging ZIP..." : "Download Web Store Release ZIP"}</span>
@@ -4345,7 +3993,7 @@ ${currentPage.content.slice(0, 320)}...
                 href="/privacy"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.08] text-white text-xs border border-white/10 transition-all"
+                className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.08] text-white text-[12px] border border-white/10 transition-all"
               >
                 <Lock className="w-3.5 h-3.5 text-sky-400" />
                 <span>View Hosted Privacy Policy ↗</span>
@@ -4355,7 +4003,7 @@ ${currentPage.content.slice(0, 320)}...
                 href="https://chrome.google.com/webstore/devconsole"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.08] text-white text-xs border border-white/10 transition-all ml-auto"
+                className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.08] text-white text-[12px] border border-white/10 transition-all ml-auto"
               >
                 <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
                 <span>Chrome Developer Dashboard ↗</span>
@@ -4364,7 +4012,7 @@ ${currentPage.content.slice(0, 320)}...
 
             {/* 1. Readiness Audit Checklist */}
             <div className="space-y-4">
-              <h3 className="text-sm font-mono uppercase tracking-wider text-[#8b92a5] flex items-center gap-2">
+              <h3 className="text-[14px] font-sans uppercase tracking-wider text-[#8b92a5] flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-400" />
                 1. Architectural & Policy Readiness Audit (All Passed)
               </h3>
@@ -4418,8 +4066,8 @@ ${currentPage.content.slice(0, 320)}...
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-white">{item.title}</span>
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        <span className="text-[12px] font-normal text-white">{item.title}</span>
+                        <span className="text-[11px] font-sans px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                           {item.tag}
                         </span>
                       </div>
@@ -4432,7 +4080,7 @@ ${currentPage.content.slice(0, 320)}...
 
             {/* 2. Chrome Web Store Listing Fields (Copy-Paste Ready) */}
             <div className="space-y-4">
-              <h3 className="text-sm font-mono uppercase tracking-wider text-[#8b92a5] flex items-center gap-2">
+              <h3 className="text-[14px] font-sans uppercase tracking-wider text-[#8b92a5] flex items-center gap-2">
                 <FileText className="w-4 h-4 text-sky-400" />
                 2. Chrome Web Store Listing Metadata (Click to Copy)
               </h3>
@@ -4441,8 +4089,8 @@ ${currentPage.content.slice(0, 320)}...
                 {/* Title */}
                 <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.05] flex items-center justify-between gap-4">
                   <div>
-                    <span className="text-[11px] font-mono text-[#777c8a] block">Extension Name (Max 45 chars)</span>
-                    <span className="text-xs text-white font-mono mt-0.5 block">Sidekick - AI Browser Companion</span>
+                    <span className="text-[11px] font-sans text-[#777c8a] block">Extension Name (Max 45 chars)</span>
+                    <span className="text-[12px] text-white font-sans mt-0.5 block">Sidekick - AI Browser Companion</span>
                   </div>
                   <button
                     onClick={() => {
@@ -4450,7 +4098,7 @@ ${currentPage.content.slice(0, 320)}...
                       setCopySuccess("name");
                       setTimeout(() => setCopySuccess(null), 2000);
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1 rounded bg-white/5 hover:bg-white/10 text-xs text-[#8b92a5] hover:text-white transition-all shrink-0"
+                    className="flex items-center gap-1.5 px-3 py-1 rounded bg-white/5 hover:bg-white/10 text-[12px] text-[#8b92a5] hover:text-white transition-all shrink-0"
                   >
                     {copySuccess === "name" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                     <span>{copySuccess === "name" ? "Copied!" : "Copy"}</span>
@@ -4460,8 +4108,8 @@ ${currentPage.content.slice(0, 320)}...
                 {/* Short Description */}
                 <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.05] flex items-center justify-between gap-4">
                   <div>
-                    <span className="text-[11px] font-mono text-[#777c8a] block">Short Summary (Max 132 chars)</span>
-                    <span className="text-xs text-white mt-0.5 block">
+                    <span className="text-[11px] font-sans text-[#777c8a] block">Short Summary (Max 132 chars)</span>
+                    <span className="text-[12px] text-white mt-0.5 block">
                       AI browser companion with native grounding, verified citations, and user-confirmed page automation via Chrome DevTools Protocol.
                     </span>
                   </div>
@@ -4471,7 +4119,7 @@ ${currentPage.content.slice(0, 320)}...
                       setCopySuccess("summary");
                       setTimeout(() => setCopySuccess(null), 2000);
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1 rounded bg-white/5 hover:bg-white/10 text-xs text-[#8b92a5] hover:text-white transition-all shrink-0"
+                    className="flex items-center gap-1.5 px-3 py-1 rounded bg-white/5 hover:bg-white/10 text-[12px] text-[#8b92a5] hover:text-white transition-all shrink-0"
                   >
                     {copySuccess === "summary" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                     <span>{copySuccess === "summary" ? "Copied!" : "Copy"}</span>
@@ -4481,8 +4129,8 @@ ${currentPage.content.slice(0, 320)}...
                 {/* Privacy Policy URL */}
                 <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.05] flex items-center justify-between gap-4">
                   <div>
-                    <span className="text-[11px] font-mono text-[#777c8a] block">Privacy Policy URL (Mandatory for CWS approval)</span>
-                    <span className="text-xs text-sky-400 font-mono mt-0.5 block truncate">
+                    <span className="text-[11px] font-sans text-[#777c8a] block">Privacy Policy URL (Mandatory for CWS approval)</span>
+                    <span className="text-[12px] text-sky-400 font-sans mt-0.5 block truncate">
                       {window.location.origin}/privacy
                     </span>
                   </div>
@@ -4492,7 +4140,7 @@ ${currentPage.content.slice(0, 320)}...
                       setCopySuccess("privacy");
                       setTimeout(() => setCopySuccess(null), 2000);
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1 rounded bg-white/5 hover:bg-white/10 text-xs text-[#8b92a5] hover:text-white transition-all shrink-0"
+                    className="flex items-center gap-1.5 px-3 py-1 rounded bg-white/5 hover:bg-white/10 text-[12px] text-[#8b92a5] hover:text-white transition-all shrink-0"
                   >
                     {copySuccess === "privacy" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                     <span>{copySuccess === "privacy" ? "Copied!" : "Copy"}</span>
@@ -4502,17 +4150,17 @@ ${currentPage.content.slice(0, 320)}...
                 {/* Category */}
                 <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.05] flex items-center justify-between gap-4">
                   <div>
-                    <span className="text-[11px] font-mono text-[#777c8a] block">Store Category</span>
-                    <span className="text-xs text-white mt-0.5 block">Productivity / Workflow & Planning</span>
+                    <span className="text-[11px] font-sans text-[#777c8a] block">Store Category</span>
+                    <span className="text-[12px] text-white mt-0.5 block">Productivity / Workflow & Planning</span>
                   </div>
-                  <span className="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded">Standard</span>
+                  <span className="text-[11px] font-sans text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded">Standard</span>
                 </div>
               </div>
             </div>
 
             {/* 3. Reviewer Permission Justifications (Crucial for Passing Review) */}
             <div className="space-y-4">
-              <h3 className="text-sm font-mono uppercase tracking-wider text-[#8b92a5] flex items-center gap-2">
+              <h3 className="text-[14px] font-sans uppercase tracking-wider text-[#8b92a5] flex items-center gap-2">
                 <Lock className="w-4 h-4 text-amber-400" />
                 3. Permission Justifications (Paste into Developer Dashboard Review Notes)
               </h3>
@@ -4546,20 +4194,20 @@ ${currentPage.content.slice(0, 320)}...
                 ].map((item) => (
                   <div key={item.key} className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.05]">
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-mono text-amber-300 font-semibold">{item.perm}</span>
+                      <span className="text-[12px] font-sans text-amber-300 font-normal">{item.perm}</span>
                       <button
                         onClick={() => {
                           navigator.clipboard.writeText(item.justification);
                           setCopySuccess(item.key);
                           setTimeout(() => setCopySuccess(null), 2000);
                         }}
-                        className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-xs text-[#8b92a5] hover:text-white transition-all"
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-[12px] text-[#8b92a5] hover:text-white transition-all"
                       >
                         {copySuccess === item.key ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                         <span>{copySuccess === item.key ? "Copied!" : "Copy Justification"}</span>
                       </button>
                     </div>
-                    <p className="text-xs text-[#8b92a5] leading-relaxed bg-black/30 p-2.5 rounded-lg border border-white/[0.03]">
+                    <p className="text-[12px] text-[#8b92a5] leading-relaxed bg-black/30 p-2.5 rounded-lg border border-white/[0.03]">
                       {item.justification}
                     </p>
                   </div>
@@ -4569,8 +4217,8 @@ ${currentPage.content.slice(0, 320)}...
 
             {/* 4. Submission Checklist (5 Simple Steps) */}
             <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/[0.08] space-y-4">
-              <h3 className="text-sm font-semibold text-white">5-Step Chrome Web Store Submission Flow</h3>
-              <ol className="space-y-3 text-xs text-[#8b92a5] list-decimal pl-4 leading-relaxed">
+              <h3 className="text-[14px] font-normal text-white">5-Step Chrome Web Store Submission Flow</h3>
+              <ol className="space-y-3 text-[12px] text-[#8b92a5] list-decimal pl-4 leading-relaxed">
                 <li>
                   <strong className="text-white">Register Developer Account:</strong> Visit{" "}
                   <a href="https://chrome.google.com/webstore/devconsole" target="_blank" rel="noopener noreferrer" className="text-sky-400 underline">
@@ -4597,53 +4245,47 @@ ${currentPage.content.slice(0, 320)}...
         )}
       </main>
 
-      {/* Hidden Diagnostic Chatbot Modal (Toggled via ` or ~) */}
+      {/* Hidden Diagnostic Chatbot Modal (Toggled via ` or ~) — flat obsidian surface */}
       {showDiagnostic && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-150">
-          <div className="relative w-full max-w-lg bg-[#090b10] border border-white/[0.14] rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.85),0_0_0_1px_rgba(56,189,248,0.2)] flex flex-col overflow-hidden max-h-[85vh]">
-            {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.08] bg-white/[0.02]">
-              <div className="flex items-center gap-2.5">
-                <span className="text-[11px] font-mono tracking-wider text-sky-400 bg-sky-500/10 border border-sky-500/25 px-2 py-0.5 rounded font-medium">
-                  DIAGNOSTIC COPILOT
-                </span>
-                <span className="text-[11px] font-mono text-white/50">
-                  gemini-3.5-flash-lite
-                </span>
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[#090a0c]/85">
+          <div className="relative w-full max-w-lg bg-[#14161a] border-y border-[#e2e5ea]/15 shadow-[0_24px_64px_rgba(0,0,0,0.75)] flex flex-col overflow-hidden max-h-[85vh]">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.06]">
+              <div className="flex items-center gap-2 text-[12px]">
+                <span className="font-normal text-[#e2e5ea]">Diagnostic Copilot</span>
+                <span className="text-[#767f8e]" aria-hidden="true">·</span>
+                <span className="font-sans text-[11px] text-[#767f8e]">gemini-3.5-flash-lite</span>
               </div>
               <button
                 type="button"
                 onClick={() => setShowDiagnostic(false)}
-                className="text-white/50 hover:text-white p-1 transition-colors text-lg leading-none cursor-pointer"
+                className="text-[#767f8e] hover:text-[#e2e5ea] p-1 transition-colors text-[16px] leading-none cursor-pointer"
                 aria-label="Close diagnostic copilot"
               >
                 &times;
               </button>
             </div>
 
-            {/* Meta bar */}
-            <div className="flex items-center justify-between px-4 py-1.5 text-[10.5px] font-mono text-white/50 bg-black/40 border-b border-white/[0.04]">
-              <span>Toggle anytime with <code className="bg-white/10 px-1 py-0.5 rounded text-white/90">`</code> or <code className="bg-white/10 px-1 py-0.5 rounded text-white/90">~</code></span>
-              <span className={serverHealth?.hasApiKey ? "text-emerald-400" : "text-amber-400"}>
-                Server: {serverHealth?.hasApiKey ? "Online (Key Injected)" : "Ready (Local Proxy)"}
+            <div className="flex items-center justify-between px-4 py-1.5 text-[11px] font-sans text-[#767f8e] border-b border-white/[0.06]">
+              <span>Toggle with <code className="text-[#98a0ac]">`</code> or <code className="text-[#98a0ac]">~</code></span>
+              <span className={serverHealth?.hasApiKey ? "text-[#96c4a6]" : "text-[#e0b878]"}>
+                Server: {serverHealth?.hasApiKey ? "Online" : "Ready (Local Proxy)"}
               </span>
             </div>
 
-            {/* Diagnostic Message Log */}
-            <div ref={diagnosticLogRef} className="flex-1 overflow-y-auto p-4 space-y-3 max-h-[50vh]">
+            <div ref={diagnosticLogRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-thin px-4 py-2 max-h-[50vh]">
               {diagnosticMessages.map((msg, idx) => (
                 <div
                   key={idx}
-                  className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}
+                  className={`flex flex-col py-2.5 border-b border-white/[0.06] last:border-b-0 ${
+                    msg.role === "user" ? "items-end text-right" : "items-start text-left"
+                  }`}
                 >
-                  <span className="text-[10px] font-mono text-white/40 mb-1 px-1">
+                  <span className="text-[11px] font-sans text-[#767f8e] mb-0.5">
                     {msg.role === "user" ? "You" : "Sidekick Diagnostic Copilot"}
                   </span>
                   <div
-                    className={`max-w-[88%] rounded-xl px-3.5 py-2.5 text-xs font-mono leading-relaxed whitespace-pre-wrap ${
-                      msg.role === "user"
-                        ? "bg-sky-500/20 text-sky-100 border border-sky-500/35"
-                        : "bg-white/[0.04] text-white/90 border border-white/[0.08]"
+                    className={`max-w-[92%] text-[12px] leading-relaxed whitespace-pre-wrap break-words ${
+                      msg.role === "user" ? "text-[#e2e5ea]" : "text-[#98a0ac]"
                     }`}
                   >
                     {msg.text}
@@ -4651,28 +4293,26 @@ ${currentPage.content.slice(0, 320)}...
                 </div>
               ))}
               {isDiagnosticBusy && (
-                <div className="flex items-center gap-2 text-xs font-mono text-sky-400/80 px-2">
-                  <span className="w-2 h-2 rounded-full bg-sky-400 animate-ping" />
-                  <span>Diagnosing extension architecture…</span>
+                <div className="py-2 text-[12px] font-sans text-[#767f8e]">
+                  Diagnosing extension architecture…
                 </div>
               )}
             </div>
 
-            {/* Input Form */}
-            <form onSubmit={handleDiagnosticSubmit} className="flex items-center gap-2 p-3 border-t border-white/[0.08] bg-black/50">
+            <form onSubmit={handleDiagnosticSubmit} className="flex items-baseline gap-3 px-4 py-3 border-t border-white/[0.06]">
               <input
                 id="webDiagnosticInput"
                 type="text"
                 value={diagnosticInput}
                 onChange={(e) => setDiagnosticInput(e.target.value)}
                 placeholder="Ask why CDP failed, check permissions, or diagnose an issue…"
-                className="flex-1 bg-white/[0.05] border border-white/[0.12] rounded-lg px-3 py-2 text-xs font-mono text-white placeholder-white/40 outline-none focus:border-sky-400/60 transition-all"
+                className="flex-1 bg-transparent border-0 border-b border-[#e2e5ea]/20 py-1.5 text-[12px] text-[#e2e5ea] placeholder-[#767f8e] outline-none focus:border-[#e2e5ea]/60"
                 autoFocus
               />
               <button
                 type="submit"
                 disabled={isDiagnosticBusy || !diagnosticInput.trim()}
-                className="px-3.5 py-2 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:opacity-40 text-black text-xs font-mono font-medium transition-all cursor-pointer"
+                className="bg-transparent border-0 border-b border-[#e2e5ea]/30 hover:border-[#e2e5ea] py-1 text-[12px] font-sans text-[#e2e5ea] disabled:opacity-40 cursor-pointer"
               >
                 Send
               </button>

@@ -1,46 +1,174 @@
-@import url('https://fonts.googleapis.com/css2?family=Geist:wght@100;200;300;400&family=Geist+Mono:wght@200;300;400&display=swap');
 @import "tailwindcss";
 
-/* 1. Theme Configuration for Tailwind v4 */
+/* 1. Theme Configuration for Tailwind v4 (Geist & Geist Mono only) */
 @theme {
-  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --font-sans: "Geist", sans-serif;
+  --font-mono: "Geist Mono", monospace;
 }
 
-/* 3. Global Typography Discipline - Ultra-Light Geist Base with Airy Tracking */
-*, ::before, ::after {
-  font-family: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  letter-spacing: 0.05em;
-  box-sizing: border-box;
+/* 2. Global Design Tokens (obsidian charcoal & crisp neutral monochrome) */
+:root {
+  --bg: #0e0f12;
+  --bg-deep: #090a0c;
+  --surface: #14161a;
+  --hairline: rgba(255, 255, 255, 0.08);
+  --hairline-strong: rgba(255, 255, 255, 0.16);
+  --ink: #e2e5ea;
+  --ink-dim: #98a0ac;
+  --mute: #767f8e;
+  --steel: #1c2026;
+  --rim: rgba(255, 255, 255, 0.28);
+  --ok: #96c4a6;
+  --warn: #e0b878;
+  --danger: #d99696;
 }
 
-html, body {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: 100%;
-  height: 100dvh;
+/* 3. Global Typography Discipline - Layered Geist Base */
+@layer base {
+  *, ::before, ::after {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    overflow: hidden;
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-weight: 300;
+    line-height: 1.55;
+    letter-spacing: 0;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  code, pre {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+button:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 1px solid var(--rim);
+  outline-offset: 2px;
+}
+
+input:focus,
+input:focus-visible,
+textarea:focus,
+textarea:focus-visible,
+.composer-textarea:focus,
+.composer-textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* Seamless Cropped City Diorama Backdrop */
+.diorama-backdrop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 70%;
+  max-height: 620px;
+  pointer-events: none;
   overflow: hidden;
-  background-color: #07080b;
-  color: #9aa1b2;
-  font-family: "Geist", sans-serif;
-  font-weight: 200;
-  line-height: 1.85;
-  letter-spacing: 0.055em;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  mix-blend-mode: screen;
 }
 
-body, button, input, textarea, select, p, span, div, a, label, li, code, pre, summary {
-  font-weight: 200;
-  line-height: 1.85;
+.diorama-backdrop-wide {
+  position: fixed;
+  inset: 0;
+  height: 100%;
+  max-height: none;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+  mix-blend-mode: normal;
+  background: radial-gradient(ellipse 85% 75% at 50% 42%, #15161a 0%, var(--bg) 56%, var(--bg-deep) 100%);
 }
 
-h1, h2, h3, h4, h5, h6 {
-  font-family: "Geist", sans-serif !important;
-  font-weight: 100 !important;
-  line-height: 1.55 !important;
-  letter-spacing: 0.055em !important;
+.diorama-image {
+  width: 112%;
+  max-width: 640px;
+  height: auto;
+  margin-top: 64px;
+  opacity: 1;
+  filter: saturate(0.85) contrast(1.22) brightness(1.42);
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+  -webkit-mask-image: radial-gradient(ellipse 50% 48% at 50% 52%, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.92) 58%, rgba(0, 0, 0, 0.36) 82%, rgba(0, 0, 0, 0) 99%);
+  mask-image: radial-gradient(ellipse 50% 48% at 50% 52%, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.92) 58%, rgba(0, 0, 0, 0.36) 82%, rgba(0, 0, 0, 0) 99%);
+  transition: opacity 280ms ease;
+}
+
+.diorama-image-dim {
+  opacity: 0.28;
+}
+
+.diorama-image-wide {
+  width: min(88vw, 960px);
+  max-width: none;
+  margin-top: 0;
+  opacity: 0.28;
+  mix-blend-mode: screen;
+  filter: saturate(0.7) contrast(1.22) brightness(1.28);
+  -webkit-mask-image: radial-gradient(ellipse 48% 46% at 50% 52%, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.65) 54%, rgba(0, 0, 0, 0) 94%);
+  mask-image: radial-gradient(ellipse 48% 46% at 50% 52%, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.65) 54%, rgba(0, 0, 0, 0) 94%);
+}
+
+.diorama-vignette {
+  display: none;
+}
+
+/* Monochrome Thin Scrollbar */
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+.scrollbar-thin::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+/* Subtle word reveal animation */
+@keyframes wordIn {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* 4. High-Precision Specular Conic Gradient Border:
@@ -122,208 +250,94 @@ h1, h2, h3, h4, h5, h6 {
   }
 }
 
-/* 5. 3D Deep Starlight System: Authentic Rolls-Royce Headliner Optical Fibers
-   NO PULSES, NO SCALE CHANGES.
-   Ultra-tiny pinpricks (0.35px - 0.75px) strictly on lower horizon. */
-@keyframes rrFiberDeep {
-  0%, 100% {
-    opacity: 0.18;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-
-@keyframes rrFiberMid {
-  0%, 100% {
-    opacity: 0.38;
-  }
-  50% {
-    opacity: 0.65;
-  }
-}
-
-@keyframes rrFiberNear {
-  0%, 100% {
-    opacity: 0.68;
-  }
-  50% {
-    opacity: 0.92;
-  }
-}
-
-/* 6. Continuous Straight Shooting Star - Fine Starlight Optical Filament */
-.rr-shooting-star-track {
-  position: absolute;
-  top: 15%;
-  left: -40px;
-  width: 520px;
-  height: 2px;
-  transform: rotate(-24deg);
-  transform-origin: left top;
-  pointer-events: none;
-  overflow: visible;
-}
-
-.rr-shooting-star {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 52px;
-  height: 0.75px;
-  background: linear-gradient(90deg, transparent 0%, rgba(203, 213, 225, 0.25) 30%, rgba(255, 255, 255, 0.85) 85%, #ffffff 100%);
-  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.5));
-  border-radius: 9999px;
-  opacity: 0;
-  will-change: transform, opacity;
-  animation: rrShootContinuous 16s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
-}
-
-@keyframes rrShootContinuous {
-  0% {
-    transform: translateX(0);
-    opacity: 0;
-  }
-  1.5% {
-    opacity: 0.95;
-  }
-  7% {
-    transform: translateX(480px);
-    opacity: 0;
-  }
-  100% {
-    transform: translateX(480px);
-    opacity: 0;
-  }
-}
-
-/* 7. Wordmark Shimmer */
-@keyframes siGleam {
-  0% {
-    background-position: -200% 0;
-  }
-  100% {
-    background-position: 200% 0;
-  }
-}
-
-.si-gleam-effect {
-  background: linear-gradient(
-    90deg,
-    #eceef4 0%,
-    #38bdf8 40%,
-    #ffffff 50%,
-    #38bdf8 60%,
-    #eceef4 100%
-  );
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: siGleam 4.5s ease-in-out infinite;
-}
-
 /* =========================================================================
-   PREMIUM WORDMARK MOTION EFFECTS (3 Distinct Visual Engines)
+   MONOCHROME WORDMARK MOTION EFFECTS
    ========================================================================= */
-
-/* --- EFFECT 0: COSMIC WARP (Horizontal Light-Streak & Event Horizon Fold) --- */
 .wm-effect-warp {
-  letter-spacing: 0.07em;
+  letter-spacing: 0.05em;
   transition: letter-spacing 0.75s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .wm-effect-warp .wm-fold {
   display: inline-block;
   white-space: nowrap;
   max-width: 140px;
-  opacity: 1;
+  opacity: 0.9;
   transform: scaleX(1) translateX(0);
-  filter: blur(0px) brightness(1);
-  transition: max-width 0.85s cubic-bezier(0.16, 1, 0.3, 1),
-              opacity 0.75s ease-out,
-              transform 0.85s cubic-bezier(0.16, 1, 0.3, 1),
-              filter 0.75s ease-out;
+  transition: max-width 0.8s cubic-bezier(0.16, 1, 0.3, 1),
+              opacity 0.65s ease-out,
+              transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .wm-effect-warp.wm-collapsed .wm-fold {
   max-width: 0px !important;
   opacity: 0 !important;
-  transform: scaleX(0.35) translateX(-18px) !important;
-  filter: blur(6px) brightness(2.2) !important;
+  transform: scaleX(0.35) translateX(-14px) !important;
   pointer-events: none;
 }
 .wm-effect-warp .wm-letter-i {
   display: inline-block;
-  color: #ffffff;
-  font-weight: 300;
-  text-shadow: 0 1px 4px rgba(255, 255, 255, 0.45);
+  color: var(--ink);
+  font-weight: 400;
   transform: translateY(0);
-  font-size: 13.5px;
-  transition: all 0.85s cubic-bezier(0.16, 1, 0.3, 1);
+  font-size: 14px;
+  transition: font-size 0.65s cubic-bezier(0.16, 1, 0.3, 1),
+              transform 0.65s cubic-bezier(0.16, 1, 0.3, 1),
+              margin-left 0.65s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .wm-effect-warp.wm-collapsed .wm-letter-i {
-  font-size: 9.5px !important;
-  transform: translateY(-5px) scale(0.95) !important;
+  font-size: 10px !important;
+  transform: translateY(-4.5px) scale(0.95) !important;
   margin-left: 1.5px;
-  text-shadow: 0 0 10px rgba(186, 230, 254, 0.8), 0 1px 3px rgba(255, 255, 255, 0.5) !important;
 }
 
-/* --- EFFECT 1: STARLIGHT BLOOM (Luminous Celestial Nebula Pulse & Floating Stardust) --- */
 .wm-effect-bloom {
-  letter-spacing: 0.16em;
-  filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 28px rgba(186, 230, 254, 0.75));
-  transition: letter-spacing 0.95s cubic-bezier(0.22, 1, 0.36, 1),
-              filter 0.95s cubic-bezier(0.22, 1, 0.36, 1);
+  letter-spacing: 0.1em;
+  transition: letter-spacing 0.85s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .wm-effect-bloom .wm-fold {
   display: inline-block;
   white-space: nowrap;
   max-width: 140px;
-  opacity: 0.95;
+  opacity: 0.9;
   transform: translateY(0) scale(1);
-  filter: blur(0px);
-  transition: max-width 0.95s cubic-bezier(0.22, 1, 0.36, 1),
-              opacity 0.95s cubic-bezier(0.22, 1, 0.36, 1),
-              transform 0.95s cubic-bezier(0.22, 1, 0.36, 1),
-              filter 0.95s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: max-width 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 0.8s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .wm-effect-bloom.wm-collapsed {
-  letter-spacing: 0.05em;
-  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.6));
+  letter-spacing: 0.04em;
 }
 .wm-effect-bloom.wm-collapsed .wm-fold {
   max-width: 0px !important;
   opacity: 0 !important;
-  transform: translateY(-8px) scale(0.65) !important;
-  filter: blur(5px) brightness(1.8) !important;
+  transform: translateY(-6px) scale(0.7) !important;
   pointer-events: none;
 }
 .wm-effect-bloom .wm-letter-i {
   display: inline-block;
-  color: #ffffff;
-  font-weight: 300;
-  text-shadow: 0 0 12px rgba(255, 255, 255, 0.9);
+  color: var(--ink);
+  font-weight: 400;
   transform: translateY(0);
-  font-size: 13.5px;
-  transition: all 0.95s cubic-bezier(0.22, 1, 0.36, 1);
+  font-size: 14px;
+  transition: font-size 0.75s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.75s cubic-bezier(0.22, 1, 0.36, 1),
+              margin-left 0.75s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .wm-effect-bloom.wm-collapsed .wm-letter-i {
-  font-size: 9.5px !important;
-  transform: translateY(-5px) scale(0.95) !important;
+  font-size: 10px !important;
+  transform: translateY(-4.5px) scale(0.95) !important;
   margin-left: 2px;
-  text-shadow: 0 0 14px rgba(255, 255, 255, 1), 0 0 20px rgba(186, 230, 254, 0.9) !important;
 }
 
-/* --- EFFECT 2: MAGNETIC ION SNAP (Cybernetic Iris Aperture / Mechanical Kinetic Lock) --- */
 .wm-effect-snap {
-  letter-spacing: 0.05em;
+  letter-spacing: 0.03em;
   transition: letter-spacing 0.45s cubic-bezier(0.34, 1.45, 0.64, 1);
 }
 .wm-effect-snap .wm-fold {
   display: inline-block;
   white-space: nowrap;
   max-width: 140px;
-  opacity: 1;
+  opacity: 0.9;
   transform: scaleX(1) translateX(0);
-  filter: none;
   transition: max-width 0.48s cubic-bezier(0.34, 1.45, 0.64, 1),
               opacity 0.38s ease-out,
               transform 0.48s cubic-bezier(0.34, 1.45, 0.64, 1);
@@ -332,54 +346,22 @@ h1, h2, h3, h4, h5, h6 {
   max-width: 0px !important;
   opacity: 0 !important;
   transform: scaleX(0.15) translateX(-8px) !important;
-  filter: none !important;
-  transition: max-width 0.35s cubic-bezier(0.4, 0, 0.2, 1),
-              opacity 0.25s cubic-bezier(0.4, 0, 0.2, 1),
-              transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
   pointer-events: none;
 }
 .wm-effect-snap .wm-letter-i {
   display: inline-block;
-  color: #ffffff;
-  font-weight: 300;
-  text-shadow: 0 1px 3px rgba(255, 255, 255, 0.4);
+  color: var(--ink);
+  font-weight: 400;
   transform: translateY(0);
-  font-size: 13.5px;
-  transition: all 0.48s cubic-bezier(0.34, 1.45, 0.64, 1);
+  font-size: 14px;
+  transition: font-size 0.35s cubic-bezier(0.4, 0, 0.2, 1),
+              transform 0.35s cubic-bezier(0.4, 0, 0.2, 1),
+              margin-left 0.35s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .wm-effect-snap.wm-collapsed .wm-letter-i {
-  font-size: 9.5px !important;
+  font-size: 10px !important;
   transform: translateY(-4.5px) !important;
   margin-left: 1px;
-  transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-/* Heartbeat Pulse Oximeter Wave Animation (Synchronized with 3D Globe #38bdf8) */
-@keyframes pulseOximeterWave {
-  0%, 100% {
-    transform: scale(0.92);
-    opacity: 0.82;
-    filter: drop-shadow(0 0 2px rgba(56, 189, 248, 0.45));
-  }
-  25% {
-    transform: scale(1.1);
-    opacity: 1;
-    filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.95));
-  }
-  45% {
-    transform: scale(0.96);
-    opacity: 0.88;
-    filter: drop-shadow(0 0 3px rgba(56, 189, 248, 0.55));
-  }
-  65% {
-    transform: scale(1.08);
-    opacity: 1;
-    filter: drop-shadow(0 0 7px rgba(56, 189, 248, 0.9));
-  }
-}
-
-.animate-oximeter-pulse {
-  animation: pulseOximeterWave 1.25s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
 /* Continuous Heartbeat Pulse Oximeter Flow (Calm, minimalist, resting physiological tempo) */
@@ -395,4 +377,18 @@ h1, h2, h3, h4, h5, h6 {
 .animate-ecg-flow {
   animation: ecgFlow 2.2s linear infinite;
   will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .diorama-image,
+  .wm-effect-warp,
+  .wm-effect-bloom,
+  .wm-effect-snap,
+  .wm-fold,
+  .wm-letter-i {
+    transition: none !important;
+  }
+  .choreo-conic-inner {
+    animation: none !important;
+  }
 }

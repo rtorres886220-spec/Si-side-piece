@@ -71,6 +71,22 @@ async function startServer() {
   const maxRequestsPerHour = 120;
   const hourlyHistory = new Map<string, number[]>();
 
+  // Periodically evict stale IP entries to prevent unbounded memory growth
+  const pruneRateLimits = setInterval(() => {
+    const now = Date.now();
+    for (const [ip, stamps] of requestHistory.entries()) {
+      const fresh = stamps.filter((t) => now - t < rateLimitWindowMs);
+      if (fresh.length === 0) requestHistory.delete(ip);
+      else requestHistory.set(ip, fresh);
+    }
+    for (const [ip, stamps] of hourlyHistory.entries()) {
+      const fresh = stamps.filter((t) => now - t < hourlyWindowMs);
+      if (fresh.length === 0) hourlyHistory.delete(ip);
+      else hourlyHistory.set(ip, fresh);
+    }
+  }, 5 * 60 * 1000);
+  pruneRateLimits.unref();
+
   let activeConcurrentRequests = 0;
   const MAX_CONCURRENT_REQUESTS = 5;
 

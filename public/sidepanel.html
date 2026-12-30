@@ -8,15 +8,11 @@
 </head>
 <body>
   <div id="sidekickPanel" class="sidekick-panel">
-    <!-- Deep Vibrant Midnight Blue Ambient Glow -->
-    <div class="ambient-glow" aria-hidden="true"></div>
-
-    <!-- Vast 3D Living Particle Globe on Upper Half Only -->
-    <div id="rrStarlightCeiling" class="rr-starlight-ceiling" aria-hidden="true">
-      <canvas id="galaxyCanvas" class="galaxy-canvas"></canvas>
-      <div class="rr-starlight-scrim"></div>
+    <!-- Seamless Cropped City Diorama Backdrop -->
+    <div class="diorama-backdrop" aria-hidden="true">
+      <img src="assets/city-diorama.webp" alt="" class="diorama-image" draggable="false" />
+      <div class="diorama-vignette"></div>
     </div>
-    <div class="horizon-break" aria-hidden="true"></div>
 
     <!-- Minimal Header Pushed Right Up to Top Edge -->
     <header class="header">
@@ -59,10 +55,9 @@
           <span id="doctorBadgeDot" class="doctor-badge-dot hidden" aria-hidden="true"></span>
         </button>
 
-        <button id="emergencyStopBtn" class="emergency-stop-header-btn hidden" title="Emergency Stop Loop [Esc]" type="button">
-          <span class="stop-dot"></span>
-          <span>Stop [Esc]</span>
-        </button>
+        <button id="resumePausedBtn" class="header-text-action hidden" title="Resume paused task" type="button">Resume</button>
+
+        <button id="emergencyStopBtn" class="emergency-stop-header-btn hidden" title="Emergency Stop Loop [Esc]" type="button">Stop · Esc</button>
 
         <button id="helpBtn" class="icon-btn" title="Slash commands cheat sheet (/help)" aria-label="Slash commands">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
@@ -78,12 +73,12 @@
     <div id="tabGroupBar" class="tab-group-bar">
       <div class="tab-group-info">
         <button type="button" id="groupBadgeBtn" class="tab-group-chip" title="Manage Si Chrome Tab Group">
-          <span id="groupColorDot" class="group-dot ice-white"></span>
           <span id="groupTitleLabel" class="group-title">Si</span>
+          <span class="meta-sep" aria-hidden="true">·</span>
           <span id="groupTabCount" class="group-count">0 tabs</span>
         </button>
       </div>
-      <button type="button" id="newGroupTabBtn" class="pill-action-btn" title="Open new tab in this group">
+      <button type="button" id="newGroupTabBtn" class="flat-action-link" title="Open new tab in this group">
         + New Tab
       </button>
     </div>
@@ -151,7 +146,7 @@
       </div>
       <div class="preflight-banner-actions">
         <button id="preflightActionBtn" class="preflight-btn primary" type="button">Resolve Issue</button>
-        <button id="preflightDoctorBtn" class="preflight-btn secondary" type="button">🩺 Doctor</button>
+        <button id="preflightDoctorBtn" class="preflight-btn secondary" type="button">Doctor</button>
       </div>
     </div>
 
@@ -162,8 +157,8 @@
         <button id="closeHistoryBtn" class="drawer-close" aria-label="Close history">&times;</button>
       </div>
       <div id="historyList" class="history-list"></div>
-      <div class="drawer-actions" style="margin-top: 12px; padding: 8px 12px; border-top: 1px solid var(--border);">
-        <button id="clearAllHistoryBtn" class="action-btn" style="background: rgba(239, 68, 68, 0.15); color: #f87171; border-color: rgba(239, 68, 68, 0.3);">Clear All History</button>
+      <div class="drawer-actions drawer-actions-divider">
+        <button id="clearAllHistoryBtn" class="action-btn text-danger">Clear All History</button>
       </div>
     </section>
 
@@ -225,7 +220,8 @@
     <section id="doctorDrawer" class="drawer hidden">
       <div class="drawer-header">
         <div class="doctor-drawer-title-wrap">
-          <span class="drawer-title">🩺 System Doctor</span>
+          <span class="drawer-title">System Doctor</span>
+          <span class="meta-sep" aria-hidden="true">·</span>
           <span id="doctorOverallBadge" class="doctor-status-badge checking">Checking…</span>
         </div>
         <button id="closeDoctorBtn" class="drawer-close" aria-label="Close Doctor">&times;</button>
@@ -242,10 +238,10 @@
 
         <div class="doctor-actions-row">
           <button id="doctorAutoFixBtn" class="action-btn doctor-primary-btn" type="button">
-            ⚡ Auto-Fix All Issues
+            Auto-Fix All Issues
           </button>
           <button id="doctorRunTestBtn" class="action-btn doctor-secondary-btn" type="button">
-            🔄 Retest System
+            Retest System
           </button>
         </div>
         <div class="doctor-check-action-row">
@@ -296,30 +292,6 @@
         </div>
       </div>
 
-      <!-- Continuous Process Active Task Ledger & Live Checklist Card -->
-      <section id="activeTaskLedger" class="active-task-ledger hidden">
-        <div class="ledger-header">
-          <div class="ledger-title-group">
-            <span class="ledger-pulsing-dot"></span>
-            <span class="ledger-badge-label">Autonomous Process</span>
-            <span id="ledgerStepBadge" class="ledger-step-badge">Step 1</span>
-            <span id="ledgerTimer" class="ledger-timer font-mono">0.0s</span>
-          </div>
-          <button id="ledgerStopBtn" class="ledger-stop-action-btn" type="button" title="Stop Loop [Esc]">
-            Stop [Esc]
-          </button>
-        </div>
-        <div id="ledgerObjective" class="ledger-objective">Objective: Initializing workflow…</div>
-        <div id="ledgerChecklist" class="ledger-checklist"></div>
-        <details id="ledgerThoughtsAccordion" class="ledger-thoughts-accordion" open>
-          <summary class="ledger-thoughts-summary">
-            <span>Cognitive Reasoning &amp; DOM State</span>
-            <span class="summary-hint font-mono">live</span>
-          </summary>
-          <div id="ledgerThoughtsText" class="ledger-thoughts-text">Decomposing objective and analyzing viewport candidate elements…</div>
-        </details>
-      </section>
-
       <!-- Messages Thread -->
       <div id="messagesList" class="messages-list"></div>
     </main>
@@ -353,7 +325,7 @@
       <!-- HITL Consequential Action Safety Gate Modal -->
       <div id="safetyModal" class="safety-gate hidden">
         <div class="safety-gate-header">
-          <span class="safety-gate-badge">⚠ Consequential Action Approval</span>
+          <span class="safety-gate-badge">Consequential Action Approval</span>
           <span id="safetyStepBadge" class="safety-step-count">Step 1</span>
         </div>
         <div id="safetyActionDesc" class="safety-gate-desc"></div>
@@ -441,7 +413,8 @@
       <div class="diagnostic-modal">
         <div class="diagnostic-header">
           <div class="diagnostic-title-wrap">
-            <span class="diagnostic-badge">DIAGNOSTIC COPILOT</span>
+            <span class="diagnostic-badge">Diagnostic Copilot</span>
+            <span class="meta-sep" aria-hidden="true">·</span>
             <span class="diagnostic-model-tag">gemini-3.5-flash-lite</span>
           </div>
           <button id="closeDiagnosticBtn" class="diagnostic-close" type="button" aria-label="Close diagnostic copilot">&times;</button>
@@ -474,8 +447,6 @@
     <div id="toastNotification" class="toast-notice hidden"></div>
   </div>
 
-  <!-- 4K 3D Living Cosmos WebGL Engine -->
-  <script src="cosmos.bundle.js"></script>
   <script src="agents/core.js"></script>
   <script src="agents/pipeline.bundle.js"></script>
   <script src="agents/doctor.js"></script>

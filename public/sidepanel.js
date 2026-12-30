@@ -273,15 +273,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
   const sendIconSvg = document.getElementById("sendIconSvg");
   const stopIconSquare = document.getElementById("stopIconSquare");
   const emergencyStopBtn = document.getElementById("emergencyStopBtn");
-
-  // Ledger Elements
-  const activeTaskLedger = document.getElementById("activeTaskLedger");
-  const ledgerStepBadge = document.getElementById("ledgerStepBadge");
-  const ledgerTimer = document.getElementById("ledgerTimer");
-  const ledgerStopBtn = document.getElementById("ledgerStopBtn");
-  const ledgerObjective = document.getElementById("ledgerObjective");
-  const ledgerChecklist = document.getElementById("ledgerChecklist");
-  const ledgerThoughtsText = document.getElementById("ledgerThoughtsText");
+  const resumePausedBtn = document.getElementById("resumePausedBtn");
 
   // Safety Gate Modal Elements
   const safetyModal = document.getElementById("safetyModal");
@@ -380,35 +372,30 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
 
   // Local State
   let currentAgentState = null;
-  let liveTimerInterval = null;
-  let cosmosEngineInstance = null;
+  let isLocalRequestBusy = false;
   let isThrottlingActive = false;
   let lastHandledTerminalKey = "";
   let savedProxyUrl = "";
 
-  // Ensure an inline Resume button exists inside activeTaskLedger (reuses existing button class)
-  let ledgerResumeBtn = document.getElementById("ledgerResumeBtn");
-  if (!ledgerResumeBtn && activeTaskLedger) {
-    const ledgerHeader = activeTaskLedger.querySelector(".ledger-header");
-    if (ledgerHeader) {
-      ledgerResumeBtn = document.createElement("button");
-      ledgerResumeBtn.id = "ledgerResumeBtn";
-      ledgerResumeBtn.type = "button";
-      ledgerResumeBtn.className = "ledger-stop-action-btn hidden";
-      ledgerResumeBtn.textContent = "Resume";
-      ledgerResumeBtn.title = "Resume paused task";
-      ledgerResumeBtn.addEventListener("click", () => {
-        chrome.runtime.sendMessage({ type: "RESUME_AGENT_LOOP" }, (res) => {
-          if (res?.state) renderAgentState(res.state);
-          else if (res?.error) showToast(res.error);
-        });
-      });
-      if (ledgerStopBtn && ledgerStopBtn.parentNode === ledgerHeader) {
-        ledgerHeader.insertBefore(ledgerResumeBtn, ledgerStopBtn);
-      } else {
-        ledgerHeader.appendChild(ledgerResumeBtn);
-      }
+  function setSendBusy(active) {
+    const busy = Boolean(active);
+    if (panel) panel.classList.toggle("busy", busy);
+    if (sendBtn) {
+      sendBtn.classList.toggle("busy-pulse", busy);
+      sendBtn.setAttribute("aria-label", busy ? "Processing (click to stop)" : "Send");
+      sendBtn.title = busy ? "Processing… (Click to stop)" : "Send";
     }
+    if (sendIconSvg) sendIconSvg.classList.toggle("hidden", busy);
+    if (stopIconSquare) stopIconSquare.classList.toggle("hidden", !busy);
+  }
+
+  if (resumePausedBtn) {
+    resumePausedBtn.addEventListener("click", () => {
+      chrome.runtime.sendMessage({ type: "RESUME_AGENT_LOOP" }, (res) => {
+        if (res?.state) renderAgentState(res.state);
+        else if (res?.error) showToast(res.error);
+      });
+    });
   }
 
   // ==========================================================================
@@ -472,17 +459,9 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     if (active) {
       document.body.classList.add("ai-active-throttling");
       if (panel) panel.classList.add("ai-active-throttling");
-      // Pause 3D Particle WebGL rendering to give 100% CPU to AI & CDP
-      if (cosmosEngineInstance && typeof cosmosEngineInstance.pause === "function") {
-        cosmosEngineInstance.pause();
-      }
     } else {
       document.body.classList.remove("ai-active-throttling");
       if (panel) panel.classList.remove("ai-active-throttling");
-      // Resume 3D Particle WebGL rendering when idle
-      if (cosmosEngineInstance && typeof cosmosEngineInstance.resume === "function") {
-        cosmosEngineInstance.resume();
-      }
     }
   }
 
@@ -507,69 +486,23 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     // Apply CPU Throttling
     setCpuThrottling(isActive);
 
-    // Toggle Empty State vs Active Ledger
+    // Active processing is shown strictly through the send button ECG pulse (no popup ledger box)
     if (isActive || isPausedForUser) {
       if (emptyState) emptyState.classList.add("hidden");
-      if (activeTaskLedger) activeTaskLedger.classList.remove("hidden");
       if (emergencyStopBtn) emergencyStopBtn.classList.toggle("hidden", !isActive);
-      if (ledgerResumeBtn) ledgerResumeBtn.classList.toggle("hidden", !isPausedForUser);
-      if (sendIconSvg) sendIconSvg.classList.toggle("hidden", isActive);
-      if (stopIconSquare) stopIconSquare.classList.toggle("hidden", !isActive);
-      if (isActive) startLiveTimer(state.startTime);
-      else stopLiveTimer();
+      if (resumePausedBtn) resumePausedBtn.classList.toggle("hidden", !isPausedForUser);
+      setSendBusy(isActive);
     } else {
-      stopLiveTimer();
       if (emergencyStopBtn) emergencyStopBtn.classList.add("hidden");
-      if (ledgerResumeBtn) ledgerResumeBtn.classList.add("hidden");
-      if (sendIconSvg) sendIconSvg.classList.remove("hidden");
-      if (stopIconSquare) stopIconSquare.classList.add("hidden");
-
-      if (state.status === "COMPLETED" || state.status === "STOPPED" || state.status === "ERROR") {
-        if (activeTaskLedger) activeTaskLedger.classList.add("hidden");
-      }
+      if (resumePausedBtn) resumePausedBtn.classList.add("hidden");
+      setSendBusy(isLocalRequestBusy);
     }
 
-    // Step Badge
-    if (ledgerStepBadge) {
-      ledgerStepBadge.textContent = isPausedForUser
-        ? `Paused · Step ${state.currentStep || 1}`
-        : `Step ${state.currentStep || 1} / ${state.maxSteps || 50}`;
-    }
-
-    // Objective or Rate Limit / Paused Notice
-    if (ledgerObjective) {
-      if (isPaused429 && state.rateLimitNotice) {
-        ledgerObjective.innerHTML = `<span style="color: #f87171; font-weight: 400;">⚠️ ${escapeHtml(state.rateLimitNotice)}</span>`;
-      } else if (isPausedForUser && state.pauseReason) {
-        ledgerObjective.innerHTML = `<span style="color: #fbbf24; font-weight: 400;">Paused: ${escapeHtml(state.pauseReason)}</span>`;
-      } else {
-        ledgerObjective.textContent = `Objective: ${state.objective || "Processing request…"}`;
-      }
-    }
-
-    // Live Checklist
-    if (ledgerChecklist && Array.isArray(state.checklist)) {
-      ledgerChecklist.innerHTML = "";
-      state.checklist.forEach((item) => {
-        const row = document.createElement("div");
-        row.className = `checklist-item ${item.status || "pending"}`;
-
-        let iconHtml = "○";
-        if (item.status === "done") iconHtml = "✓";
-        else if (item.status === "in_progress") iconHtml = "●";
-
-        row.innerHTML = `<span class="check-icon">${iconHtml}</span><span class="check-text">${escapeHtml(item.text)}</span>`;
-        ledgerChecklist.appendChild(row);
-      });
-    }
-
-    // Live Thoughts Text (including unfocused tab screenshot caveat)
-    if (ledgerThoughtsText) {
-      let thoughtText = state.currentThought || "Evaluating browser viewport candidate controls…";
-      if (state.screenshotStatus === "PAUSED_TAB_UNFOCUSED" && isRunning) {
-        thoughtText = `Visual capture paused because the task tab is unfocused — switch back to the task tab to resume screenshots.\n${thoughtText}`;
-      }
-      ledgerThoughtsText.textContent = thoughtText;
+    // Surface paused/rate-limit notice quietly once via toast instead of popup box
+    if (isPaused429 && state.rateLimitNotice) {
+      showToast(state.rateLimitNotice);
+    } else if (isPausedForUser && state.pauseReason) {
+      showToast(`Paused: ${state.pauseReason}`);
     }
 
     // Consequential Safety Gate Modal (rich real-target details)
@@ -652,22 +585,6 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     } else if (state.status === "RUNNING") {
       lastHandledTerminalKey = "";
     }
-  }
-
-  function startLiveTimer(startTime) {
-    if (liveTimerInterval) clearInterval(liveTimerInterval);
-    const updateTimer = () => {
-      if (!ledgerTimer || !startTime) return;
-      const elapsed = Math.max(0, (Date.now() - startTime) / 1000);
-      ledgerTimer.textContent = `${elapsed.toFixed(1)}s`;
-    };
-    updateTimer();
-    liveTimerInterval = setInterval(updateTimer, 100);
-  }
-
-  function stopLiveTimer() {
-    if (liveTimerInterval) clearInterval(liveTimerInterval);
-    liveTimerInterval = null;
   }
 
   // ==========================================================================
@@ -819,7 +736,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       persistChatHistory();
       renderHistoryList();
     }
-    scrollToBottom();
+    scrollToBottom(true);
   }
 
   function appendAssistantMessage(text, stepKey, isError = false, skipPersist = false, extras = {}) {
@@ -832,25 +749,24 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     }
 
     const msg = document.createElement("div");
-    msg.className = "message-row assistant";
+    msg.className = `message-row assistant${isError ? " is-error" : ""}`;
     msg.setAttribute("data-msg-id", String(msgId));
 
-    const bubbleColor = isError ? "border-color: rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.08);" : "";
     msg.innerHTML = `
-      <div class="message-bubble assistant-bubble" style="${bubbleColor}">
-        <div class="message-content" style="white-space: pre-wrap;">${escapeHtml(text)}</div>
+      <div class="message-bubble assistant-bubble">
+        <div class="message-content">${escapeHtml(text)}</div>
       </div>
     `;
 
     const bubble = msg.querySelector(".assistant-bubble");
     if (bubble && Array.isArray(extras?.citations) && extras.citations.length > 0) {
       const citeWrap = document.createElement("div");
-      citeWrap.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;";
+      citeWrap.className = "message-citations-row";
       extras.citations.forEach((c, idx) => {
         if (!c?.quote) return;
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "diagnostic-card-btn secondary";
+        btn.className = "citation-inline-link";
         btn.textContent = `Locate source ${idx + 1}`;
         btn.title = String(c.quote).slice(0, 120);
         btn.addEventListener("click", async () => {
@@ -886,7 +802,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       persistChatHistory();
       renderHistoryList();
     }
-    scrollToBottom();
+    scrollToBottom(false);
   }
 
   function appendDiagnosticCard(title, description, actionText, onActionClick, isWarn = false) {
@@ -900,7 +816,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     card.className = `diagnostic-card ${isWarn ? "warn" : ""}`;
     card.innerHTML = `
       <div class="diagnostic-card-header">
-        <span class="diagnostic-card-badge">🩺 Doctor Diagnostic</span>
+        <span class="diagnostic-card-badge">Doctor Diagnostic</span>
       </div>
       <div class="diagnostic-card-title">${escapeHtml(title)}</div>
       <div class="diagnostic-card-desc">${escapeHtml(description)}</div>
@@ -922,11 +838,18 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     }
 
     messagesList.appendChild(card);
-    scrollToBottom();
+    scrollToBottom(false);
   }
 
-  function scrollToBottom() {
-    if (threadContainer) {
+  function isNearBottom() {
+    if (!threadContainer) return true;
+    const distance = threadContainer.scrollHeight - threadContainer.scrollTop - threadContainer.clientHeight;
+    return distance < 120;
+  }
+
+  function scrollToBottom(force = false) {
+    if (!threadContainer) return;
+    if (force || isNearBottom()) {
       threadContainer.scrollTop = threadContainer.scrollHeight;
     }
   }
@@ -939,14 +862,16 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     e.preventDefault();
     if (composerBox) composerBox.classList.remove("focused");
     promptInput.blur();
-    const text = (promptInput.value || "").trim();
-    if (!text) return;
-
-    if (currentAgentState && (currentAgentState.status === "RUNNING" || currentAgentState.status === "PAUSED_429")) {
-      // If currently running, clicking send acts as Stop
+    // Check busy state BEFORE empty text so clicking the pulsing send button always stops cleanly
+    if (isLocalRequestBusy || (currentAgentState && (currentAgentState.status === "RUNNING" || currentAgentState.status === "PAUSED_429"))) {
+      isLocalRequestBusy = false;
+      setSendBusy(false);
       stopAgentLoop();
       return;
     }
+
+    const text = (promptInput.value || "").trim();
+    if (!text) return;
 
     if (text === "/help") {
       openHelpModal();
@@ -1003,8 +928,11 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     const launchAgentLoop = () => {
       chrome.runtime.sendMessage({ type: "START_AGENT_LOOP", prompt: effectivePrompt }, (res) => {
         if (res?.state) {
+          isLocalRequestBusy = false;
           renderAgentState(res.state);
         } else if (res?.error) {
+          isLocalRequestBusy = false;
+          setSendBusy(false);
           const errMsg = res.error;
           const issue = res?.issue || "";
           const isRateLimited = issue === "RATE_LIMITED" || /RATE_LIMITED|429/i.test(errMsg);
@@ -1046,6 +974,8 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
             );
           }
         } else if (!res?.state) {
+          isLocalRequestBusy = false;
+          setSendBusy(false);
           appendDiagnosticCard(
             "System Preflight Notice",
             "No active browser agent state received. Check your Gemini API key and active tab permissions in System Doctor.",
@@ -1056,6 +986,8 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       });
     };
 
+    isLocalRequestBusy = true;
+    setSendBusy(true);
     chrome.runtime.sendMessage(
       { type: "ROUTE_AND_ANSWER", prompt: text, selectedQuote: selectedQuoteForRoute },
       (routeRes) => {
@@ -1063,6 +995,8 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
           launchAgentLoop();
           return;
         }
+        isLocalRequestBusy = false;
+        setSendBusy(false);
         if (routeRes.success && routeRes.text) {
           appendAssistantMessage(routeRes.text, `route_${Date.now()}`, false, false, {
             citations: Array.isArray(routeRes.citations) ? routeRes.citations : []
@@ -1114,6 +1048,8 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     const prompt = `Summarize this webpage concisely with verbatim citations copied exactly from the text.\n\nTITLE: ${ctx.title || ""}\nURL: ${ctx.url || ""}\nCONTENT:\n${bodyExcerpt}\n\nRespond ONLY with valid JSON:\n{"summary":"2-3 sentence overview","bullets":[{"text":"key takeaway","quote":"short verbatim quote from CONTENT"}]}`;
     const sys = `You are Sidekick running strictly on ${DEFAULT_MODEL}. Ground every bullet in the provided CONTENT and copy each quote verbatim.`;
 
+    isLocalRequestBusy = true;
+    setSendBusy(true);
     chrome.runtime.sendMessage({
       type: "DIRECT_GEMINI_REQUEST",
       role: "summarize",
@@ -1124,6 +1060,8 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       temperature: 0.1,
       maxOutputTokens: 4096
     }, (res) => {
+      isLocalRequestBusy = false;
+      setSendBusy(false);
       if (!res?.success || !res.text) {
         appendAssistantMessage(`Summary failed: ${res?.error || "Check your API key or proxy URL in Settings."}`, "sum_err", true);
         return;
@@ -1254,7 +1192,6 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
   }
 
   if (emergencyStopBtn) emergencyStopBtn.addEventListener("click", stopAgentLoop);
-  if (ledgerStopBtn) ledgerStopBtn.addEventListener("click", stopAgentLoop);
 
   // Consequential Approval Actions
   if (approveActionBtn) {
@@ -1464,7 +1401,8 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       lastHandledTerminalKey = "";
       messagesList.innerHTML = "";
       if (emptyState) emptyState.classList.remove("hidden");
-      if (activeTaskLedger) activeTaskLedger.classList.add("hidden");
+      isLocalRequestBusy = false;
+      setSendBusy(false);
       syncOnboardingVisibility();
       showToast("Fresh session started");
     });
@@ -1545,21 +1483,21 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       <div class="doctor-check-item pass">
         <div class="doctor-check-header">
           <span class="doctor-check-title">Active Tab Scope</span>
-          <span class="doctor-check-status-pill">SCOPED</span>
+          <span class="doctor-check-status-pill">Scoped</span>
         </div>
         <div class="doctor-check-msg">${escapeHtml(activeTabUrl)}</div>
       </div>
       <div class="doctor-check-item ${hasKey ? "pass" : "warn"}">
         <div class="doctor-check-header">
           <span class="doctor-check-title">API Key Mode</span>
-          <span class="doctor-check-status-pill">${hasKey ? "LOCAL" : "PROXY"}</span>
+          <span class="doctor-check-status-pill">${hasKey ? "Local" : "Proxy"}</span>
         </div>
         <div class="doctor-check-msg">${hasKey ? "Stored locally in Chrome extension storage on this device profile (not encrypted with a custom passphrase) and redacted from error logs." : "No local key saved. Requests route through the configured proxy endpoint."}</div>
       </div>
       <div class="doctor-check-item pass">
         <div class="doctor-check-header">
           <span class="doctor-check-title">Model &amp; Safety Enclave</span>
-          <span class="doctor-check-status-pill">ACTIVE</span>
+          <span class="doctor-check-status-pill">Active</span>
         </div>
         <div class="doctor-check-msg">Primary model: ${escapeHtml(activeModel)}. Untrusted page content is isolated inside per-request UUID enclaves, PII patterns are redacted, and banking/payment fields are blocked.</div>
       </div>
@@ -1812,10 +1750,12 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
           `;
         }
 
+        const statusText = String(check.status || "Info");
+        const prettyStatus = statusText.charAt(0).toUpperCase() + statusText.slice(1).toLowerCase();
         item.innerHTML = `
           <div class="doctor-check-header">
             <span class="doctor-check-title">${escapeHtml(check.title)}</span>
-            <span class="doctor-check-status-pill">${escapeHtml(String(check.status || "INFO"))}</span>
+            <span class="doctor-check-status-pill">${escapeHtml(prettyStatus)}</span>
           </div>
           <div class="doctor-check-msg">${escapeHtml(check.message)}</div>
           ${actionHtml}
@@ -1851,7 +1791,10 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
   function updateTabGroupUI(s) {
     if (!s) return;
     if (groupTitleLabel) groupTitleLabel.textContent = s.groupTitle || "Si";
-    if (groupTabCount) groupTabCount.textContent = `${s.tabs?.length || 0} tabs`;
+    if (groupTabCount) {
+      const count = s.tabs?.length || 0;
+      groupTabCount.textContent = `${count} ${count === 1 ? "tab" : "tabs"}`;
+    }
     if (isolationToggle) isolationToggle.checked = s.isolationEnabled === true;
 
     // Strict Isolation Guard Banner:
@@ -1871,15 +1814,14 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     if (groupTabsList && s.tabs) {
       groupTabsList.innerHTML = "";
       if (s.tabs.length === 0) {
-        groupTabsList.innerHTML = `<div class="empty-tabs-notice" style="padding: 10px; font-size: 11px; color: var(--mute); text-align: center;">No tabs in Si group yet.</div>`;
+        groupTabsList.innerHTML = `<div class="empty-tabs-notice">No tabs in Si group yet.</div>`;
       } else {
         s.tabs.forEach((tab) => {
           const row = document.createElement("div");
-          row.className = `group-tab-row ${tab.active ? 'active-tab' : ''}`;
-          row.style.cssText = "display: flex; align-items: center; justify-content: space-between; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 11px; margin-bottom: 4px; background: rgba(255,255,255,0.03);";
+          row.className = `group-tab-row${tab.active ? " active-tab" : ""}`;
           row.innerHTML = `
-            <span class="tab-title" style="max-width: 80%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: ${tab.active ? '#f8fafc' : 'var(--ink)'};" title="${escapeHtml(tab.url)}">${escapeHtml(tab.title)}</span>
-            ${tab.active ? '<span style="font-size: 9px; background: rgba(255,255,255,0.15); color: #fff; padding: 1px 5px; border-radius: 4px;">Active</span>' : ''}
+            <span class="tab-title-text" title="${escapeHtml(tab.url)}">${escapeHtml(tab.title)}</span>
+            ${tab.active ? '<span class="group-tab-active-label">Active</span>' : ""}
           `;
           row.addEventListener("click", () => {
             chrome.tabs.update(tab.id, { active: true });
@@ -2097,7 +2039,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       }
     };
     wordmarkWrapper.addEventListener("click", () => {
-      renameInput.value = wordmarkWrapper.textContent.trim();
+      renameInput.value = (wordmarkWrapper.textContent || "").replace(/\s+/g, " ").trim();
       wordmarkWrapper.classList.add("hidden");
       renameInput.classList.remove("hidden");
       renameInput.focus();
@@ -2232,19 +2174,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     });
   }
 
-  // Initialize 3D Living Cosmos Particle Globe (Strict MV3, zero eval)
-  if (typeof initLivingCosmos === "function") {
-    try {
-      cosmosEngineInstance = initLivingCosmos({
-        canvasId: "galaxyCanvas",
-        containerId: "rrStarlightCeiling",
-        nebulaIntensity: 0.88
-      });
-      window.__cosmosEngine = cosmosEngineInstance;
-    } catch (e) {
-      console.warn("Cosmos initialization notice:", e);
-    }
-  }
+  // Diorama backdrop is pure CSS/img with zero WebGL startup overhead
 
   // ==========================================================================
   // 7. HIDDEN DIAGNOSTIC COPILOT (Toggled via Ctrl+Shift+D / Cmd+Shift+D)
@@ -2297,14 +2227,14 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       if (res.ok) {
         const data = await res.json();
         diagnosticHealthStatus.textContent = `Server: Online • Key: ${data.hasApiKey ? 'Injected' : 'Missing'} • Model: ${DEFAULT_MODEL}`;
-        diagnosticHealthStatus.style.color = '#10b981';
+        diagnosticHealthStatus.style.color = '#8db39b';
       } else {
         diagnosticHealthStatus.textContent = `Server: HTTP ${res.status}`;
-        diagnosticHealthStatus.style.color = '#f59e0b';
+        diagnosticHealthStatus.style.color = '#d4a96a';
       }
     } catch {
       diagnosticHealthStatus.textContent = "Optional diagnostic server offline";
-      diagnosticHealthStatus.style.color = '#ef4444';
+      diagnosticHealthStatus.style.color = '#c98888';
     }
   }
 
