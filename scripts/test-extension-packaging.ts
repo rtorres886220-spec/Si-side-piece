@@ -27,8 +27,8 @@ async function runPackagingTestSuite() {
   console.log("\n--- [SUITE 1] Live Authoritative Packaging & Manifest Validation ---");
   const result = await validateAndPackExtension({ silent: true });
   assert(result.valid === true, "Packaging script completes with valid status");
-  assert(result.manifestVersion === "1.1.3", "Manifest version is parsed correctly (v1.1.3)");
-  assert(result.fileCount >= 19, `Package contains all required files (found ${result.fileCount})`);
+  assert(result.manifestVersion === "1.3.0", "Manifest version is parsed correctly (v1.3.0)");
+  assert(result.fileCount >= 20, `Package contains all required files (found ${result.fileCount})`);
   assert(fs.existsSync("public/sidekick-extension.zip"), "Generated release ZIP exists at public/sidekick-extension.zip");
 
   // TEST 2: Deep ZIP Structure & Content Verification
@@ -46,11 +46,33 @@ async function runPackagingTestSuite() {
   assert(zipManifest.permissions.includes("sidePanel"), "ZIP manifest includes 'sidePanel' permission");
   assert(zipManifest.permissions.includes("tabGroups"), "ZIP manifest includes 'tabGroups' permission");
 
-  // Verify privacy.js & active agent files inside ZIP
+  // Verify privacy.js, offline beginner manual, & active agent files inside ZIP
   const privacyJsEntry = loadedZip.file("privacy.js");
   assert(privacyJsEntry !== null, "ZIP archive contains privacy.js");
+
+  const manualHtmlEntry = loadedZip.file("manual.html");
+  const manualJsEntry = loadedZip.file("manual.js");
+  assert(manualHtmlEntry !== null, "ZIP archive contains manual.html");
+  assert(manualJsEntry !== null, "ZIP archive contains manual.js");
+  const manualHtmlText = await manualHtmlEntry!.async("text");
+  const manualJsText = await manualJsEntry!.async("text");
+  assert(manualHtmlText.length > 5000, `manual.html inside ZIP is substantial (${manualHtmlText.length} bytes)`);
+  assert(manualJsText.length > 200, `manual.js inside ZIP is non-empty (${manualJsText.length} bytes)`);
+  assert(!/<script(?![^>]*\bsrc=)/i.test(manualHtmlText), "manual.html contains zero inline scripts (MV3 CSP-safe)");
+  const coreJsRaw = fs.readFileSync(path.join(process.cwd(), "public/agents/core.js"), "utf-8");
+  const allCoreCommands = [...new Set([...coreJsRaw.matchAll(/name:\s*"(\/[a-z0-9-]+)"/gi)].map((m) => m[1]))];
+  const missingCmdsInManual = allCoreCommands.filter((cmd) => !manualHtmlText.includes(cmd));
+  assert(
+    missingCmdsInManual.length === 0,
+    `manual.html covers all ${allCoreCommands.length} slash commands (missing: ${missingCmdsInManual.join(", ") || "none"})`
+  );
+  for (const labTool of ["Macros", "Grounding", "Context X-Ray", "Evals", "Checkpoints", "Firewall"]) {
+    assert(manualHtmlText.includes(labTool), `manual.html documents Lab tool: ${labTool}`);
+  }
   const requiredAgents = [
     "core.js",
+    "docparser.js",
+    "lab.js",
     "doctor.js",
     "pipeline.bundle.js"
   ];

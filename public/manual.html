@@ -1,0 +1,2197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sidekick Beginner&#39;s Manual (v1.3.0)</title>
+  <style>
+    @font-face {
+      font-family: "Geist";
+      font-weight: 100 900;
+      font-style: normal;
+      src: url("fonts/Geist-VariableFont.woff2") format("woff2-variations"),
+           url("fonts/Geist-VariableFont.woff2") format("woff2");
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Geist Mono";
+      font-weight: 100 900;
+      font-style: normal;
+      src: url("fonts/GeistMono-VariableFont.woff2") format("woff2-variations"),
+           url("fonts/GeistMono-VariableFont.woff2") format("woff2");
+      font-display: swap;
+    }
+    :root {
+      --bg: #0e0f12;
+      --surface: #14161a;
+      --sidebar: #111317;
+      --ink: #e2e5ea;
+      --ink-dim: #98a0ac;
+      --mute: #767f8e;
+      --hairline: rgba(255, 255, 255, 0.08);
+      --font-sans: "Geist", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      font-weight: 300;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px;
+      background: rgba(20, 22, 26, 0.96);
+      border-bottom: 1px solid var(--hairline);
+    }
+    .brand { display: flex; align-items: baseline; gap: 10px; }
+    .brand h1 { font-size: 14px; font-weight: 400; color: var(--ink); }
+    .brand span { font-family: var(--font-mono); font-size: 11px; color: var(--mute); }
+    .search-wrap { display: flex; align-items: center; gap: 8px; }
+    .search-input {
+      width: 240px;
+      max-width: 70vw;
+      background: var(--bg);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 5px;
+      padding: 6px 10px;
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      outline: none;
+    }
+    .search-input::placeholder { color: var(--mute); }
+    .clear-btn {
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 5px;
+      color: var(--ink-dim);
+      font-size: 11px;
+      padding: 5px 9px;
+      cursor: pointer;
+    }
+    .clear-btn:hover { color: var(--ink); background: rgba(255, 255, 255, 0.05); }
+    .hidden { display: none !important; }
+    .layout { display: flex; min-height: calc(100vh - 54px); }
+    aside {
+      width: 260px;
+      flex-shrink: 0;
+      border-right: 1px solid var(--hairline);
+      background: var(--sidebar);
+      padding: 18px 12px;
+      position: sticky;
+      top: 54px;
+      height: calc(100vh - 54px);
+      overflow-y: auto;
+    }
+    .aside-label {
+      padding: 0 8px 8px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--mute);
+    }
+    .nav-link {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+      padding: 7px 10px;
+      border-radius: 5px;
+      color: var(--mute);
+      text-decoration: none;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .nav-link:hover { color: var(--ink); background: rgba(255, 255, 255, 0.04); }
+    .nav-num { font-family: var(--font-mono); font-size: 11px; color: var(--mute); flex-shrink: 0; }
+    .aside-foot {
+      margin-top: 24px;
+      padding: 0 8px;
+      font-size: 11px;
+      color: var(--mute);
+      line-height: 1.5;
+    }
+    main {
+      flex: 1;
+      min-width: 0;
+      padding: 36px 28px 80px;
+      display: flex;
+      justify-content: center;
+    }
+    .content { width: 100%; max-width: 760px; }
+    .hero { border-bottom: 1px solid var(--hairline); padding-bottom: 24px; margin-bottom: 40px; }
+    .eyebrow {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--mute);
+      margin-bottom: 8px;
+    }
+    .hero h2 { font-size: 22px; font-weight: 300; margin-bottom: 8px; }
+    .hero p { color: var(--ink-dim); font-size: 14px; }
+    .match-meta { margin-top: 10px; font-size: 12px; color: var(--ink-dim); }
+    .empty-state {
+      border: 1px solid var(--hairline);
+      border-radius: 6px;
+      padding: 28px;
+      text-align: center;
+      color: var(--ink-dim);
+      margin-bottom: 24px;
+    }
+    .chapter { margin-bottom: 48px; scroll-margin-top: 72px; }
+    .chapter-head { border-bottom: 1px solid var(--hairline); padding-bottom: 12px; margin-bottom: 18px; }
+    .chapter-num { font-family: var(--font-mono); font-size: 11px; color: var(--mute); margin-bottom: 4px; }
+    .chapter-head h2 { font-size: 18px; font-weight: 300; color: var(--ink); }
+    .chapter-intro { margin-top: 6px; font-size: 13px; color: var(--ink-dim); }
+    .entries { display: flex; flex-direction: column; gap: 14px; }
+    .entry {
+      border: 1px solid var(--hairline);
+      border-radius: 6px;
+      padding: 18px 20px;
+      background: rgba(20, 22, 26, 0.72);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .entry-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .entry-head h4 { font-size: 15px; font-weight: 400; color: var(--ink); }
+    .badge { font-size: 11px; color: var(--mute); }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; font-size: 13px; }
+    .field-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--mute);
+      margin-bottom: 4px;
+    }
+    .entry p { color: rgba(226, 229, 234, 0.92); }
+    .entry p.dim { color: var(--ink-dim); }
+    .entry ol { padding-left: 18px; font-size: 13px; color: rgba(226, 229, 234, 0.92); }
+    .entry li { margin-bottom: 3px; }
+    .example-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-top: 1px solid var(--hairline);
+      padding-top: 10px;
+    }
+    .example-text { min-width: 0; font-size: 12px; }
+    .label-inline { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--mute); margin-right: 8px; }
+    code { font-family: var(--font-mono); font-size: 12px; color: var(--ink); word-break: break-word; }
+    .copy-btn {
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 4px;
+      color: var(--ink-dim);
+      font-size: 11px;
+      padding: 4px 8px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .copy-btn:hover { color: var(--ink); background: rgba(255, 255, 255, 0.05); }
+    .tip {
+      border-top: 1px solid var(--hairline);
+      padding-top: 10px;
+      font-size: 12px;
+      color: var(--ink-dim);
+    }
+    .tip strong { font-weight: 400; color: var(--ink); }
+    @media (max-width: 820px) {
+      aside { display: none; }
+      .two-col { grid-template-columns: 1fr; }
+      main { padding: 24px 16px 64px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Sidekick Beginner&#39;s Manual</h1>
+      <span>v1.3.0</span>
+    </div>
+    <div class="search-wrap">
+      <input id="manualSearch" class="search-input" type="text" placeholder="Search any tool or task…" aria-label="Search manual" />
+      <button id="clearSearchBtn" class="clear-btn hidden" type="button">Clear</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <div class="aside-label">Chapters (11)</div>
+      <nav aria-label="Manual chapters">
+        <a class="nav-link" href="#ch-start-here"><span class="nav-num">01</span><span>Start Here (Your First 5 Minutes)</span></a>
+        <a class="nav-link" href="#ch-header-buttons"><span class="nav-num">02</span><span>Buttons Along the Top</span></a>
+        <a class="nav-link" href="#ch-tab-group"><span class="nav-num">03</span><span>Your Tab Group &amp; Notice Banners</span></a>
+        <a class="nav-link" href="#ch-composer"><span class="nav-num">04</span><span>Typing, Voice, Attachments &amp; Reading Bar</span></a>
+        <a class="nav-link" href="#ch-workflows"><span class="nav-num">05</span><span>Workflows Drawer (All 6 Tabs)</span></a>
+        <a class="nav-link" href="#ch-power-lab"><span class="nav-num">06</span><span>Power-User Lab (All 6 Tools in Plain English)</span></a>
+        <a class="nav-link" href="#ch-slash-commands"><span class="nav-num">07</span><span>All 29 Quick Commands (Slash Shortcuts)</span></a>
+        <a class="nav-link" href="#ch-settings"><span class="nav-num">08</span><span>Settings Explained Simply</span></a>
+        <a class="nav-link" href="#ch-safety"><span class="nav-num">09</span><span>Safety, Privacy &amp; Staying in Control</span></a>
+        <a class="nav-link" href="#ch-doctor"><span class="nav-num">10</span><span>Troubleshooting &amp; System Doctor</span></a>
+        <a class="nav-link" href="#ch-install"><span class="nav-num">11</span><span>Installing &amp; Updating on Chrome or Chromebook</span></a>
+      </nav>
+      <div class="aside-foot">
+        77 plain-English guides included offline inside your Sidekick extension.
+      </div>
+    </aside>
+
+    <main>
+      <div class="content">
+        <div class="hero">
+          <div class="eyebrow">Plain-English Handbook · v1.3.0</div>
+          <h2>Sidekick Beginner&#39;s Manual</h2>
+          <p>A plain-English guide to every single button, tool, shortcut, and safety feature in Sidekick — no tech background needed.</p>
+          <div id="matchMeta" class="match-meta hidden"></div>
+        </div>
+
+        <div id="emptyState" class="empty-state hidden">
+          No guides matched your search. Try a simple word like "summary", "password", "undo", "price", or "macro".
+        </div>
+
+        <section class="chapter" id="ch-start-here" data-chapter="start-here">
+        <div class="chapter-head">
+          <div class="chapter-num">CHAPTER 01</div>
+          <h2>Start Here (Your First 5 Minutes)</h2>
+          <p class="chapter-intro">Sidekick is a calm helper that sits right beside any webpage you&#39;re reading. It can explain confusing text, find exact quotes to back up its answers, pull out lists or tables, click buttons or fill in forms when you ask, and double-check suspicious pages before you get tripped up.</p>
+        </div>
+        <div class="entries">
+          <article class="entry" data-search="start here (your first 5 minutes) what you see on a fresh screen  a quiet dark panel with a city skyline, a friendly greeting, a row of small icons along the top, a tab-group bar just below that, and a rounded typing box at the bottom. keeping the screen uncluttered makes it easier to focus on the webpage you&#39;re reading without pop-ups or noisy dashboards fighting for your attention. open any normal website (like a news article, shopping page, or wikipedia). click the sidekick icon in your chrome toolbar to open the side panel next to the page. type a question in plain english in the bottom box and press enter — or type / to see quick shortcuts. summarize this page in 3 simple bullet points chrome does not let extensions read chrome&#39;s own internal pages (like settings or the extensions list). switch to any regular website if a page won&#39;t connect.">
+            <div class="entry-head">
+              <h4>What you see on a fresh screen</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>A quiet dark panel with a city skyline, a friendly greeting, a row of small icons along the top, a tab-group bar just below that, and a rounded typing box at the bottom.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Keeping the screen uncluttered makes it easier to focus on the webpage you&#39;re reading without pop-ups or noisy dashboards fighting for your attention.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open any normal website (like a news article, shopping page, or Wikipedia).</li><li>Click the Sidekick icon in your Chrome toolbar to open the side panel next to the page.</li><li>Type a question in plain English in the bottom box and press Enter — or type / to see quick shortcuts.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>Summarize this page in 3 simple bullet points</code></div>
+              <button type="button" class="copy-btn" data-copy="Summarize this page in 3 simple bullet points">Copy</button>
+            </div>
+            <div class="tip"><strong>Good to know:</strong> Chrome does not let extensions read Chrome&#39;s own internal pages (like settings or the extensions list). Switch to any regular website if a page won&#39;t connect.</div>
+          </article>
+        <article class="entry" data-search="start here (your first 5 minutes) connecting your free gemini key first-time setup a personal passkey from google ai studio (it starts with aizasy...) that lets sidekick think and write replies directly from your own browser. your key is stored privately inside your own chrome browser on your device — never shared with outsiders — so you stay in control. open settings (the sliders icon at the top) or use the welcome card the very first time you launch the extension. click &#39;get key&#39; to open google ai studio, create a free key, and copy it. paste the key into the gemini api key box and click save.  if you&#39;re using the web preview right here, you can test the interface and try commands immediately without pasting a key.">
+            <div class="entry-head">
+              <h4>Connecting your free Gemini key</h4>
+              <span class="badge">First-time setup</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>A personal passkey from Google AI Studio (it starts with AIzaSy...) that lets Sidekick think and write replies directly from your own browser.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Your key is stored privately inside your own Chrome browser on your device — never shared with outsiders — so you stay in control.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open Settings (the sliders icon at the top) or use the welcome card the very first time you launch the extension.</li><li>Click &#39;Get key&#39; to open Google AI Studio, create a free key, and copy it.</li><li>Paste the key into the Gemini API Key box and click Save.</li></ol>
+            </div>
+            
+            <div class="tip"><strong>Good to know:</strong> If you&#39;re using the web preview right here, you can test the interface and try commands immediately without pasting a key.</div>
+          </article>
+        <article class="entry" data-search="start here (your first 5 minutes) renaming the title at the top  the &#39;superintelligence&#39; title in the top-left corner can be clicked and renamed to anything you like (for example, &#39;si&#39;, &#39;helper&#39;, or your own nickname). it makes the side panel feel personal and saves space on narrow screens. click the title text in the top-left corner of sidekick. type the name you want and press enter to save. clear the text or hit reset anytime to go back to the default name.  ">
+            <div class="entry-head">
+              <h4>Renaming the title at the top</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>The &#39;SuperIntelligence&#39; title in the top-left corner can be clicked and renamed to anything you like (for example, &#39;Si&#39;, &#39;Helper&#39;, or your own nickname).</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">It makes the side panel feel personal and saves space on narrow screens.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click the title text in the top-left corner of Sidekick.</li><li>Type the name you want and press Enter to save.</li><li>Clear the text or hit reset anytime to go back to the default name.</li></ol>
+            </div>
+            
+            
+          </article>
+        </div>
+      </section>
+
+      <section class="chapter" id="ch-header-buttons" data-chapter="header-buttons">
+        <div class="chapter-head">
+          <div class="chapter-num">CHAPTER 02</div>
+          <h2>Buttons Along the Top</h2>
+          <p class="chapter-intro">Every main view in Sidekick starts from the small row of icons across the very top edge. Here is what each one does from left to right.</p>
+        </div>
+        <div class="entries">
+          <article class="entry" data-search="buttons along the top new chat (+ icon)  clears the current conversation and brings back a clean welcome screen. helpful when you switch to a totally different webpage or topic and don&#39;t want older messages cluttering the conversation. click the + icon in the top bar. start typing your new question right away. /clear ">
+            <div class="entry-head">
+              <h4>New Chat (+ icon)</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Clears the current conversation and brings back a clean welcome screen.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Helpful when you switch to a totally different webpage or topic and don&#39;t want older messages cluttering the conversation.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click the + icon in the top bar.</li><li>Start typing your new question right away.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/clear</code></div>
+              <button type="button" class="copy-btn" data-copy="/clear">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="buttons along the top chat history (clock icon)  opens a list of your past conversations so you can revisit them or clear them out. saves you from re-asking questions or losing a useful summary you generated earlier. click the clock icon at the top. click a previous chat to bring it back, or click &#39;clear all history&#39; to wipe old chats.  ">
+            <div class="entry-head">
+              <h4>Chat History (clock icon)</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Opens a list of your past conversations so you can revisit them or clear them out.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Saves you from re-asking questions or losing a useful summary you generated earlier.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click the clock icon at the top.</li><li>Click a previous chat to bring it back, or click &#39;Clear All History&#39; to wipe old chats.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="buttons along the top workflows (four-squares icon) 6 tools inside opens the main toolbox drawer containing recipes, watchers, profile, memory, diff, and the power-user lab. keeps all of your reusable tasks, saved notes, page checks, and advanced controls tucked neatly in one place instead of cluttering the screen. click the four-squares icon in the top bar. click any tab across the top of the drawer (scroll sideways on narrow screens if you don&#39;t see lab right away). /recipes ">
+            <div class="entry-head">
+              <h4>Workflows (four-squares icon)</h4>
+              <span class="badge">6 tools inside</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Opens the main toolbox drawer containing Recipes, Watchers, Profile, Memory, Diff, and the Power-User Lab.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Keeps all of your reusable tasks, saved notes, page checks, and advanced controls tucked neatly in one place instead of cluttering the screen.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click the four-squares icon in the top bar.</li><li>Click any tab across the top of the drawer (scroll sideways on narrow screens if you don&#39;t see Lab right away).</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/recipes</code></div>
+              <button type="button" class="copy-btn" data-copy="/recipes">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="buttons along the top settings (sliders icon)  the control panel for your key, optional server address, which ai helper you prefer, live web checking, permissions, and syncing. lets you tune how sidekick behaves without digging through chrome menus. click the sliders icon at the top. adjust any option and click save (or done in the preview).  ">
+            <div class="entry-head">
+              <h4>Settings (sliders icon)</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>The control panel for your key, optional server address, which AI helper you prefer, live web checking, permissions, and syncing.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Lets you tune how Sidekick behaves without digging through Chrome menus.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click the sliders icon at the top.</li><li>Adjust any option and click Save (or Done in the preview).</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="buttons along the top system doctor (heartbeat line icon)  runs a quick 5-point checkup on sidekick — checking your connection, current page, model, safety shields, and extension bundle. when something feels stuck or a button won&#39;t respond, doctor tells you what&#39;s wrong in plain english and offers one-click fixes. click the heartbeat line icon at the top. look for any warning badge and click &#39;auto-fix all issues&#39; or &#39;retest system&#39;.  ">
+            <div class="entry-head">
+              <h4>System Doctor (heartbeat line icon)</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Runs a quick 5-point checkup on Sidekick — checking your connection, current page, model, safety shields, and extension bundle.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">When something feels stuck or a button won&#39;t respond, Doctor tells you what&#39;s wrong in plain English and offers one-click fixes.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click the heartbeat line icon at the top.</li><li>Look for any warning badge and click &#39;Auto-Fix All Issues&#39; or &#39;Retest System&#39;.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="buttons along the top help &amp; shortcut list (? icon)  opens the searchable list of all 29 quick slash commands plus a link to this full beginner&#39;s manual. you never have to memorize commands — just tap ? to search and run one. click the ? icon at the top (or type /help). search by keyword or click &#39;run&#39; next to any command. /help ">
+            <div class="entry-head">
+              <h4>Help &amp; Shortcut List (? icon)</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Opens the searchable list of all 29 quick slash commands plus a link to this full Beginner&#39;s Manual.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">You never have to memorize commands — just tap ? to search and run one.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click the ? icon at the top (or type /help).</li><li>Search by keyword or click &#39;Run&#39; next to any command.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/help</code></div>
+              <button type="button" class="copy-btn" data-copy="/help">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="buttons along the top beginner&#39;s manual (open book icon)  opens this complete plain-english guide inside the web preview (and in the extension, opens the offline manual.html page). gives you step-by-step help anytime, even without an internet connection. click the book icon in the preview header or click &#39;beginner&#39;s manual&#39; inside settings or help.  ">
+            <div class="entry-head">
+              <h4>Beginner&#39;s Manual (open book icon)</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Opens this complete plain-English guide inside the web preview (and in the extension, opens the offline manual.html page).</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Gives you step-by-step help anytime, even without an internet connection.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click the book icon in the preview header or click &#39;Beginner&#39;s Manual&#39; inside Settings or Help.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="buttons along the top security audit (shield) &amp; download (arrow) web preview the shield opens a report showing what sensitive data sidekick automatically hides. the download arrow saves the complete chrome extension zip file to your computer. lets you double-check privacy safeguards and grab the latest ready-to-install version of sidekick anytime. click the shield icon (or type /audit) to inspect safety redactions. click the download arrow to save sidekick-extension.zip.  ">
+            <div class="entry-head">
+              <h4>Security Audit (shield) &amp; Download (arrow)</h4>
+              <span class="badge">Web preview</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>The shield opens a report showing what sensitive data Sidekick automatically hides. The download arrow saves the complete Chrome extension ZIP file to your computer.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Lets you double-check privacy safeguards and grab the latest ready-to-install version of Sidekick anytime.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click the shield icon (or type /audit) to inspect safety redactions.</li><li>Click the download arrow to save sidekick-extension.zip.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="buttons along the top stop · esc &amp; resume buttons  temporary action buttons that only appear when sidekick is busy working on multi-step tasks or paused waiting for your go-ahead. keeps you in full control — you can stop anything immediately with one click or the esc key, and pick right back up with resume when ready. press the esc key or click &#39;stop · esc&#39; to halt an active task immediately. click &#39;resume&#39; if a task paused for your attention and you want it to continue. /stop ">
+            <div class="entry-head">
+              <h4>Stop · Esc &amp; Resume buttons</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Temporary action buttons that only appear when Sidekick is busy working on multi-step tasks or paused waiting for your go-ahead.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Keeps you in full control — you can stop anything immediately with one click or the Esc key, and pick right back up with Resume when ready.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Press the Esc key or click &#39;Stop · Esc&#39; to halt an active task immediately.</li><li>Click &#39;Resume&#39; if a task paused for your attention and you want it to continue.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/stop</code></div>
+              <button type="button" class="copy-btn" data-copy="/stop">Copy</button>
+            </div>
+            
+          </article>
+        </div>
+      </section>
+
+      <section class="chapter" id="ch-tab-group" data-chapter="tab-group">
+        <div class="chapter-head">
+          <div class="chapter-num">CHAPTER 03</div>
+          <h2>Your Tab Group &amp; Notice Banners</h2>
+          <p class="chapter-intro">Just under the top icons sits a slim bar labeled &#39;Si · 1 tab&#39; with &#39;+ New Tab&#39; on the right. This keeps Sidekick focused on the exact tabs you want it working with.</p>
+        </div>
+        <div class="entries">
+          <article class="entry" data-search="your tab group &amp; notice banners the &#39;si&#39; tab group chip  a small button showing how many browser tabs belong to your active sidekick group. it keeps sidekick organized and stops it from wandering into unrelated personal tabs like email or banking. click the &#39;si · x tabs&#39; label to open the managed chrome tab group drawer. click &#39;+ add current tab&#39; to include the page you&#39;re viewing, or &#39;unbind group&#39; to detach it.  ">
+            <div class="entry-head">
+              <h4>The &#39;Si&#39; tab group chip</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>A small button showing how many browser tabs belong to your active Sidekick group.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">It keeps Sidekick organized and stops it from wandering into unrelated personal tabs like email or banking.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click the &#39;Si · X tabs&#39; label to open the Managed Chrome Tab Group drawer.</li><li>Click &#39;+ Add Current Tab&#39; to include the page you&#39;re viewing, or &#39;Unbind Group&#39; to detach it.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="your tab group &amp; notice banners + new tab  opens a fresh blank tab and places it straight inside your sidekick group. saves you from dragging tabs around manually when you start a new search or comparison. click &#39;+ new tab&#39; on the right side of the tab group bar.  ">
+            <div class="entry-head">
+              <h4>+ New Tab</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Opens a fresh blank tab and places it straight inside your Sidekick group.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Saves you from dragging tabs around manually when you start a new search or comparison.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click &#39;+ New Tab&#39; on the right side of the tab group bar.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="your tab group &amp; notice banners strict group isolation switch  a safety lock inside the tab group drawer. when turned on, sidekick will only control tabs inside the si group. great peace of mind if you have private tabs open in the same browser window. click the &#39;si&#39; chip and toggle &#39;strict group isolation&#39; on. if you switch to a tab outside the group, a warning banner lets you click &#39;+ add to si&#39; or &#39;switch to si&#39;.  ">
+            <div class="entry-head">
+              <h4>Strict Group Isolation switch</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>A safety lock inside the tab group drawer. When turned on, Sidekick will ONLY control tabs inside the Si group.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Great peace of mind if you have private tabs open in the same browser window.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click the &#39;Si&#39; chip and toggle &#39;Strict Group Isolation&#39; on.</li><li>If you switch to a tab outside the group, a warning banner lets you click &#39;+ Add to Si&#39; or &#39;Switch to Si&#39;.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="your tab group &amp; notice banners alert &amp; warning banners  slim strips that appear only when something needs your attention — like a missing key, a restricted browser page, or a tab outside your group. explains the exact reason something can&#39;t run yet and gives you a one-click button to fix it. read the short sentence in the banner and click its action button (such as &#39;resolve issue&#39;, &#39;doctor&#39;, or &#39;+ add to si&#39;).  ">
+            <div class="entry-head">
+              <h4>Alert &amp; warning banners</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Slim strips that appear only when something needs your attention — like a missing key, a restricted browser page, or a tab outside your group.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Explains the exact reason something can&#39;t run yet and gives you a one-click button to fix it.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Read the short sentence in the banner and click its action button (such as &#39;Resolve Issue&#39;, &#39;Doctor&#39;, or &#39;+ Add to Si&#39;).</li></ol>
+            </div>
+            
+            
+          </article>
+        </div>
+      </section>
+
+      <section class="chapter" id="ch-composer" data-chapter="composer">
+        <div class="chapter-head">
+          <div class="chapter-num">CHAPTER 04</div>
+          <h2>Typing, Voice, Attachments &amp; Reading Bar</h2>
+          <p class="chapter-intro">You can talk to Sidekick however feels most natural: type normally, trigger a shortcut, attach a document or picture, drag a file right onto the box, highlight text on a page, or speak out loud.</p>
+        </div>
+        <div class="entries">
+          <article class="entry" data-search="typing, voice, attachments &amp; reading bar the message box &amp; send / stop button  the rounded box where you write questions, plus the round arrow button on the right (which turns into a glowing moving line while sidekick is thinking). one button handles sending and stopping cleanly without cluttering the bottom bar. type what you want and press enter (use shift + enter to add a new line). click the round button while it shows the moving line if you want sidekick to stop right away. explain the main pricing difference on this page ">
+            <div class="entry-head">
+              <h4>The message box &amp; send / stop button</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>The rounded box where you write questions, plus the round arrow button on the right (which turns into a glowing moving line while Sidekick is thinking).</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">One button handles sending and stopping cleanly without cluttering the bottom bar.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type what you want and press Enter (use Shift + Enter to add a new line).</li><li>Click the round button while it shows the moving line if you want Sidekick to stop right away.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>Explain the main pricing difference on this page</code></div>
+              <button type="button" class="copy-btn" data-copy="Explain the main pricing difference on this page">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="typing, voice, attachments &amp; reading bar the / shortcut button  a quick button in the bottom-left corner that opens the list of slash commands right above the box. handy when you don&#39;t remember the exact name of a command or prefer tapping over typing. click / (or type / on your keyboard). keep typing to narrow the list, use the up/down arrow keys, press tab to fill it in, or enter to run it.  ">
+            <div class="entry-head">
+              <h4>The / shortcut button</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>A quick button in the bottom-left corner that opens the list of slash commands right above the box.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Handy when you don&#39;t remember the exact name of a command or prefer tapping over typing.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click / (or type / on your keyboard).</li><li>Keep typing to narrow the list, use the Up/Down arrow keys, press Tab to fill it in, or Enter to run it.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="typing, voice, attachments &amp; reading bar attach file (paperclip icon) &amp; drag-and-drop  lets you add pdfs, word documents (.docx), spreadsheets (.csv/.tsv), text or markdown notes, web pages (.html), data files (.json), or images (.png, .jpg, .webp). perfect when you want sidekick to summarize a contract, explain a screenshot, or pull numbers from a spreadsheet without copying and pasting. click the paperclip icon and pick a file — or simply drag and drop a file right onto the typing box. type what you&#39;d like sidekick to do with the file and hit enter. click the small × next to the attached filename to remove it. pull out all due dates and fees from this attached document ">
+            <div class="entry-head">
+              <h4>Attach file (paperclip icon) &amp; drag-and-drop</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Lets you add PDFs, Word documents (.docx), spreadsheets (.csv/.tsv), text or Markdown notes, web pages (.html), data files (.json), or images (.png, .jpg, .webp).</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Perfect when you want Sidekick to summarize a contract, explain a screenshot, or pull numbers from a spreadsheet without copying and pasting.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click the paperclip icon and pick a file — or simply drag and drop a file right onto the typing box.</li><li>Type what you&#39;d like Sidekick to do with the file and hit Enter.</li><li>Click the small × next to the attached filename to remove it.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>Pull out all due dates and fees from this attached document</code></div>
+              <button type="button" class="copy-btn" data-copy="Pull out all due dates and fees from this attached document">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="typing, voice, attachments &amp; reading bar voice dictation (microphone icon)  turns your spoken words into text right inside the message box. faster and easier on your hands when asking longer questions. click the microphone icon and allow mic access if your browser asks. speak naturally — your words will appear in the typing box. click the icon again or stop talking, then press enter to send.  ">
+            <div class="entry-head">
+              <h4>Voice dictation (microphone icon)</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Turns your spoken words into text right inside the message box.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Faster and easier on your hands when asking longer questions.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click the microphone icon and allow mic access if your browser asks.</li><li>Speak naturally — your words will appear in the typing box.</li><li>Click the icon again or stop talking, then press Enter to send.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="typing, voice, attachments &amp; reading bar selected-text quote bar  when you highlight text on a webpage, a one-line preview strip appears just above the typing box. tells sidekick to focus directly on the exact sentence or paragraph you highlighted. highlight any sentence on a webpage. ask a short question like &#39;explain this&#39; or &#39;is this accurate?&#39; click × on the quote strip anytime to clear it.  ">
+            <div class="entry-head">
+              <h4>Selected-text quote bar</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>When you highlight text on a webpage, a one-line preview strip appears just above the typing box.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Tells Sidekick to focus directly on the exact sentence or paragraph you highlighted.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Highlight any sentence on a webpage.</li><li>Ask a short question like &#39;Explain this&#39; or &#39;Is this accurate?&#39;</li><li>Click × on the quote strip anytime to clear it.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="typing, voice, attachments &amp; reading bar read-aloud bar  a slim bar showing &#39;reading aloud…&#39; with a stop button whenever sidekick speaks an answer out loud. lets you listen to long summaries hands-free and silence playback instantly. type /speak (or click the speaker button if shown on an answer). click &#39;stop&#39; on the bar — or type /speak stop — to stop reading. /speak ">
+            <div class="entry-head">
+              <h4>Read-aloud bar</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>A slim bar showing &#39;Reading aloud…&#39; with a Stop button whenever Sidekick speaks an answer out loud.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Lets you listen to long summaries hands-free and silence playback instantly.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /speak (or click the speaker button if shown on an answer).</li><li>Click &#39;Stop&#39; on the bar — or type /speak stop — to stop reading.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/speak</code></div>
+              <button type="button" class="copy-btn" data-copy="/speak">Copy</button>
+            </div>
+            
+          </article>
+        </div>
+      </section>
+
+      <section class="chapter" id="ch-workflows" data-chapter="workflows">
+        <div class="chapter-head">
+          <div class="chapter-num">CHAPTER 05</div>
+          <h2>Workflows Drawer (All 6 Tabs)</h2>
+          <p class="chapter-intro">Click the four-squares icon in the top bar to open Workflows. Across the top of that panel sit six tabs — Recipes, Watchers, Profile, Memory, Diff, and Lab. Scroll that tab row sideways if your panel is narrow.</p>
+        </div>
+        <div class="entries">
+          <article class="entry" data-search="workflows drawer (all 6 tabs) recipes tab 1 saved favorite instructions you can run again with one click — even with fill-in-the-blank spots written like {{target}}. if you keep asking sidekick the same thing every week (like checking product reviews or summarizing meeting notes), saving it once saves you typing it every time. open workflows → recipes. give it a short name, write the instruction (optional {{topic}} blank), and click &#39;save recipe&#39;. click &#39;run&#39; anytime to launch it, or &#39;delete&#39; to remove it. compare warranty length and return fees for {{product}} ">
+            <div class="entry-head">
+              <h4>Recipes</h4>
+              <span class="badge">Tab 1</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Saved favorite instructions you can run again with one click — even with fill-in-the-blank spots written like {{target}}.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">If you keep asking Sidekick the same thing every week (like checking product reviews or summarizing meeting notes), saving it once saves you typing it every time.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open Workflows → Recipes.</li><li>Give it a short name, write the instruction (optional {{topic}} blank), and click &#39;Save Recipe&#39;.</li><li>Click &#39;Run&#39; anytime to launch it, or &#39;Delete&#39; to remove it.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>Compare warranty length and return fees for {{product}}</code></div>
+              <button type="button" class="copy-btn" data-copy="Compare warranty length and return fees for {{product}}">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="workflows drawer (all 6 tabs) watchers tab 2 a checklist of webpages you want sidekick to keep an eye on at a set interval (from every 5 minutes up to once a day). great for catching updates on pricing pages, concert tickets, policy documents, or job listings without hitting refresh yourself. open workflows → watchers. add an optional label and paste a web address (leave blank to watch your current tab). pick how many minutes between checks and click &#39;watch&#39;. use &#39;check&#39; to compare right away. /watch 60 ">
+            <div class="entry-head">
+              <h4>Watchers</h4>
+              <span class="badge">Tab 2</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>A checklist of webpages you want Sidekick to keep an eye on at a set interval (from every 5 minutes up to once a day).</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Great for catching updates on pricing pages, concert tickets, policy documents, or job listings without hitting refresh yourself.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open Workflows → Watchers.</li><li>Add an optional label and paste a web address (leave blank to watch your current tab).</li><li>Pick how many minutes between checks and click &#39;Watch&#39;. Use &#39;Check&#39; to compare right away.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/watch 60</code></div>
+              <button type="button" class="copy-btn" data-copy="/watch 60">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="workflows drawer (all 6 tabs) profile tab 3 a safe note card telling sidekick your name, your role, how you like answers written (like &#39;short bullet points&#39;), and one extra preference. saves you from repeating &#39;keep it short&#39; or &#39;explain it like i&#39;m new to this&#39; in every single chat. open workflows → profile. fill in only non-sensitive preferences and click &#39;save profile&#39;.  for your safety, profile automatically refuses passwords, credit card numbers, social security numbers, and api keys.">
+            <div class="entry-head">
+              <h4>Profile</h4>
+              <span class="badge">Tab 3</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>A safe note card telling Sidekick your name, your role, how you like answers written (like &#39;short bullet points&#39;), and one extra preference.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Saves you from repeating &#39;keep it short&#39; or &#39;explain it like I&#39;m new to this&#39; in every single chat.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open Workflows → Profile.</li><li>Fill in only non-sensitive preferences and click &#39;Save Profile&#39;.</li></ol>
+            </div>
+            
+            <div class="tip"><strong>Good to know:</strong> For your safety, Profile automatically refuses passwords, credit card numbers, Social Security numbers, and API keys.</div>
+          </article>
+        <article class="entry" data-search="workflows drawer (all 6 tabs) memory tab 4 a simple search box that digs through your past conversations, saved recipes, and previous findings. lets you instantly track down that quote, number, or product comparison you found days ago. open workflows → memory (or type /recall followed by a keyword). type a word you remember and click &#39;search&#39;. /recall warranty ">
+            <div class="entry-head">
+              <h4>Memory</h4>
+              <span class="badge">Tab 4</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>A simple search box that digs through your past conversations, saved recipes, and previous findings.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Lets you instantly track down that quote, number, or product comparison you found days ago.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open Workflows → Memory (or type /recall followed by a keyword).</li><li>Type a word you remember and click &#39;Search&#39;.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/recall warranty</code></div>
+              <button type="button" class="copy-btn" data-copy="/recall warranty">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="workflows drawer (all 6 tabs) diff (before &amp; after comparison) tab 5 takes a &#39;before&#39; snapshot of the webpage you&#39;re viewing, then later compares the live page against it line by line. makes it effortless to spot silent edits in terms of service, changed prices, or updated schedules. open workflows → diff and click &#39;save baseline&#39; on the page today. come back later and click &#39;compare now&#39; (or type /diff) to see what was added or removed. /diff ">
+            <div class="entry-head">
+              <h4>Diff (Before &amp; After Comparison)</h4>
+              <span class="badge">Tab 5</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Takes a &#39;before&#39; snapshot of the webpage you&#39;re viewing, then later compares the live page against it line by line.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Makes it effortless to spot silent edits in terms of service, changed prices, or updated schedules.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open Workflows → Diff and click &#39;Save Baseline&#39; on the page today.</li><li>Come back later and click &#39;Compare Now&#39; (or type /diff) to see what was added or removed.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/diff</code></div>
+              <button type="button" class="copy-btn" data-copy="/diff">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="workflows drawer (all 6 tabs) lab tab 6 home to sidekick&#39;s six power-user controls, tucked into clean fold-open rows so they stay quiet until you need them. gives beginners room to grow into deeper accuracy, speed, automation, and safety tools at their own pace. open workflows → lab (scroll the tab row right if needed). click any row title (macros, grounding, context x-ray, evals, checkpoints, or firewall) to unfold it.  ">
+            <div class="entry-head">
+              <h4>Lab</h4>
+              <span class="badge">Tab 6</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Home to Sidekick&#39;s six power-user controls, tucked into clean fold-open rows so they stay quiet until you need them.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Gives beginners room to grow into deeper accuracy, speed, automation, and safety tools at their own pace.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open Workflows → Lab (scroll the tab row right if needed).</li><li>Click any row title (Macros, Grounding, Context X-Ray, Evals, Checkpoints, or Firewall) to unfold it.</li></ol>
+            </div>
+            
+            
+          </article>
+        </div>
+      </section>
+
+      <section class="chapter" id="ch-power-lab" data-chapter="power-lab">
+        <div class="chapter-head">
+          <div class="chapter-num">CHAPTER 06</div>
+          <h2>Power-User Lab (All 6 Tools in Plain English)</h2>
+          <p class="chapter-intro">Inside Workflows → Lab you&#39;ll find six collapsible sections. You never have to touch them to enjoy Sidekick, and every single setting works across both normal chats and hands-free page tasks.</p>
+        </div>
+        <div class="entries">
+          <article class="entry" data-search="power-user lab (all 6 tools in plain english) macros (reusable one-click shortcuts) self-healing turns a task you already did successfully into a saved shortcut that replays your steps quickly without wasting ai thinking time. if a website moves a button slightly, sidekick compares what the button looks like and tries to fix the step automatically instead of giving up. sensitive details like passwords are turned into blank fill-in boxes instead of being saved. open lab → macros, give it a name, and click &#39;compile&#39; to capture your latest task. click &#39;run&#39; to replay it — or &#39;dry run&#39; when checkpoints preview mode is turned on. if a macro asks for changing info (like a search term or password), fill in the small boxes right inside that macro card. any password field is masked and wiped clear immediately after running.  when a button changes location and gets auto-repaired, sidekick shows you the before/after repair so you always know what changed.">
+            <div class="entry-head">
+              <h4>Macros (Reusable One-Click Shortcuts)</h4>
+              <span class="badge">Self-healing</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Turns a task you already did successfully into a saved shortcut that replays your steps quickly without wasting AI thinking time.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">If a website moves a button slightly, Sidekick compares what the button looks like and tries to fix the step automatically instead of giving up. Sensitive details like passwords are turned into blank fill-in boxes instead of being saved.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open Lab → Macros, give it a name, and click &#39;Compile&#39; to capture your latest task.</li><li>Click &#39;Run&#39; to replay it — or &#39;Dry Run&#39; when Checkpoints preview mode is turned on.</li><li>If a macro asks for changing info (like a search term or password), fill in the small boxes right inside that macro card. Any password field is masked and wiped clear immediately after running.</li></ol>
+            </div>
+            
+            <div class="tip"><strong>Good to know:</strong> When a button changes location and gets auto-repaired, Sidekick shows you the before/after repair so you always know what changed.</div>
+          </article>
+        <article class="entry" data-search="power-user lab (all 6 tools in plain english) grounding (fact-check against the page) accuracy check checks the claims and numbers inside sidekick&#39;s latest reply directly against the real words on the webpage you&#39;re reading. gives you confidence you&#39;re seeing facts that actually appear on the page — clearly flagging matches (verified), mismatched numbers (conflict), and claims that aren&#39;t directly on the page (unverified). open lab → grounding. click &#39;verify latest&#39; to inspect the newest answer, or check &#39;auto-verify claims on new replies&#39; to do it automatically. click &#39;clear highlight&#39; to remove any on-page quote highlights.  ">
+            <div class="entry-head">
+              <h4>Grounding (Fact-Check Against the Page)</h4>
+              <span class="badge">Accuracy check</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Checks the claims and numbers inside Sidekick&#39;s latest reply directly against the real words on the webpage you&#39;re reading.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Gives you confidence you&#39;re seeing facts that actually appear on the page — clearly flagging matches (verified), mismatched numbers (conflict), and claims that aren&#39;t directly on the page (unverified).</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open Lab → Grounding.</li><li>Click &#39;Verify Latest&#39; to inspect the newest answer, or check &#39;Auto-verify claims on new replies&#39; to do it automatically.</li><li>Click &#39;Clear Highlight&#39; to remove any on-page quote highlights.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="power-user lab (all 6 tools in plain english) context x-ray (see &amp; trim what sidekick reads) focus &amp; speed shows a simple breakdown of how much reading material sidekick is sending for each part of a prompt: instructions, tools, page text, clickable layout, highlighted text, chat history, and pinned quotes. if a webpage is huge and messy, unchecking noisy sections keeps answers sharper and faster. pinning a key sentence guarantees sidekick never forgets it even on long pages. open lab → context x-ray and click &#39;measure&#39;. uncheck &#39;page text&#39; or &#39;dom elements&#39; if you don&#39;t want them included right now. highlight a must-keep sentence on the page and click &#39;pin selection&#39;. remove pins anytime.  your exclusions and pinned quotes stay active for both normal chats and step-by-step browsing tasks until you change them.">
+            <div class="entry-head">
+              <h4>Context X-Ray (See &amp; Trim What Sidekick Reads)</h4>
+              <span class="badge">Focus &amp; speed</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Shows a simple breakdown of how much reading material Sidekick is sending for each part of a prompt: instructions, tools, page text, clickable layout, highlighted text, chat history, and pinned quotes.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">If a webpage is huge and messy, unchecking noisy sections keeps answers sharper and faster. Pinning a key sentence guarantees Sidekick never forgets it even on long pages.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open Lab → Context X-Ray and click &#39;Measure&#39;.</li><li>Uncheck &#39;Page text&#39; or &#39;DOM elements&#39; if you don&#39;t want them included right now.</li><li>Highlight a must-keep sentence on the page and click &#39;Pin Selection&#39;. Remove pins anytime.</li></ol>
+            </div>
+            
+            <div class="tip"><strong>Good to know:</strong> Your exclusions and pinned quotes stay active for both normal chats and step-by-step browsing tasks until you change them.</div>
+          </article>
+        <article class="entry" data-search="power-user lab (all 6 tools in plain english) evals (mini practice tests) quality check lets you save a small checklist of test prompts and words that must appear in a good answer, then run them all together as a batch. helpful if you want to make sure your favorite task still passes reliably after switching models or tweaking settings. open lab → evals. enter a short case name, the prompt to test, and optional comma-separated words that should appear in the answer. click &#39;save case&#39;, then click &#39;run batch&#39; to see pass/fail results (or &#39;stop&#39; to cancel).  ">
+            <div class="entry-head">
+              <h4>Evals (Mini Practice Tests)</h4>
+              <span class="badge">Quality check</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Lets you save a small checklist of test prompts and words that MUST appear in a good answer, then run them all together as a batch.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Helpful if you want to make sure your favorite task still passes reliably after switching models or tweaking settings.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open Lab → Evals.</li><li>Enter a short case name, the prompt to test, and optional comma-separated words that should appear in the answer.</li><li>Click &#39;Save Case&#39;, then click &#39;Run Batch&#39; to see Pass/Fail results (or &#39;Stop&#39; to cancel).</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="power-user lab (all 6 tools in plain english) checkpoints &amp; dry run (save your spot) safety net saves a quick snapshot of non-sensitive form entries and how far down the page you&#39;ve scrolled. includes a &#39;dry-run preview&#39; switch that shows planned changes before making edits. lets you try changes carefully and roll back accidental form edits without losing your place. open lab → checkpoints and click &#39;snapshot&#39; before editing a long form. toggle &#39;dry-run preview before macro edits&#39; on if you want an approval preview showing every planned click or edit before it happens. click &#39;restore&#39; on any saved snapshot to put those fields and scroll position back.  checkpoints never store passwords or payment details, and they cannot undo an order or form that was already submitted to a website&#39;s server.">
+            <div class="entry-head">
+              <h4>Checkpoints &amp; Dry Run (Save Your Spot)</h4>
+              <span class="badge">Safety net</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Saves a quick snapshot of non-sensitive form entries and how far down the page you&#39;ve scrolled. Includes a &#39;Dry-run preview&#39; switch that shows planned changes before making edits.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Lets you try changes carefully and roll back accidental form edits without losing your place.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open Lab → Checkpoints and click &#39;Snapshot&#39; before editing a long form.</li><li>Toggle &#39;Dry-run preview before macro edits&#39; on if you want an approval preview showing every planned click or edit before it happens.</li><li>Click &#39;Restore&#39; on any saved snapshot to put those fields and scroll position back.</li></ol>
+            </div>
+            
+            <div class="tip"><strong>Good to know:</strong> Checkpoints never store passwords or payment details, and they cannot undo an order or form that was already submitted to a website&#39;s server.</div>
+          </article>
+        <article class="entry" data-search="power-user lab (all 6 tools in plain english) firewall (hidden trap blocker) protection scans webpages for sneaky hidden text trying to boss sidekick around (like invisible instructions pretending to be you or asking to leak secrets). some bad websites hide instructions in tiny or invisible text to trick ai assistants. the firewall catches those traps before sidekick follows them. open lab → firewall. choose &#39;quarantine &amp; strip&#39; (quietly removes suspicious text) or &#39;block &amp; require approval&#39; (pauses and asks you first whenever a serious trap shows up). click &#39;scan tab&#39; anytime to inspect the current page, and &#39;clear log&#39; when you&#39;re done reviewing past alerts.  ">
+            <div class="entry-head">
+              <h4>Firewall (Hidden Trap Blocker)</h4>
+              <span class="badge">Protection</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Scans webpages for sneaky hidden text trying to boss Sidekick around (like invisible instructions pretending to be you or asking to leak secrets).</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Some bad websites hide instructions in tiny or invisible text to trick AI assistants. The Firewall catches those traps before Sidekick follows them.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open Lab → Firewall.</li><li>Choose &#39;Quarantine &amp; strip&#39; (quietly removes suspicious text) or &#39;Block &amp; require approval&#39; (pauses and asks you first whenever a serious trap shows up).</li><li>Click &#39;Scan Tab&#39; anytime to inspect the current page, and &#39;Clear Log&#39; when you&#39;re done reviewing past alerts.</li></ol>
+            </div>
+            
+            
+          </article>
+        </div>
+      </section>
+
+      <section class="chapter" id="ch-slash-commands" data-chapter="slash-commands">
+        <div class="chapter-head">
+          <div class="chapter-num">CHAPTER 07</div>
+          <h2>All 29 Quick Commands (Slash Shortcuts)</h2>
+          <p class="chapter-intro">Every command below works by typing a forward slash (/) followed by its short name. They are grouped from simple everyday helpers to deeper checking and safety tools.</p>
+        </div>
+        <div class="entries">
+          <article class="entry" data-search="all 29 quick commands (slash shortcuts) /summarize — quick page summary everyday · aliases: /sum, /brief turns a long article or webpage into a clean summary with direct quotes showing where the facts came from. saves reading time when you just need the main point. type /summarize and optionally add tldr, bullets, or deep, then press enter. /summarize bullets ">
+            <div class="entry-head">
+              <h4>/summarize — Quick page summary</h4>
+              <span class="badge">Everyday · Aliases: /sum, /brief</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Turns a long article or webpage into a clean summary with direct quotes showing where the facts came from.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Saves reading time when you just need the main point.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /summarize and optionally add tldr, bullets, or deep, then press Enter.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/summarize bullets</code></div>
+              <button type="button" class="copy-btn" data-copy="/summarize bullets">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /cite — find exact proof on the page everyday · alias: /evidence searches the page for word-for-word sentences that support a topic or claim. stops guessing by showing you the exact quote straight from the author. type /cite followed by the topic you want proof for. /cite multi-head attention ">
+            <div class="entry-head">
+              <h4>/cite — Find exact proof on the page</h4>
+              <span class="badge">Everyday · Alias: /evidence</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Searches the page for word-for-word sentences that support a topic or claim.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Stops guessing by showing you the exact quote straight from the author.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /cite followed by the topic you want proof for.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/cite Multi-Head Attention</code></div>
+              <button type="button" class="copy-btn" data-copy="/cite Multi-Head Attention">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /explain — plain-english breakdown everyday · alias: /eli5 explains a confusing word, paragraph, or highlighted quote in simple everyday language. turns dense legalese, manuals, or textbooks into something readable. type /explain followed by a term — or highlight text first and just type /explain. /explain self-attention ">
+            <div class="entry-head">
+              <h4>/explain — Plain-English breakdown</h4>
+              <span class="badge">Everyday · Alias: /eli5</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Explains a confusing word, paragraph, or highlighted quote in simple everyday language.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Turns dense legalese, manuals, or textbooks into something readable.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /explain followed by a term — or highlight text first and just type /explain.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/explain self-attention</code></div>
+              <button type="button" class="copy-btn" data-copy="/explain self-attention">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /actions — see clickable buttons &amp; fields everyday · alias: /scan lists the buttons, links, and typing boxes sidekick can see on the current webpage. helpful before asking sidekick to click or fill in something so you know the exact label to use. type /actions and press enter. /actions ">
+            <div class="entry-head">
+              <h4>/actions — See clickable buttons &amp; fields</h4>
+              <span class="badge">Everyday · Alias: /scan</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Lists the buttons, links, and typing boxes Sidekick can see on the current webpage.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Helpful before asking Sidekick to click or fill in something so you know the exact label to use.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /actions and press Enter.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/actions</code></div>
+              <button type="button" class="copy-btn" data-copy="/actions">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /copy — copy or export notes everyday · alias: /export copies the last reply, the whole chat, or extracted data cleanly to your clipboard in plain text, markdown, json, or spreadsheet csv format. makes it painless to paste summaries into docs, email, or excel. type /copy followed by last, all, md, json, or csv. /copy md ">
+            <div class="entry-head">
+              <h4>/copy — Copy or export notes</h4>
+              <span class="badge">Everyday · Alias: /export</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Copies the last reply, the whole chat, or extracted data cleanly to your clipboard in plain text, Markdown, JSON, or spreadsheet CSV format.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Makes it painless to paste summaries into Docs, email, or Excel.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /copy followed by last, all, md, json, or csv.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/copy md</code></div>
+              <button type="button" class="copy-btn" data-copy="/copy md">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /clear — fresh start everyday · aliases: /reset, /new clears the current conversation thread just like clicking the + button. keeps new topics clean and uncluttered. type /clear and press enter. /clear ">
+            <div class="entry-head">
+              <h4>/clear — Fresh start</h4>
+              <span class="badge">Everyday · Aliases: /reset, /new</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Clears the current conversation thread just like clicking the + button.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Keeps new topics clean and uncluttered.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /clear and press Enter.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/clear</code></div>
+              <button type="button" class="copy-btn" data-copy="/clear">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /help — open command cheat sheet everyday · alias: /shortcuts opens the quick searchable list of all commands and links to this full manual. instant refresher whenever you forget a command name. type /help and press enter. /help ">
+            <div class="entry-head">
+              <h4>/help — Open command cheat sheet</h4>
+              <span class="badge">Everyday · Alias: /shortcuts</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Opens the quick searchable list of all commands and links to this full manual.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Instant refresher whenever you forget a command name.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /help and press Enter.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/help</code></div>
+              <button type="button" class="copy-btn" data-copy="/help">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /click — press a button or link doing things clicks a button or link on the webpage using real mouse movement. great when you want sidekick to navigate menus or click a specific item by name. type /click followed by the button&#39;s visible label. /click download pdf ">
+            <div class="entry-head">
+              <h4>/click — Press a button or link</h4>
+              <span class="badge">Doing things</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Clicks a button or link on the webpage using real mouse movement.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Great when you want Sidekick to navigate menus or click a specific item by name.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /click followed by the button&#39;s visible label.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/click Download PDF</code></div>
+              <button type="button" class="copy-btn" data-copy="/click Download PDF">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /fill — type into a box doing things · alias: /type types text into a named input box on the page. saves repetitive typing when filling out search bars or simple forms. type /fill &lt;box name&gt; = &lt;what to type&gt;. /fill search = headphones ">
+            <div class="entry-head">
+              <h4>/fill — Type into a box</h4>
+              <span class="badge">Doing things · Alias: /type</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Types text into a named input box on the page.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Saves repetitive typing when filling out search bars or simple forms.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /fill &lt;box name&gt; = &lt;what to type&gt;.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/fill Search = headphones</code></div>
+              <button type="button" class="copy-btn" data-copy="/fill Search = headphones">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /hover — rest mouse over a menu doing things moves the pointer over a button or menu label without clicking it. reveals hidden dropdown menus or helpful pop-up tooltips. type /hover followed by the element label. /hover account ">
+            <div class="entry-head">
+              <h4>/hover — Rest mouse over a menu</h4>
+              <span class="badge">Doing things</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Moves the pointer over a button or menu label without clicking it.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Reveals hidden dropdown menus or helpful pop-up tooltips.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /hover followed by the element label.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/hover Account</code></div>
+              <button type="button" class="copy-btn" data-copy="/hover Account">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /key — press a keyboard key or shortcut doing things · alias: /shortcut presses a special key (like enter, tab, or escape) or combo (like ctrl+a). useful for submitting forms, closing pop-ups, or moving between fields. type /key followed by the key name or combination. /key enter ">
+            <div class="entry-head">
+              <h4>/key — Press a keyboard key or shortcut</h4>
+              <span class="badge">Doing things · Alias: /shortcut</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Presses a special key (like Enter, Tab, or Escape) or combo (like Ctrl+A).</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Useful for submitting forms, closing pop-ups, or moving between fields.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /key followed by the key name or combination.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/key Enter</code></div>
+              <button type="button" class="copy-btn" data-copy="/key Enter">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /scroll — move up or down the page doing things scrolls the current webpage down, up, all the way to the top, or straight to the bottom. hands-free way to skim long articles or reach a footer quickly. type /scroll followed by down, up, top, or bottom. /scroll down ">
+            <div class="entry-head">
+              <h4>/scroll — Move up or down the page</h4>
+              <span class="badge">Doing things</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Scrolls the current webpage down, up, all the way to the top, or straight to the bottom.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Hands-free way to skim long articles or reach a footer quickly.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /scroll followed by down, up, top, or bottom.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/scroll down</code></div>
+              <button type="button" class="copy-btn" data-copy="/scroll down">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /extract — pull out clean lists &amp; tables pulling info · alias: /scrape gathers structured tables, outbound links, json data, or spreadsheet-ready csv rows from the page. saves you from highlighting messy columns one by one. type /extract followed by table, links, json, or csv. /extract table ">
+            <div class="entry-head">
+              <h4>/extract — Pull out clean lists &amp; tables</h4>
+              <span class="badge">Pulling info · Alias: /scrape</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Gathers structured tables, outbound links, JSON data, or spreadsheet-ready CSV rows from the page.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Saves you from highlighting messy columns one by one.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /extract followed by table, links, json, or csv.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/extract table</code></div>
+              <button type="button" class="copy-btn" data-copy="/extract table">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /compare-tabs — compare open tabs side by side pulling info · alias: /tabs reads all tabs in your current sidekick group and compares them for you. awesome when shopping between 3 products or comparing two articles without bouncing back and forth. type /compare-tabs and optionally add what to focus on (like pricing). /compare-tabs pricing ">
+            <div class="entry-head">
+              <h4>/compare-tabs — Compare open tabs side by side</h4>
+              <span class="badge">Pulling info · Alias: /tabs</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Reads all tabs in your current Sidekick group and compares them for you.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Awesome when shopping between 3 products or comparing two articles without bouncing back and forth.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /compare-tabs and optionally add what to focus on (like pricing).</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/compare-tabs pricing</code></div>
+              <button type="button" class="copy-btn" data-copy="/compare-tabs pricing">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /paginate — collect items across &#39;next&#39; pages pulling info clicks through multiple listing pages, collects items, and removes duplicates automatically. saves you from copying page 1, page 2, and page 3 manually. type /paginate followed by the maximum number of pages to check. /paginate 3 ">
+            <div class="entry-head">
+              <h4>/paginate — Collect items across &#39;Next&#39; pages</h4>
+              <span class="badge">Pulling info</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Clicks through multiple listing pages, collects items, and removes duplicates automatically.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Saves you from copying page 1, page 2, and page 3 manually.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /paginate followed by the maximum number of pages to check.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/paginate 3</code></div>
+              <button type="button" class="copy-btn" data-copy="/paginate 3">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /speak — read the last answer aloud audio · alias: /tts uses your device&#39;s built-in voice to read sidekick&#39;s most recent answer out loud. rest your eyes and listen while multitasking. type /speak to start reading, or /speak stop to silence it. /speak ">
+            <div class="entry-head">
+              <h4>/speak — Read the last answer aloud</h4>
+              <span class="badge">Audio · Alias: /tts</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Uses your device&#39;s built-in voice to read Sidekick&#39;s most recent answer out loud.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Rest your eyes and listen while multitasking.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /speak to start reading, or /speak stop to silence it.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/speak</code></div>
+              <button type="button" class="copy-btn" data-copy="/speak">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /verify — double-check on the live web deep checks · alias: /webcheck checks a statement (or key claims on the current page) using live google search results. catches outdated claims, rumors, or misleading stats that aren&#39;t true anymore. type /verify followed by a claim — or leave it blank to check the page. /verify ">
+            <div class="entry-head">
+              <h4>/verify — Double-check on the live web</h4>
+              <span class="badge">Deep checks · Alias: /webcheck</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Checks a statement (or key claims on the current page) using live Google Search results.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Catches outdated claims, rumors, or misleading stats that aren&#39;t true anymore.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /verify followed by a claim — or leave it blank to check the page.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/verify</code></div>
+              <button type="button" class="copy-btn" data-copy="/verify">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /factcheck — check strictly against this page deep checks verifies a single claim strictly against exact quotes on the open webpage (no outside guessing). ideal for checking contracts, papers, or news reports to make sure a claim actually matches the source. type /factcheck followed by the claim you want tested. /factcheck trained for 3.5 days on 8 p100 gpus ">
+            <div class="entry-head">
+              <h4>/factcheck — Check strictly against this page</h4>
+              <span class="badge">Deep checks</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Verifies a single claim strictly against exact quotes on the open webpage (no outside guessing).</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Ideal for checking contracts, papers, or news reports to make sure a claim actually matches the source.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /factcheck followed by the claim you want tested.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/factcheck trained for 3.5 days on 8 P100 GPUs</code></div>
+              <button type="button" class="copy-btn" data-copy="/factcheck trained for 3.5 days on 8 P100 GPUs">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /diff — spot what changed since last time deep checks compares the open webpage against the last baseline snapshot you saved in workflows → diff. immediately flags edits, price jumps, or deleted sentences. save a baseline in workflows → diff first, then type /diff anytime later. /diff ">
+            <div class="entry-head">
+              <h4>/diff — Spot what changed since last time</h4>
+              <span class="badge">Deep checks</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Compares the open webpage against the last baseline snapshot you saved in Workflows → Diff.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Immediately flags edits, price jumps, or deleted sentences.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Save a baseline in Workflows → Diff first, then type /diff anytime later.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/diff</code></div>
+              <button type="button" class="copy-btn" data-copy="/diff">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /sludge-audit — spot sneaky website tricks safety scans a page for manipulative design traps (like hidden fees, fake urgency countdowns, pre-checked add-ons, or hard-to-find cancel buttons). helps you keep your money and avoid unwanted subscriptions. type /sludge-audit on any checkout, signup, or pricing page. /sludge-audit ">
+            <div class="entry-head">
+              <h4>/sludge-audit — Spot sneaky website tricks</h4>
+              <span class="badge">Safety</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Scans a page for manipulative design traps (like hidden fees, fake urgency countdowns, pre-checked add-ons, or hard-to-find cancel buttons).</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Helps you keep your money and avoid unwanted subscriptions.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /sludge-audit on any checkout, signup, or pricing page.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/sludge-audit</code></div>
+              <button type="button" class="copy-btn" data-copy="/sludge-audit">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /cancel-helper — find how to cancel a subscription safety looks for the account or billing path to cancel a service and pauses to confirm every important step with you. saves frustration when websites bury their cancel link three menus deep. open your account/settings page on a service and type /cancel-helper. /cancel-helper ">
+            <div class="entry-head">
+              <h4>/cancel-helper — Find how to cancel a subscription</h4>
+              <span class="badge">Safety</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Looks for the account or billing path to cancel a service and pauses to confirm every important step with you.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Saves frustration when websites bury their cancel link three menus deep.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open your account/settings page on a service and type /cancel-helper.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/cancel-helper</code></div>
+              <button type="button" class="copy-btn" data-copy="/cancel-helper">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /watch — start watching this page for changes deep checks creates a scheduled watcher for the current tab inside workflows → watchers. fastest way to keep tabs on an important page without leaving chat. type /watch followed by how many minutes between checks (default is 60). /watch 60 ">
+            <div class="entry-head">
+              <h4>/watch — Start watching this page for changes</h4>
+              <span class="badge">Deep checks</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Creates a scheduled Watcher for the current tab inside Workflows → Watchers.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Fastest way to keep tabs on an important page without leaving chat.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /watch followed by how many minutes between checks (default is 60).</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/watch 60</code></div>
+              <button type="button" class="copy-btn" data-copy="/watch 60">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /recipes — open saved workflows drawer utility jumps straight into workflows → recipes so you can run or edit saved playbooks. shortcut for keyboard lovers who don&#39;t want to reach for the top icons. type /recipes and press enter. /recipes ">
+            <div class="entry-head">
+              <h4>/recipes — Open saved Workflows drawer</h4>
+              <span class="badge">Utility</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Jumps straight into Workflows → Recipes so you can run or edit saved playbooks.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Shortcut for keyboard lovers who don&#39;t want to reach for the top icons.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /recipes and press Enter.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/recipes</code></div>
+              <button type="button" class="copy-btn" data-copy="/recipes">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /recall — search your past chats &amp; notes utility · alias: /search searches across past conversations and saved findings for any keyword. brings old research right back to your fingertips. type /recall followed by a word or phrase you remember. /recall attention ">
+            <div class="entry-head">
+              <h4>/recall — Search your past chats &amp; notes</h4>
+              <span class="badge">Utility · Alias: /search</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Searches across past conversations and saved findings for any keyword.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Brings old research right back to your fingertips.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /recall followed by a word or phrase you remember.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/recall attention</code></div>
+              <button type="button" class="copy-btn" data-copy="/recall attention">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /bookmarks — search chrome bookmarks optional permission searches your saved chrome bookmarks by keyword. finds a site you bookmarked months ago without opening the bookmark manager. grant bookmarks access once in settings, then type /bookmarks &lt;word&gt;. /bookmarks docs ">
+            <div class="entry-head">
+              <h4>/bookmarks — Search Chrome bookmarks</h4>
+              <span class="badge">Optional permission</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Searches your saved Chrome bookmarks by keyword.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Finds a site you bookmarked months ago without opening the Bookmark Manager.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Grant Bookmarks access once in Settings, then type /bookmarks &lt;word&gt;.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/bookmarks docs</code></div>
+              <button type="button" class="copy-btn" data-copy="/bookmarks docs">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /history — search chrome browsing history optional permission looks through pages you visited recently in chrome. lifesaver when you remember reading something yesterday but closed the tab. grant history access once in settings, then type /history &lt;word&gt;. /history arxiv ">
+            <div class="entry-head">
+              <h4>/history — Search Chrome browsing history</h4>
+              <span class="badge">Optional permission</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Looks through pages you visited recently in Chrome.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Lifesaver when you remember reading something yesterday but closed the tab.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Grant History access once in Settings, then type /history &lt;word&gt;.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/history arxiv</code></div>
+              <button type="button" class="copy-btn" data-copy="/history arxiv">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /downloads — check recent downloads optional permission shows a quick list of files you recently downloaded in chrome. makes it easy to spot a saved pdf or check whether a file finished downloading. grant downloads access once in settings, then type /downloads. /downloads ">
+            <div class="entry-head">
+              <h4>/downloads — Check recent downloads</h4>
+              <span class="badge">Optional permission</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Shows a quick list of files you recently downloaded in Chrome.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Makes it easy to spot a saved PDF or check whether a file finished downloading.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Grant Downloads access once in Settings, then type /downloads.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/downloads</code></div>
+              <button type="button" class="copy-btn" data-copy="/downloads">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /audit — privacy &amp; redaction check safety opens the security enclave report showing what personal info sidekick hides and how your data is protected. gives you full transparency into what stays on your computer. type /audit and press enter. /audit ">
+            <div class="entry-head">
+              <h4>/audit — Privacy &amp; redaction check</h4>
+              <span class="badge">Safety</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Opens the Security Enclave report showing what personal info Sidekick hides and how your data is protected.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Gives you full transparency into what stays on your computer.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /audit and press Enter.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/audit</code></div>
+              <button type="button" class="copy-btn" data-copy="/audit">Copy</button>
+            </div>
+            
+          </article>
+        <article class="entry" data-search="all 29 quick commands (slash shortcuts) /stop — emergency stop safety immediately stops any multi-step task sidekick is currently performing. peace of mind that you can hit the brakes anytime with a single command or the esc key. type /stop — or simply tap the esc key on your keyboard. /stop ">
+            <div class="entry-head">
+              <h4>/stop — Emergency stop</h4>
+              <span class="badge">Safety</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Immediately stops any multi-step task Sidekick is currently performing.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Peace of mind that you can hit the brakes anytime with a single command or the Esc key.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Type /stop — or simply tap the Esc key on your keyboard.</li></ol>
+            </div>
+            <div class="example-row">
+              <div class="example-text"><span class="label-inline">Try this</span><code>/stop</code></div>
+              <button type="button" class="copy-btn" data-copy="/stop">Copy</button>
+            </div>
+            
+          </article>
+        </div>
+      </section>
+
+      <section class="chapter" id="ch-settings" data-chapter="settings">
+        <div class="chapter-head">
+          <div class="chapter-num">CHAPTER 08</div>
+          <h2>Settings Explained Simply</h2>
+          <p class="chapter-intro">You rarely need to touch Settings after setup — everything works cleanly right out of the box. When you do want to customize Sidekick, here&#39;s what each option means in everyday words.</p>
+        </div>
+        <div class="entries">
+          <article class="entry" data-search="settings explained simply gemini api key &amp; optional server address  your personal google ai studio passkey, plus an optional box if you prefer routing through your own local helper server instead. the personal key is the simplest option for most people. your key stays strictly inside your own browser. paste your aizasy... key and tap &#39;show&#39; if you want to check for typos. leave &#39;server proxy url&#39; blank unless you intentionally run your own local server.  ">
+            <div class="entry-head">
+              <h4>Gemini API Key &amp; Optional Server Address</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Your personal Google AI Studio passkey, plus an optional box if you prefer routing through your own local helper server instead.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">The personal key is the simplest option for most people. Your key stays strictly inside your own browser.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Paste your AIzaSy... key and tap &#39;show&#39; if you want to check for typos.</li><li>Leave &#39;Server Proxy URL&#39; blank unless you intentionally run your own local server.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="settings explained simply model &amp; adaptive thinking  choose between gemini-3.5-flash-lite (the fast everyday default) and gemini-helium (a deeper thinker for harder reading and tricky comparisons). thinking level adjusts automatically — quick for simple clicks, deeper for research and safety checks. gives you snappy everyday replies while still offering extra brainpower when a question actually deserves it. open settings → model &amp; escalation. keep the default for speed, or pick gemini-helium when you want more thorough reasoning.  ">
+            <div class="entry-head">
+              <h4>Model &amp; Adaptive Thinking</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Choose between gemini-3.5-flash-lite (the fast everyday default) and gemini-helium (a deeper thinker for harder reading and tricky comparisons). Thinking Level adjusts automatically — quick for simple clicks, deeper for research and safety checks.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Gives you snappy everyday replies while still offering extra brainpower when a question actually deserves it.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open Settings → Model &amp; Escalation.</li><li>Keep the default for speed, or pick gemini-helium when you want more thorough reasoning.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="settings explained simply verify on live web  a toggle allowing sidekick to look up current information on google search for answers and /verify checks. turn it on when checking prices, recent news, or claims that might have changed since an article was written. open settings and flip &#39;verify on live web&#39; on or off, then click save.  ">
+            <div class="entry-head">
+              <h4>Verify on Live Web</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>A toggle allowing Sidekick to look up current information on Google Search for answers and /verify checks.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Turn it on when checking prices, recent news, or claims that might have changed since an article was written.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Open Settings and flip &#39;Verify on Live Web&#39; on or off, then click Save.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="settings explained simply optional chrome permissions  three separate buttons — bookmarks, history, and downloads — that stay turned off unless you decide to turn them on. sidekick follows a &#39;minimum access&#39; promise: it only asks for extra browser access when you specifically want /bookmarks, /history, or /downloads. click any button in settings → optional chrome permissions and accept chrome&#39;s prompt if you want that shortcut enabled.  ">
+            <div class="entry-head">
+              <h4>Optional Chrome Permissions</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Three separate buttons — Bookmarks, History, and Downloads — that stay turned OFF unless you decide to turn them on.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Sidekick follows a &#39;minimum access&#39; promise: it only asks for extra browser access when you specifically want /bookmarks, /history, or /downloads.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click any button in Settings → Optional Chrome Permissions and accept Chrome&#39;s prompt if you want that shortcut enabled.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="settings explained simply optional sync (non-sensitive only)  push sync and pull sync buttons to back up your recipes, watchers, profile preferences, and general settings across your signed-in chrome computers. handy if you use sidekick on both a laptop and a desktop. your private api keys never sync. click &#39;push sync&#39; on the device you set up, and &#39;pull sync&#39; on your second device.  ">
+            <div class="entry-head">
+              <h4>Optional Sync (Non-Sensitive Only)</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Push Sync and Pull Sync buttons to back up your Recipes, Watchers, Profile preferences, and general settings across your signed-in Chrome computers.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Handy if you use Sidekick on both a laptop and a desktop. Your private API keys NEVER sync.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click &#39;Push Sync&#39; on the device you set up, and &#39;Pull Sync&#39; on your second device.</li></ol>
+            </div>
+            
+            
+          </article>
+        </div>
+      </section>
+
+      <section class="chapter" id="ch-safety" data-chapter="safety">
+        <div class="chapter-head">
+          <div class="chapter-num">CHAPTER 09</div>
+          <h2>Safety, Privacy &amp; Staying in Control</h2>
+          <p class="chapter-intro">Sidekick is built around one simple rule: you are always the driver. Multiple safety layers work quietly in the background to protect your privacy and stop unwanted actions before they happen.</p>
+        </div>
+        <div class="entries">
+          <article class="entry" data-search="safety, privacy &amp; staying in control approval pauses before big actions  before clicking anything serious — like buying an item, submitting a form, deleting data, or sending a message — sidekick pauses and shows an approval card. nothing irreversible happens behind your back. you can read the exact planned step and decide whether to proceed. click &#39;approve &amp; execute&#39; only if the action looks right. click &#39;deny action&#39; to cancel that step safely.  ">
+            <div class="entry-head">
+              <h4>Approval pauses before big actions</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Before clicking anything serious — like buying an item, submitting a form, deleting data, or sending a message — Sidekick pauses and shows an approval card.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Nothing irreversible happens behind your back. You can read the exact planned step and decide whether to proceed.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click &#39;Approve &amp; Execute&#39; only if the action looks right.</li><li>Click &#39;Deny Action&#39; to cancel that step safely.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="safety, privacy &amp; staying in control sensitive-site blocking  automatic lockouts on high-sensitivity financial sites (like major banks and payment processors). stops hands-free automation from ever touching your money or login screens. if a site is locked, you can still read it yourself normally; automation stays safely disabled.  ">
+            <div class="entry-head">
+              <h4>Sensitive-site blocking</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Automatic lockouts on high-sensitivity financial sites (like major banks and payment processors).</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Stops hands-free automation from ever touching your money or login screens.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>If a site is locked, you can still read it yourself normally; automation stays safely disabled.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="safety, privacy &amp; staying in control automatic hiding of private info  before sending page text to be analyzed, sidekick automatically scrubs sensitive details like passwords, credit card numbers, social security numbers, and api keys. protects personal data from leaving your computer when you summarize a webpage. this runs automatically on every page — no setup required. type /audit anytime to review what&#39;s protected.  ">
+            <div class="entry-head">
+              <h4>Automatic hiding of private info</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Before sending page text to be analyzed, Sidekick automatically scrubs sensitive details like passwords, credit card numbers, Social Security numbers, and API keys.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Protects personal data from leaving your computer when you summarize a webpage.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>This runs automatically on every page — no setup required. Type /audit anytime to review what&#39;s protected.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="safety, privacy &amp; staying in control emergency stop (esc key)  a universal panic brake that cancels everything in flight the moment you press esc. you never have to hunt for a tiny button if sidekick starts clicking in the wrong place. press esc on your keyboard, click &#39;stop · esc&#39;, or type /stop.  ">
+            <div class="entry-head">
+              <h4>Emergency Stop (Esc key)</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>A universal panic brake that cancels everything in flight the moment you press Esc.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">You never have to hunt for a tiny button if Sidekick starts clicking in the wrong place.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Press Esc on your keyboard, click &#39;Stop · Esc&#39;, or type /stop.</li></ol>
+            </div>
+            
+            
+          </article>
+        </div>
+      </section>
+
+      <section class="chapter" id="ch-doctor" data-chapter="doctor">
+        <div class="chapter-head">
+          <div class="chapter-num">CHAPTER 10</div>
+          <h2>Troubleshooting &amp; System Doctor</h2>
+          <p class="chapter-intro">Most hiccups have a super simple fix. Start by clicking the heartbeat line icon at the top to open System Doctor — it checks everything locally right in your browser.</p>
+        </div>
+        <div class="entries">
+          <article class="entry" data-search="troubleshooting &amp; system doctor understanding the 5 doctor checks  a quick checklist covering your connection/api key, whether the current webpage can be read, your model setting, the safety shields, and the extension package. pinpoints the exact problem in one second instead of leaving you guessing. click the heartbeat line icon at the top. look for any item not marked green/ok, read its one-line hint, and click &#39;auto-fix all issues&#39; or &#39;retest system&#39;.  ">
+            <div class="entry-head">
+              <h4>Understanding the 5 Doctor checks</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>A quick checklist covering your connection/API key, whether the current webpage can be read, your model setting, the safety shields, and the extension package.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Pinpoints the exact problem in one second instead of leaving you guessing.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Click the heartbeat line icon at the top.</li><li>Look for any item not marked green/OK, read its one-line hint, and click &#39;Auto-Fix All Issues&#39; or &#39;Retest System&#39;.</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="troubleshooting &amp; system doctor quick key setup &amp; helper console  if your key is missing or expired, doctor shows a quick paste-in box right inside the panel. pressing ctrl+shift+d also opens the built-in diagnostic console where you can ask why something failed. fixes setup problems right where you are without bouncing through tabs. paste your aizasy... key in doctor&#39;s quick setup box and click &#39;connect&#39;. for trickier questions, press ctrl+shift+d (or click &#39;open diagnostic console&#39; inside doctor).  ">
+            <div class="entry-head">
+              <h4>Quick key setup &amp; helper console</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>If your key is missing or expired, Doctor shows a quick paste-in box right inside the panel. Pressing Ctrl+Shift+D also opens the built-in Diagnostic Console where you can ask why something failed.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Fixes setup problems right where you are without bouncing through tabs.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Paste your AIzaSy... key in Doctor&#39;s quick setup box and click &#39;Connect&#39;.</li><li>For trickier questions, press Ctrl+Shift+D (or click &#39;Open Diagnostic Console&#39; inside Doctor).</li></ol>
+            </div>
+            
+            
+          </article>
+        <article class="entry" data-search="troubleshooting &amp; system doctor quick fixes for everyday hiccups  fast plain-english answers for the four most common surprises. saves time before you even need to troubleshoot. won&#39;t read a tab? switch off internal pages like chrome://extensions or the chrome web store and try a normal site like wikipedia. reloaded an update and things look old? go to chrome://extensions, click the circular refresh icon on sidekick, then refresh your webpage. school or work chromebook won&#39;t allow developer mode? managed accounts sometimes block unpacked extensions — personal chromebooks support it fully. key isn&#39;t saving? make sure there are no extra spaces before aizasy... and that you&#39;re connected to the internet so it can verify.  ">
+            <div class="entry-head">
+              <h4>Quick fixes for everyday hiccups</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Fast plain-English answers for the four most common surprises.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Saves time before you even need to troubleshoot.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Won&#39;t read a tab? Switch off internal pages like chrome://extensions or the Chrome Web Store and try a normal site like Wikipedia.</li><li>Reloaded an update and things look old? Go to chrome://extensions, click the circular refresh icon on Sidekick, then refresh your webpage.</li><li>School or work Chromebook won&#39;t allow Developer mode? Managed accounts sometimes block unpacked extensions — personal Chromebooks support it fully.</li><li>Key isn&#39;t saving? Make sure there are no extra spaces before AIzaSy... and that you&#39;re connected to the internet so it can verify.</li></ol>
+            </div>
+            
+            
+          </article>
+        </div>
+      </section>
+
+      <section class="chapter" id="ch-install" data-chapter="install">
+        <div class="chapter-head">
+          <div class="chapter-num">CHAPTER 11</div>
+          <h2>Installing &amp; Updating on Chrome or Chromebook</h2>
+          <p class="chapter-intro">You only have to set Sidekick up once. Whenever a new version comes out, just replace the folder files and click refresh on the Extensions page.</p>
+        </div>
+        <div class="entries">
+          <article class="entry" data-search="installing &amp; updating on chrome or chromebook install sidekick in 5 easy steps chrome &amp; chromeos adds the full sidekick side panel directly into google chrome with all offline fonts, icons, tools, and this manual included. running the real extension lets sidekick work beside any website you visit, not just the demo preview. 1. download: click the download arrow to save sidekick-extension.zip to your computer. 2. unzip (important on chromebook): right-click the zip in your files app and choose &#39;extract all&#39; into a regular folder (do not try to load directly from inside the zip). 3. open chrome://extensions in a new chrome tab and flip &#39;developer mode&#39; on in the top-right corner. 4. click &#39;load unpacked&#39; in the top-left corner and choose your unzipped sidekick folder (the one containing manifest.json). 5. click the puzzle-piece icon in chrome&#39;s toolbar, pin sidekick, and click it whenever you want the side panel open.  don&#39;t delete the unzipped sidekick folder after loading it — chrome reads the extension from that folder every time it starts.">
+            <div class="entry-head">
+              <h4>Install Sidekick in 5 easy steps</h4>
+              <span class="badge">Chrome &amp; ChromeOS</span>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Adds the full Sidekick side panel directly into Google Chrome with all offline fonts, icons, tools, and this manual included.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Running the real extension lets Sidekick work beside ANY website you visit, not just the demo preview.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>1. Download: Click the Download arrow to save sidekick-extension.zip to your computer.</li><li>2. Unzip (important on Chromebook): Right-click the ZIP in your Files app and choose &#39;Extract all&#39; into a regular folder (do not try to load directly from inside the ZIP).</li><li>3. Open chrome://extensions in a new Chrome tab and flip &#39;Developer mode&#39; ON in the top-right corner.</li><li>4. Click &#39;Load unpacked&#39; in the top-left corner and choose your unzipped Sidekick folder (the one containing manifest.json).</li><li>5. Click the puzzle-piece icon in Chrome&#39;s toolbar, pin Sidekick, and click it whenever you want the side panel open.</li></ol>
+            </div>
+            
+            <div class="tip"><strong>Good to know:</strong> Don&#39;t delete the unzipped Sidekick folder after loading it — Chrome reads the extension from that folder every time it starts.</div>
+          </article>
+        <article class="entry" data-search="installing &amp; updating on chrome or chromebook how to update to a newer version  replaces your old files with the latest release while keeping your workflow smooth. gives you the newest fixes, tools, and updated offline manual. download and extract the newest sidekick-extension.zip over your existing folder. go to chrome://extensions and click the circular reload arrow on the sidekick card. refresh any open webpage you want sidekick to read right away.  ">
+            <div class="entry-head">
+              <h4>How to update to a newer version</h4>
+              
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="field-label">What it is</div>
+                <p>Replaces your old files with the latest release while keeping your workflow smooth.</p>
+              </div>
+              <div>
+                <div class="field-label">Why it helps</div>
+                <p class="dim">Gives you the newest fixes, tools, and updated offline manual.</p>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">How to use it</div>
+              <ol><li>Download and extract the newest sidekick-extension.zip over your existing folder.</li><li>Go to chrome://extensions and click the circular reload arrow on the Sidekick card.</li><li>Refresh any open webpage you want Sidekick to read right away.</li></ol>
+            </div>
+            
+            
+          </article>
+        </div>
+      </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="manual.js"></script>
+</body>
+</html>

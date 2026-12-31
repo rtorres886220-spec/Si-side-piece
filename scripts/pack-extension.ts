@@ -85,6 +85,8 @@ export async function validateAndPackExtension(options: {
     "content.js",
     "privacy.html",
     "privacy.js",
+    "manual.html",
+    "manual.js",
   ];
 
   for (const relFile of rootRequiredFiles) {
@@ -152,6 +154,8 @@ export async function validateAndPackExtension(options: {
   // 5. Verify Agent Modules
   const requiredAgents = [
     "core.js",
+    "docparser.js",
+    "lab.js",
     "doctor.js",
     "pipeline.bundle.js",
   ];
@@ -276,6 +280,8 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
    - Click the **Sidekick** extension icon in your Chrome toolbar or side panel.
    - On first launch, enter your free Gemini API key (starts with \`AIzaSy...\`) from [Google AI Studio](https://aistudio.google.com/app/apikey).
    - Default model is **\`gemini-3.5-flash-lite\`**.
+7. **Beginner's Manual**:
+   - Open \`manual.html\` (or click **Beginner's Manual** inside Settings or Help) for a plain-English guide to every button, drawer, Lab tool, and command. Works offline.
 
 ---
 

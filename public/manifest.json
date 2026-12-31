@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Sidekick",
-  "version": "1.1.3",
+  "version": "1.3.0",
   "minimum_chrome_version": "116",
-  "description": "Minimalist browser companion with Just-In-Time CDP automation, click-to-locate citations, and enterprise-grade defense-in-depth security.",
+  "description": "Minimalist browser companion with JIT CDP automation, multi-tab workflows, local PDF/DOCX parsing, voice I/O, scheduled watchers, web verification, and defense-in-depth security.",
   "permissions": [
     "sidePanel",
     "tabs",
@@ -13,14 +13,47 @@
     "scripting",
     "storage",
     "debugger",
-    "alarms"
+    "alarms",
+    "contextMenus",
+    "notifications"
   ],
+  "optional_permissions": [
+    "bookmarks",
+    "history",
+    "downloads"
+  ],
+  "omnibox": {
+    "keyword": "si"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Space",
+        "mac": "Command+Shift+Space"
+      },
+      "description": "Open Sidekick Side Panel"
+    },
+    "quick-summarize": {
+      "suggested_key": {
+        "default": "Alt+Shift+S",
+        "mac": "Alt+Shift+S"
+      },
+      "description": "Summarize the active webpage with citations"
+    },
+    "emergency-stop": {
+      "suggested_key": {
+        "default": "Alt+Shift+X",
+        "mac": "Alt+Shift+X"
+      },
+      "description": "Emergency stop active autonomous agent loop"
+    }
+  },
   "host_permissions": [
     "<all_urls>",
     "https://generativelanguage.googleapis.com/*"
   ],
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; connect-src https://generativelanguage.googleapis.com https: http://localhost:* http://127.0.0.1:*; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; base-uri 'none';"
+    "extension_pages": "default-src 'self'; connect-src https://generativelanguage.googleapis.com https: http://localhost:* http://127.0.0.1:*; img-src 'self' data: blob:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; base-uri 'none';"
   },
   "side_panel": {
     "default_path": "sidepanel.html"

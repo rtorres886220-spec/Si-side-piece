@@ -208,6 +208,16 @@ async function startServer() {
     res.sendFile(path.resolve(__dirname, isProd ? 'dist/privacy.html' : 'public/privacy.html'));
   });
 
+  // Serve README.md in dev and production for the Code Viewer & ZIP fallback
+  app.get('/README.md', (_req, res) => {
+    res.type('text/markdown; charset=utf-8').sendFile(path.resolve(__dirname, 'README.md'));
+  });
+
+  // Hosted Beginner's Manual (Offline-ready copy bundled inside extension ZIP too)
+  app.get('/manual', (_req, res) => {
+    res.sendFile(path.resolve(__dirname, isProd ? 'dist/manual.html' : 'public/manual.html'));
+  });
+
   // Diagnostic Chatbot endpoint powered exclusively by gemini-3.5-flash-lite
   app.post('/api/diagnostic-chat', rateLimiter, async (req, res) => {
     try {
@@ -1164,6 +1174,198 @@ ${GROUNDING_SYSTEM_POLICY}`;
       if (hasActiveSlot) {
         activeConcurrentRequests = Math.max(0, activeConcurrentRequests - 1);
       }
+    }
+  });
+
+  // Shared origin/auth check for server-owned Gemini key endpoints
+  const checkServerKeyAuth = (req: express.Request, res: express.Response, clientApiKey?: string): boolean => {
+    const isUsingServerKey = !clientApiKey && !!process.env.GEMINI_API_KEY;
+    if (!isUsingServerKey) return true;
+    const authHeader = req.headers['authorization'] || req.headers['x-sidekick-auth'];
+    const expectedSecret = process.env.SIDEKICK_PROXY_SECRET;
+    const origin = req.headers.origin;
+    const isExtensionOrigin = origin && origin.startsWith('chrome-extension://');
+    const isLocalOrigin = origin && (origin.includes('localhost') || origin.includes('127.0.0.1'));
+    const isAiStudioOrigin = origin && (origin.endsWith('.run.app') || origin.includes('google.com') || origin.includes('aistudio'));
+    const host = req.headers.host || '';
+    const isAuthorizedHost = host.includes('localhost') || host.includes('127.0.0.1') || host.endsWith('.run.app') || host.includes('google.com');
+    if (expectedSecret) {
+      const token = String(authHeader || '').replace(/^Bearer\s+/i, '').trim();
+      if (token !== expectedSecret) {
+        res.status(401).json({ error: 'Unauthorized: Missing or invalid proxy authorization token.' });
+        return false;
+      }
+      return true;
+    }
+    if (!isExtensionOrigin && !isLocalOrigin && !isAiStudioOrigin && !isAuthorizedHost) {
+      res.status(403).json({ error: 'Forbidden: Proxy access restricted to authorized Sidekick extension and local clients.' });
+      return false;
+    }
+    return true;
+  };
+
+  const STREAM_ALLOWED_MODELS = new Set(['gemini-3.5-flash-lite', 'gemini-helium']);
+
+  // SSE Streaming endpoint via Interactions API (supports optional Google Search grounding)
+  app.post('/api/gemini/stream', rateLimiter, async (req, res) => {
+    const clientApiKey = req.body?.apiKey ? String(req.body.apiKey).replace(/['"\s]/g, '').trim() : undefined;
+    if (!checkServerKeyAuth(req, res, clientApiKey)) return;
+
+    const apiKey = clientApiKey || (process.env.GEMINI_API_KEY ? String(process.env.GEMINI_API_KEY).replace(/['"\s]/g, '').trim() : undefined);
+    if (!apiKey) {
+      return res.status(503).json({ error: 'GEMINI_API_KEY not configured on server or in request.' });
+    }
+
+    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+    if (!prompt) return res.status(400).json({ error: 'Missing prompt string.' });
+    if (prompt.length > 32000) return res.status(400).json({ error: 'Prompt exceeds 32,000 character limit.' });
+
+    const requestedModel = typeof req.body?.model === 'string' ? req.body.model.trim() : 'gemini-3.5-flash-lite';
+    const model = STREAM_ALLOWED_MODELS.has(requestedModel) ? requestedModel : 'gemini-3.5-flash-lite';
+    const systemInstruction = typeof req.body?.systemInstruction === 'string' ? req.body.systemInstruction.slice(0, 12000) : undefined;
+    const verifyWeb = Boolean(req.body?.verifyWeb);
+    const screenshotDataUrl = typeof req.body?.screenshotDataUrl === 'string' ? req.body.screenshotDataUrl : '';
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const sendEvent = (event: string, data: Record<string, unknown>) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    let closed = false;
+    req.on('close', () => { closed = true; });
+
+    activeConcurrentRequests++;
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          timeout: 60000,
+          headers: { 'User-Agent': 'aistudio-build' },
+        },
+      });
+
+      const inputParts: any[] = [];
+      if (screenshotDataUrl && screenshotDataUrl.startsWith('data:')) {
+        const match = screenshotDataUrl.match(/^data:([^;]+);base64,(.+)$/);
+        if (match) {
+          inputParts.push({ type: 'image', mime_type: match[1], data: match[2] });
+        }
+      }
+      inputParts.push({ type: 'text', text: prompt });
+
+      const interactionParams: Record<string, any> = {
+        model,
+        input: inputParts.length === 1 ? prompt : inputParts,
+        store: false,
+        stream: true,
+      };
+      if (systemInstruction) interactionParams.system_instruction = systemInstruction;
+      if (verifyWeb) interactionParams.tools = [{ type: 'google_search' }];
+
+      const stream: any = await (ai as any).interactions.create(interactionParams);
+      const citations: Array<{ url: string; title: string }> = [];
+      const seenUrls = new Set<string>();
+
+      for await (const chunk of stream) {
+        if (closed) break;
+        const eventType = chunk?.event_type || chunk?.type || '';
+        if (eventType === 'content.delta' && chunk?.delta?.type === 'text' && chunk.delta.text) {
+          sendEvent('delta', { text: chunk.delta.text });
+        } else if (eventType === 'content.delta' && Array.isArray(chunk?.delta?.annotations)) {
+          for (const ann of chunk.delta.annotations) {
+            if (ann?.type === 'url_citation' && ann?.url && !seenUrls.has(ann.url)) {
+              seenUrls.add(ann.url);
+              citations.push({ url: String(ann.url), title: String(ann.title || ann.url) });
+            }
+          }
+        } else if (chunk?.interaction?.outputs && Array.isArray(chunk.interaction.outputs)) {
+          for (const out of chunk.interaction.outputs) {
+            if (Array.isArray(out?.annotations)) {
+              for (const ann of out.annotations) {
+                if (ann?.type === 'url_citation' && ann?.url && !seenUrls.has(ann.url)) {
+                  seenUrls.add(ann.url);
+                  citations.push({ url: String(ann.url), title: String(ann.title || ann.url) });
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (citations.length > 0) sendEvent('citations', { citations });
+      sendEvent('done', { model });
+    } catch (err: any) {
+      const safeMsg = err?.message
+        ? String(err.message).replace(/AIza[0-9A-Za-z\-_]+/g, '[REDACTED_API_KEY]')
+        : 'Streaming error';
+      sendEvent('error', { error: safeMsg });
+    } finally {
+      activeConcurrentRequests = Math.max(0, activeConcurrentRequests - 1);
+      if (!res.writableEnded) res.end();
+    }
+  });
+
+  // Optional audio transcription fallback via dedicated v1beta client
+  app.post('/api/transcribe', rateLimiter, async (req, res) => {
+    const clientApiKey = req.body?.apiKey ? String(req.body.apiKey).replace(/['"\s]/g, '').trim() : undefined;
+    if (!checkServerKeyAuth(req, res, clientApiKey)) return;
+
+    const apiKey = clientApiKey || (process.env.GEMINI_API_KEY ? String(process.env.GEMINI_API_KEY).replace(/['"\s]/g, '').trim() : undefined);
+    if (!apiKey) {
+      return res.status(503).json({ error: 'GEMINI_API_KEY not configured on server or in request.' });
+    }
+
+    const audioBase64 = typeof req.body?.audioBase64 === 'string' ? req.body.audioBase64 : '';
+    const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType : 'audio/webm';
+    if (!audioBase64) return res.status(400).json({ error: 'Missing audioBase64 payload.' });
+    if (audioBase64.length > 6 * 1024 * 1024) {
+      return res.status(413).json({ error: 'Audio payload exceeds 6MB limit.' });
+    }
+    if (!/^audio\/[a-z0-9.+-]+$/i.test(mimeType)) {
+      return res.status(400).json({ error: 'Invalid audio mimeType.' });
+    }
+
+    activeConcurrentRequests++;
+    try {
+      const audioAi = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          apiVersion: 'v1beta',
+          timeout: 45000,
+          headers: { 'User-Agent': 'aistudio-build' },
+        },
+      });
+      const response: any = await (audioAi as any).interactions.create({
+        model: 'gemini-3.5-transcribe',
+        input: [
+          { type: 'audio', mime_type: mimeType, data: audioBase64 },
+          { type: 'text', text: 'Transcribe this audio accurately. Output plain text only.' },
+        ],
+        store: false,
+      });
+      let transcript = '';
+      if (Array.isArray(response?.outputs)) {
+        transcript = response.outputs
+          .filter((o: any) => o?.type === 'text' && o?.text)
+          .map((o: any) => o.text)
+          .join(' ')
+          .trim();
+      } else if (typeof response?.text === 'string') {
+        transcript = response.text.trim();
+      }
+      return res.json({ success: true, text: transcript, model: 'gemini-3.5-transcribe' });
+    } catch (err: any) {
+      const safeMsg = err?.message
+        ? String(err.message).replace(/AIza[0-9A-Za-z\-_]+/g, '[REDACTED_API_KEY]')
+        : 'Transcription failed';
+      return res.status(500).json({ error: safeMsg });
+    } finally {
+      activeConcurrentRequests = Math.max(0, activeConcurrentRequests - 1);
     }
   });
 

@@ -23,7 +23,9 @@
     "test:doctor": "tsx scripts/test-doctor.ts",
     "test:chromebook": "npx --yes tsx --test scripts/test-chromebook-fixes.ts",
     "test:pipeline": "npx --yes tsx --test scripts/test-flash-lite-pipeline.ts",
-    "test": "npm run test:chromebook && npm run test:pipeline && npm run test:doctor && npm run test:apikey && npm run test:grounding && npm run test:benchmark && npm run test:tokens && npm run test:scope && npm run test:pack"
+    "test:capabilities": "npx --yes tsx --test scripts/test-full-capabilities.ts",
+    "test:lab": "npx --yes tsx --test scripts/test-power-lab.ts",
+    "test": "npm run test:chromebook && npm run test:pipeline && npm run test:capabilities && npm run test:lab && npm run test:doctor && npm run test:apikey && npm run test:grounding && npm run test:benchmark && npm run test:tokens && npm run test:scope && npm run test:pack"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

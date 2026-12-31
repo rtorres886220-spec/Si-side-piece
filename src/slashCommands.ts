@@ -1,6 +1,6 @@
 /**
- * Sidekick Slash Command Registry & Execution Definitions
- * Implements Tier 1 (Core Essentials), Tier 2 (Action, Data & Audio), and Tier 3 (Power, Tech & Privacy)
+ * Sidekick Slash Command Registry — synced 1:1 with public/agents/core.js (29 commands, v1.3.0)
+ * Implements Tier 1 (Core Essentials), Tier 2 (Action, Data & Audio), and Tier 3 (Power, Tech & Security)
  */
 
 export interface SlashCommandDef {
@@ -19,65 +19,64 @@ export interface SlashCommandDef {
 }
 
 export const SLASH_COMMANDS: SlashCommandDef[] = [
-  // ================= TIER 1: CORE ESSENTIALS =================
-  {
-    id: "search",
-    name: "/search",
-    aliases: ["/google", "/find", "/web"],
-    tier: 1,
-    tierLabel: "Tier 1: Core Essentials",
-    syntax: "/search <search query>",
-    description: "Search Google and navigate active tab",
-    category: "Browser Action",
-    example: "/search 2008 Acura tl for sale",
-    requiresArg: true
-  },
+  // ================= TIER 1: CORE ESSENTIALS (7) =================
   {
     id: "summarize",
     name: "/summarize",
     aliases: ["/sum", "/brief"],
     tier: 1,
     tierLabel: "Tier 1: Core Essentials",
-    syntax: "/summarize [bullets | tldr | deep | executive]",
-    description: "Digest page with verbatim citations",
+    syntax: "/summarize [tldr|bullets|deep]",
+    description: "Summarize the active webpage with verbatim citations",
     category: "Reading & Research",
     example: "/summarize bullets",
-    argSuggestions: ["bullets", "tldr", "deep", "executive"]
+    argSuggestions: ["tldr", "bullets", "deep"],
   },
   {
     id: "cite",
     name: "/cite",
-    aliases: ["/evidence", "/findquote"],
+    aliases: ["/evidence"],
     tier: 1,
     tierLabel: "Tier 1: Core Essentials",
-    syntax: "/cite <claim or question>",
-    description: "Find proof and highlight passage",
+    syntax: "/cite <topic>",
+    description: "Find verbatim supporting quotes on the page",
     category: "Reading & Research",
-    example: "/cite What is the training duration and hardware used?",
-    requiresArg: true
+    example: "/cite Multi-Head Attention",
+    requiresArg: true,
   },
   {
     id: "explain",
     name: "/explain",
-    aliases: ["/eli5", "/simplify"],
+    aliases: ["/eli5"],
     tier: 1,
     tierLabel: "Tier 1: Core Essentials",
-    syntax: "/explain [concept or selection]",
-    description: "Explain concept in plain English",
+    syntax: "/explain [term]",
+    description: "Explain a concept or selected text in plain English",
     category: "Reading & Research",
-    example: "/explain Multi-Head Attention",
-    argSuggestions: ["selection", "core concept", "like I am 5"]
+    example: "/explain self-attention",
   },
   {
     id: "actions",
     name: "/actions",
-    aliases: ["/cdp", "/scan"],
+    aliases: ["/scan"],
     tier: 1,
     tierLabel: "Tier 1: Core Essentials",
     syntax: "/actions",
-    description: "Scan clickable buttons and inputs",
+    description: "List interactive elements and coordinates on the page",
     category: "Browser Action",
-    example: "/actions"
+    example: "/actions",
+  },
+  {
+    id: "copy",
+    name: "/copy",
+    aliases: ["/export"],
+    tier: 1,
+    tierLabel: "Tier 1: Core Essentials",
+    syntax: "/copy [last|all|md|json|csv]",
+    description: "Copy or export chat/tables (last|all|md|json|csv)",
+    category: "Utility",
+    example: "/copy md",
+    argSuggestions: ["last", "all", "md", "json", "csv"],
   },
   {
     id: "clear",
@@ -86,70 +85,70 @@ export const SLASH_COMMANDS: SlashCommandDef[] = [
     tier: 1,
     tierLabel: "Tier 1: Core Essentials",
     syntax: "/clear",
-    description: "Clear conversation thread",
+    description: "Start a fresh chat session",
     category: "Utility",
-    example: "/clear"
+    example: "/clear",
   },
   {
     id: "help",
     name: "/help",
-    aliases: ["/shortcuts", "/?"],
+    aliases: ["/shortcuts"],
     tier: 1,
     tierLabel: "Tier 1: Core Essentials",
-    syntax: "/help [command name]",
-    description: "Show command cheat sheet",
+    syntax: "/help",
+    description: "Open the command cheat sheet",
     category: "Utility",
-    example: "/help"
-  },
-  {
-    id: "copy",
-    name: "/copy",
-    aliases: ["/export", "/save"],
-    tier: 1,
-    tierLabel: "Tier 1: Core Essentials",
-    syntax: "/copy [last | all | markdown]",
-    description: "Copy response or chat to clipboard",
-    category: "Utility",
-    example: "/copy markdown",
-    argSuggestions: ["last", "all", "markdown"]
+    example: "/help",
   },
 
-  // ================= TIER 2: ACTION, DATA & AUDIO =================
-  {
-    id: "navigate",
-    name: "/navigate",
-    aliases: ["/goto", "/openurl"],
-    tier: 2,
-    tierLabel: "Tier 2: Action, Data & Audio",
-    syntax: "/navigate <url>",
-    description: "Navigate active tab to destination URL",
-    category: "Browser Action",
-    example: "/navigate https://google.com",
-    requiresArg: true
-  },
+  // ================= TIER 2: ACTION, DATA & AUDIO (9) =================
   {
     id: "click",
     name: "/click",
     aliases: [],
     tier: 2,
     tierLabel: "Tier 2: Action, Data & Audio",
-    syntax: "/click <element name or text>",
-    description: "Click element via CDP mouse event",
+    syntax: "/click <label>",
+    description: "Click an element by label via trusted CDP mouse",
     category: "Browser Action",
-    example: "/click Add to Cart",
-    requiresArg: true
+    example: "/click Download PDF",
+    requiresArg: true,
   },
   {
     id: "fill",
     name: "/fill",
-    aliases: ["/type", "/input"],
+    aliases: ["/type"],
     tier: 2,
     tierLabel: "Tier 2: Action, Data & Audio",
-    syntax: "/fill <field name> = <value>",
-    description: "Type into inputs via CDP key events",
+    syntax: "/fill <field> = <value>",
+    description: "Type text into a field (field = value)",
     category: "Browser Action",
-    example: "/fill Search Store = Wireless Studio Headphones",
-    requiresArg: true
+    example: "/fill Search = headphones",
+    requiresArg: true,
+  },
+  {
+    id: "hover",
+    name: "/hover",
+    aliases: [],
+    tier: 2,
+    tierLabel: "Tier 2: Action, Data & Audio",
+    syntax: "/hover <label>",
+    description: "Hover over a menu or tooltip trigger",
+    category: "Browser Action",
+    example: "/hover Account",
+    requiresArg: true,
+  },
+  {
+    id: "key",
+    name: "/key",
+    aliases: ["/shortcut"],
+    tier: 2,
+    tierLabel: "Tier 2: Action, Data & Audio",
+    syntax: "/key <key|Ctrl+Key>",
+    description: "Press a special key or shortcut (e.g. Tab, Ctrl+A)",
+    category: "Browser Action",
+    example: "/key Enter",
+    requiresArg: true,
   },
   {
     id: "scroll",
@@ -157,262 +156,214 @@ export const SLASH_COMMANDS: SlashCommandDef[] = [
     aliases: [],
     tier: 2,
     tierLabel: "Tier 2: Action, Data & Audio",
-    syntax: "/scroll [top | bottom | half | +500px | -500px]",
-    description: "Scroll page viewport smoothly",
+    syntax: "/scroll [down|up|top|bottom]",
+    description: "Scroll viewport (down|up|top|bottom)",
     category: "Browser Action",
-    example: "/scroll bottom",
-    argSuggestions: ["bottom", "top", "half", "+500px", "-500px"]
-  },
-  {
-    id: "fillcart",
-    name: "/fillcart",
-    aliases: ["/checkout-prep", "/dealcheck"],
-    tier: 2,
-    tierLabel: "Tier 2: Action, Data & Audio",
-    syntax: "/fillcart",
-    description: "Select options and add to cart",
-    category: "Browser Action",
-    example: "/fillcart"
-  },
-  {
-    id: "survey",
-    name: "/survey",
-    aliases: ["/questionnaire", "/fillform", "/poll"],
-    tier: 2,
-    tierLabel: "Tier 2: Action, Data & Audio",
-    syntax: "/survey [resume | scan | auto | review]",
-    description: "Autonomously discover, answer, and complete surveys with verified control selection",
-    category: "Browser Action",
-    example: "/survey",
-    argSuggestions: ["auto", "resume", "scan", "review"]
+    example: "/scroll down",
+    argSuggestions: ["down", "up", "top", "bottom"],
   },
   {
     id: "extract",
     name: "/extract",
-    aliases: ["/scrape", "/parse"],
+    aliases: ["/scrape"],
     tier: 2,
     tierLabel: "Tier 2: Action, Data & Audio",
-    syntax: "/extract [table | links | emails | pricing | json | markdown]",
-    description: "Extract tables, links, or JSON",
+    syntax: "/extract [table|links|json|csv]",
+    description: "Extract structured tables, links, or JSON",
     category: "Data Extraction",
     example: "/extract table",
-    argSuggestions: ["table", "links", "pricing", "emails", "json"]
+    argSuggestions: ["table", "links", "json", "csv"],
   },
   {
-    id: "reply",
-    name: "/reply",
-    aliases: ["/respond", "/draft"],
+    id: "compare-tabs",
+    name: "/compare-tabs",
+    aliases: ["/tabs"],
     tier: 2,
     tierLabel: "Tier 2: Action, Data & Audio",
-    syntax: "/reply [agree | disagree | professional | concise | inquiring]",
-    description: "Draft contextual email or PR reply",
-    category: "Writing",
-    example: "/reply professional",
-    argSuggestions: ["professional", "agree", "disagree", "concise", "inquiring"]
+    syntax: "/compare-tabs [focus]",
+    description: "Read and compare all tabs in the active scope",
+    category: "Reading & Research",
+    example: "/compare-tabs pricing",
   },
   {
-    id: "model",
-    name: "/model",
+    id: "paginate",
+    name: "/paginate",
     aliases: [],
     tier: 2,
     tierLabel: "Tier 2: Action, Data & Audio",
-    syntax: "/model [default]",
-    description: "Verify active model (gemini-3.5-flash-lite only)",
-    category: "Utility",
-    example: "/model default",
-    argSuggestions: ["default"]
+    syntax: "/paginate [maxPages]",
+    description: "Crawl Next-page listings and deduplicate rows",
+    category: "Data Extraction",
+    example: "/paginate 3",
   },
   {
-    id: "readaloud",
-    name: "/readaloud",
-    aliases: ["/tts", "/speak"],
+    id: "speak",
+    name: "/speak",
+    aliases: ["/tts"],
     tier: 2,
     tierLabel: "Tier 2: Action, Data & Audio",
-    syntax: "/readaloud [last | selection | stop]",
-    description: "Read aloud with speech player",
+    syntax: "/speak [stop]",
+    description: "Read the last answer aloud",
     category: "Audio",
-    example: "/readaloud last",
-    argSuggestions: ["last", "selection", "stop"]
+    example: "/speak",
+    argSuggestions: ["stop"],
   },
 
-  // ================= TIER 3: POWER, TECH & PRIVACY =================
+  // ================= TIER 3: POWER, TECH & SECURITY (13) =================
   {
-    id: "code",
-    name: "/code",
-    aliases: ["/snippet", "/refactor"],
+    id: "verify",
+    name: "/verify",
+    aliases: ["/webcheck"],
     tier: 3,
     tierLabel: "Tier 3: Power, Tech & Security",
-    syntax: "/code [explain | typescript | python | optimize | test]",
-    description: "Explain, optimize, or convert code",
-    category: "Developer",
-    example: "/code explain",
-    argSuggestions: ["explain", "typescript", "python", "optimize", "test"]
-  },
-  {
-    id: "inspect",
-    name: "/inspect",
-    aliases: ["/dom", "/selector"],
-    tier: 3,
-    tierLabel: "Tier 3: Power, Tech & Security",
-    syntax: "/inspect <element name>",
-    description: "Inspect selector & coordinates",
-    category: "Developer",
-    example: "/inspect Search Store",
-    requiresArg: true
-  },
-  {
-    id: "curl",
-    name: "/curl",
-    aliases: [],
-    tier: 3,
-    tierLabel: "Tier 3: Power, Tech & Security",
-    syntax: "/curl",
-    description: "Generate curl commands for APIs",
-    category: "Developer",
-    example: "/curl"
-  },
-  {
-    id: "definitions",
-    name: "/definitions",
-    aliases: ["/terms", "/glossary"],
-    tier: 3,
-    tierLabel: "Tier 3: Power, Tech & Security",
-    syntax: "/definitions",
-    description: "Build glossary of terms on page",
-    category: "Reading & Research",
-    example: "/definitions"
+    syntax: "/verify <claim or blank for page>",
+    description: "Verify claims against the live web via Google Search",
+    category: "Security",
+    example: "/verify",
   },
   {
     id: "factcheck",
     name: "/factcheck",
-    aliases: ["/verify", "/counter"],
+    aliases: [],
     tier: 3,
     tierLabel: "Tier 3: Power, Tech & Security",
-    syntax: "/factcheck",
-    description: "Audit claims, sources, and bias",
-    category: "Reading & Research",
-    example: "/factcheck"
-  },
-  {
-    id: "translate",
-    name: "/translate",
-    aliases: ["/tr"],
-    tier: 3,
-    tierLabel: "Tier 3: Power, Tech & Security",
-    syntax: "/translate [language, e.g. es, fr, ja, de, zh]",
-    description: "Translate text or page content",
-    category: "Writing",
-    example: "/translate Spanish",
-    argSuggestions: ["Spanish", "French", "German", "Japanese", "Mandarin", "Portuguese"]
-  },
-  {
-    id: "rewrite",
-    name: "/rewrite",
-    aliases: ["/polish", "/fix"],
-    tier: 3,
-    tierLabel: "Tier 3: Power, Tech & Security",
-    syntax: "/rewrite [grammar | punchy | formal | shorter]",
-    description: "Polish text for clarity or impact",
-    category: "Writing",
-    example: "/rewrite punchy",
-    argSuggestions: ["punchy", "formal", "shorter", "grammar"]
-  },
-  {
-    id: "quiz",
-    name: "/quiz",
-    aliases: ["/testme", "/flashcards"],
-    tier: 3,
-    tierLabel: "Tier 3: Power, Tech & Security",
-    syntax: "/quiz [3 | 5 questions]",
-    description: "Create comprehension quiz",
-    category: "Reading & Research",
-    example: "/quiz 3",
-    argSuggestions: ["3 questions", "5 questions"]
-  },
-  {
-    id: "timeline",
-    name: "/timeline",
-    aliases: ["/chrono", "/history"],
-    tier: 3,
-    tierLabel: "Tier 3: Power, Tech & Security",
-    syntax: "/timeline",
-    description: "Extract chronological timeline",
-    category: "Reading & Research",
-    example: "/timeline"
-  },
-  {
-    id: "audit",
-    name: "/audit",
-    aliases: ["/privacy", "/inspect-data"],
-    tier: 3,
-    tierLabel: "Tier 3: Power, Tech & Security",
-    syntax: "/audit",
-    description: "Inspect privacy & sanitized enclave",
+    syntax: "/factcheck <claim>",
+    description: "Strict on-page claim verification against DOM quotes",
     category: "Security",
-    example: "/audit"
+    example: "/factcheck trained for 3.5 days on 8 P100 GPUs",
+    requiresArg: true,
+  },
+  {
+    id: "diff",
+    name: "/diff",
+    aliases: [],
+    tier: 3,
+    tierLabel: "Tier 3: Power, Tech & Security",
+    syntax: "/diff",
+    description: "Compare current page against last saved snapshot",
+    category: "Utility",
+    example: "/diff",
   },
   {
     id: "sludge-audit",
     name: "/sludge-audit",
-    aliases: ["/sludge", "/predatory-audit"],
+    aliases: [],
     tier: 3,
     tierLabel: "Tier 3: Power, Tech & Security",
     syntax: "/sludge-audit",
-    description: "Audit page for hidden fees & asymmetric UI",
+    description: "Scan and neutralize predatory web dark patterns",
     category: "Security",
-    example: "/sludge-audit"
+    example: "/sludge-audit",
   },
   {
-    id: "disinfect",
-    name: "/disinfect",
-    aliases: ["/clean-cart", "/uncheck-fees"],
-    tier: 2,
-    tierLabel: "Tier 2: Action, Data & Audio",
-    syntax: "/disinfect",
-    description: "Instantly uncheck hidden fees & predatory toggles",
-    category: "Browser Action",
-    example: "/disinfect"
-  },
-  {
-    id: "cancel",
-    name: "/cancel",
-    aliases: ["/click-to-cancel", "/unsubscribe-now"],
-    tier: 2,
-    tierLabel: "Tier 2: Action, Data & Audio",
-    syntax: "/cancel",
-    description: "Autonomous click-to-cancel roach motel navigator",
-    category: "Browser Action",
-    example: "/cancel"
-
-  },
-  {
-    id: "denylist",
-    name: "/denylist",
-    aliases: ["/block", "/isolate"],
+    id: "cancel-helper",
+    name: "/cancel-helper",
+    aliases: [],
     tier: 3,
     tierLabel: "Tier 3: Power, Tech & Security",
-    syntax: "/denylist [add | remove | check]",
-    description: "Manage domain automation blocklist",
+    syntax: "/cancel-helper",
+    description: "Find and confirm subscription cancellation steps",
+    category: "Browser Action",
+    example: "/cancel-helper",
+  },
+  {
+    id: "watch",
+    name: "/watch",
+    aliases: [],
+    tier: 3,
+    tierLabel: "Tier 3: Power, Tech & Security",
+    syntax: "/watch [minutes]",
+    description: "Save a scheduled change watcher for this page",
+    category: "Utility",
+    example: "/watch 60",
+  },
+  {
+    id: "recipes",
+    name: "/recipes",
+    aliases: [],
+    tier: 3,
+    tierLabel: "Tier 3: Power, Tech & Security",
+    syntax: "/recipes",
+    description: "Open saved playbooks & workflows drawer",
+    category: "Utility",
+    example: "/recipes",
+  },
+  {
+    id: "recall",
+    name: "/recall",
+    aliases: ["/search"],
+    tier: 3,
+    tierLabel: "Tier 3: Power, Tech & Security",
+    syntax: "/recall <keywords>",
+    description: "Search past conversations & saved findings",
+    category: "Utility",
+    example: "/recall attention",
+  },
+  {
+    id: "bookmarks",
+    name: "/bookmarks",
+    aliases: [],
+    tier: 3,
+    tierLabel: "Tier 3: Power, Tech & Security",
+    syntax: "/bookmarks <query>",
+    description: "Search Chrome bookmarks (opt-in permission)",
+    category: "Utility",
+    example: "/bookmarks docs",
+  },
+  {
+    id: "history",
+    name: "/history",
+    aliases: [],
+    tier: 3,
+    tierLabel: "Tier 3: Power, Tech & Security",
+    syntax: "/history <query>",
+    description: "Search Chrome browsing history (opt-in permission)",
+    category: "Utility",
+    example: "/history arxiv",
+  },
+  {
+    id: "downloads",
+    name: "/downloads",
+    aliases: [],
+    tier: 3,
+    tierLabel: "Tier 3: Power, Tech & Security",
+    syntax: "/downloads",
+    description: "Inspect recent downloads (opt-in permission)",
+    category: "Utility",
+    example: "/downloads",
+  },
+  {
+    id: "audit",
+    name: "/audit",
+    aliases: [],
+    tier: 3,
+    tierLabel: "Tier 3: Power, Tech & Security",
+    syntax: "/audit",
+    description: "Inspect Security Enclave data redaction audit",
     category: "Security",
-    example: "/denylist check",
-    argSuggestions: ["check", "add", "remove"]
-  }
+    example: "/audit",
+  },
+  {
+    id: "stop",
+    name: "/stop",
+    aliases: [],
+    tier: 3,
+    tierLabel: "Tier 3: Power, Tech & Security",
+    syntax: "/stop",
+    description: "Emergency stop autonomous agent loop",
+    category: "Security",
+    example: "/stop",
+  },
 ];
 
-/**
- * Match a user input starting with / against registered commands
- */
 export function matchSlashCommand(query: string): SlashCommandDef[] {
-  const clean = query.trim().toLowerCase();
-  if (!clean.startsWith("/")) return [];
-  const term = clean.slice(1);
-  if (!term) return SLASH_COMMANDS;
-
+  const term = query.trim().toLowerCase();
+  if (!term || term === "/") return SLASH_COMMANDS;
+  const normalized = term.startsWith("/") ? term : `/${term}`;
   return SLASH_COMMANDS.filter((cmd) => {
-    if (cmd.name.slice(1).toLowerCase().startsWith(term)) return true;
-    if (cmd.aliases.some((a) => a.slice(1).toLowerCase().startsWith(term))) return true;
-    if (cmd.category.toLowerCase().includes(term)) return true;
-    if (cmd.description.toLowerCase().includes(term)) return true;
-    return false;
+    if (cmd.name.toLowerCase().startsWith(normalized)) return true;
+    if (cmd.aliases.some((a) => a.toLowerCase().startsWith(normalized))) return true;
+    const raw = normalized.slice(1);
+    return cmd.description.toLowerCase().includes(raw) || cmd.category.toLowerCase().includes(raw);
   });
 }

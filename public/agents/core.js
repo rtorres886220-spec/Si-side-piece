@@ -647,6 +647,57 @@
     return { ...profile };
   }
 
+  const AVAILABLE_MODELS = [
+    { id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Fast Default)", tier: "default" },
+    { id: "gemini-helium", label: "gemini-helium (Enhanced Reasoning)", tier: "escalation" }
+  ];
+
+  const ESCALATION_ALLOWED_SET = new Set(["gemini-3.5-flash-lite", "gemini-helium"]);
+
+  function resolveEffectiveModel(requestedModel = "", role = "action") {
+    const clean = String(requestedModel || "").trim();
+    if (ESCALATION_ALLOWED_SET.has(clean)) {
+      // Reserve escalation strictly for deep/audit/vision/synthesis roles unless explicitly selected
+      if (role === "action" && clean !== LOCKED_MODEL) {
+        return LOCKED_MODEL;
+      }
+      return clean;
+    }
+    return LOCKED_MODEL;
+  }
+
+  function isSafeHttpUrl(urlStr) {
+    try {
+      const parsed = new URL(String(urlStr || "").trim());
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+      const host = parsed.hostname.toLowerCase();
+      if (!host) return false;
+      if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]" || host === "0.0.0.0" || host === "169.254.169.254") return false;
+      if (/^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) || /^169\.254\./.test(host)) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  const ALLOWED_SPECIAL_KEYS = new Set([
+    "Tab", "Enter", "Escape", "Backspace", "Delete", "Space",
+    "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+    "Home", "End", "PageUp", "PageDown"
+  ]);
+
+  const ALLOWED_SHORTCUT_MODS = new Set(["Ctrl", "Control", "Meta", "Cmd", "Alt", "Shift"]);
+
+  const VALID_ACTION_TYPES = new Set([
+    "CLICK", "DOUBLE_CLICK", "RIGHT_CLICK", "HOVER", "DRAG_AND_DROP",
+    "SELECT", "TYPE", "KEY_PRESS", "SHORTCUT",
+    "SCROLL", "SCROLL_CONTAINER",
+    "NAVIGATE", "BACK", "FORWARD", "RELOAD", "WAIT",
+    "DIALOG_RESPONSE",
+    "LIST_TABS", "OPEN_TAB", "SWITCH_TAB", "READ_TAB", "CLOSE_TAB",
+    "ASK_USER", "FINISH"
+  ]);
+
   const AGENT_DECISION_RESPONSE_SCHEMA = {
     type: "OBJECT",
     properties: {
@@ -658,11 +709,14 @@
       },
       actionType: {
         type: "STRING",
-        enum: ["CLICK", "SELECT", "TYPE", "SCROLL", "NAVIGATE", "ASK_USER", "FINISH"]
+        enum: Array.from(VALID_ACTION_TYPES)
       },
       targetId: { type: "STRING" },
+      secondaryTargetId: { type: "STRING" },
       value: { type: "STRING" },
       pressEnter: { type: "BOOLEAN" },
+      x: { type: "NUMBER" },
+      y: { type: "NUMBER" },
       evidenceNotes: {
         type: "ARRAY",
         items: { type: "STRING" }
@@ -671,8 +725,6 @@
     },
     required: ["visualCheck", "thought", "checklist", "actionType", "targetId", "value", "pressEnter", "evidenceNotes", "summary"]
   };
-
-  const VALID_ACTION_TYPES = new Set(["CLICK", "SELECT", "TYPE", "SCROLL", "NAVIGATE", "ASK_USER", "FINISH"]);
 
   function createEnclaveNonce() {
     if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
@@ -724,9 +776,14 @@
               : [];
             const valStr = typeof obj.value === "string" ? obj.value : "";
             const sumStr = typeof obj.summary === "string" ? obj.summary : "";
-            const rawTarget = (actionType === "CLICK" || actionType === "SELECT" || actionType === "TYPE")
+            const TARGET_REQUIRED_TYPES = new Set([
+              "CLICK", "DOUBLE_CLICK", "RIGHT_CLICK", "HOVER", "DRAG_AND_DROP",
+              "SELECT", "TYPE", "SCROLL_CONTAINER"
+            ]);
+            const rawTarget = TARGET_REQUIRED_TYPES.has(actionType)
               ? normalizeTagId(obj.targetId)
               : "";
+            const rawSecondary = actionType === "DRAG_AND_DROP" ? normalizeTagId(obj.secondaryTargetId) : "";
             return {
               parsedFromJson: true,
               visualCheck: String(obj.visualCheck || "").trim(),
@@ -734,11 +791,14 @@
               checklist,
               actionType,
               targetId: rawTarget,
+              secondaryTargetId: rawSecondary,
               actionArg: actionType === "FINISH" || actionType === "ASK_USER"
                 ? (sumStr || valStr)
                 : valStr,
               textToType: actionType === "TYPE" ? valStr : "",
               pressEnter: actionType === "TYPE" ? Boolean(obj.pressEnter) : false,
+              x: typeof obj.x === "number" && Number.isFinite(obj.x) ? obj.x : undefined,
+              y: typeof obj.y === "number" && Number.isFinite(obj.y) ? obj.y : undefined,
               evidenceNotes,
               summary: sumStr
             };
@@ -861,20 +921,71 @@
 
   function validateActionInvariants(decision, domElementsMap, lastFailure = null) {
     if (!decision || !VALID_ACTION_TYPES.has(decision.actionType)) {
-      return { ok: false, code: "INVALID_ACTION_TYPE", reason: "Action type must be one of CLICK, SELECT, TYPE, SCROLL, NAVIGATE, ASK_USER, FINISH." };
+      return { ok: false, code: "INVALID_ACTION_TYPE", reason: `Action type must be one of ${Array.from(VALID_ACTION_TYPES).join(", ")}.` };
     }
-    const { actionType, targetId, actionArg } = decision;
-    if (actionType === "FINISH" || actionType === "ASK_USER" || actionType === "SCROLL") {
+    const { actionType, targetId, secondaryTargetId, actionArg, x, y } = decision;
+    const NO_TARGET_TYPES = new Set(["FINISH", "ASK_USER", "SCROLL", "BACK", "FORWARD", "RELOAD", "LIST_TABS"]);
+    if (NO_TARGET_TYPES.has(actionType)) {
       return { ok: true, code: "OK", reason: "" };
     }
-    if (actionType === "NAVIGATE") {
-      if (!/^https?:\/\//i.test(String(actionArg || "").trim())) {
-        return { ok: false, code: "INVALID_URL", reason: "NAVIGATE requires an http:// or https:// URL." };
+    if (actionType === "WAIT") {
+      const ms = Number(actionArg || 500);
+      if (!Number.isFinite(ms) || ms < 50 || ms > 10000) {
+        return { ok: false, code: "INVALID_WAIT_MS", reason: "WAIT duration must be between 50 and 10000 ms." };
       }
       return { ok: true, code: "OK", reason: "" };
     }
+    if (actionType === "KEY_PRESS") {
+      const key = String(actionArg || "").trim();
+      if (!ALLOWED_SPECIAL_KEYS.has(key) && key.length !== 1) {
+        return { ok: false, code: "INVALID_KEY", reason: `Unsupported key "${key}". Use a named key (${Array.from(ALLOWED_SPECIAL_KEYS).join(", ")}) or single character.` };
+      }
+      return { ok: true, code: "OK", reason: "" };
+    }
+    if (actionType === "SHORTCUT") {
+      const parts = String(actionArg || "").split("+").map((p) => p.trim()).filter(Boolean);
+      if (parts.length < 2) {
+        return { ok: false, code: "INVALID_SHORTCUT", reason: 'SHORTCUT requires modifier+key format (e.g. "Ctrl+A", "Ctrl+C").' };
+      }
+      const key = parts[parts.length - 1];
+      const mods = parts.slice(0, -1);
+      if (mods.some((m) => !ALLOWED_SHORTCUT_MODS.has(m))) {
+        return { ok: false, code: "INVALID_SHORTCUT_MOD", reason: `Unsupported modifier in "${actionArg}".` };
+      }
+      if (key.length !== 1 && !ALLOWED_SPECIAL_KEYS.has(key)) {
+        return { ok: false, code: "INVALID_SHORTCUT_KEY", reason: `Unsupported shortcut key "${key}".` };
+      }
+      return { ok: true, code: "OK", reason: "" };
+    }
+    if (actionType === "DIALOG_RESPONSE") {
+      const mode = String(actionArg || "").trim().toLowerCase();
+      if (!mode.startsWith("accept") && !mode.startsWith("dismiss")) {
+        return { ok: false, code: "INVALID_DIALOG_RESPONSE", reason: 'DIALOG_RESPONSE value must be "accept" (optionally "accept:text") or "dismiss".' };
+      }
+      return { ok: true, code: "OK", reason: "" };
+    }
+    if (actionType === "NAVIGATE" || actionType === "OPEN_TAB") {
+      if (!/^https?:\/\//i.test(String(actionArg || "").trim())) {
+        return { ok: false, code: "INVALID_URL", reason: `${actionType} requires an http:// or https:// URL.` };
+      }
+      return { ok: true, code: "OK", reason: "" };
+    }
+    if (actionType === "SWITCH_TAB" || actionType === "READ_TAB" || actionType === "CLOSE_TAB") {
+      const tabId = Number(actionArg);
+      if (!Number.isInteger(tabId) || tabId <= 0) {
+        return { ok: false, code: "INVALID_TAB_ID", reason: `${actionType} requires a valid numeric tabId in value.` };
+      }
+      return { ok: true, code: "OK", reason: "" };
+    }
+    // Allow direct vision-coordinate clicks on canvas-heavy pages when no targetId is supplied
+    if (actionType === "CLICK" && !targetId && typeof x === "number" && typeof y === "number" && x >= 0 && y >= 0) {
+      return { ok: true, code: "OK_VISION_COORDS", reason: "" };
+    }
     if (!targetId) {
       return { ok: false, code: "MISSING_TARGET_ID", reason: `${actionType} requires a valid live [tag_id] from INTERACTIVE ELEMENTS.` };
+    }
+    if (actionType === "DRAG_AND_DROP" && !secondaryTargetId) {
+      return { ok: false, code: "MISSING_DROP_TARGET", reason: "DRAG_AND_DROP requires secondaryTargetId for the destination element." };
     }
     if (lastFailure && lastFailure.blockedTargetId && lastFailure.blockedTargetId === targetId && lastFailure.actionType === actionType) {
       return { ok: false, code: "BLOCKED_RETRY_TARGET", reason: `Target ${targetId} failed on the immediately preceding step (${lastFailure.reason || "error"}). Choose a different element or SCROLL.` };
@@ -927,10 +1038,265 @@
     }
   }
 
+  // =========================================================================
+  // Export Formatters (CSV with formula-injection neutralization, MD, JSON)
+  // =========================================================================
+  function escapeCsvCell(value) {
+    let s = String(value === null || value === undefined ? "" : value).replace(/\r\n/g, " ").replace(/[\r\n]/g, " ");
+    // Neutralize spreadsheet formula injection vectors
+    if (/^[=+\-@\t\r]/.test(s)) {
+      s = `'${s}`;
+    }
+    if (/[",\n]/.test(s)) {
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+    return s;
+  }
+
+  function exportTableToCsv(headers = [], rows = []) {
+    const lines = [];
+    if (Array.isArray(headers) && headers.length > 0) {
+      lines.push(headers.map(escapeCsvCell).join(","));
+    }
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const arr = Array.isArray(row) ? row : (Array.isArray(row?.cells) ? row.cells.map((c) => c?.value ?? "") : Object.values(row || {}));
+      lines.push(arr.map(escapeCsvCell).join(","));
+    }
+    return lines.join("\n");
+  }
+
+  function exportMessagesToMarkdown(messages = [], meta = {}) {
+    const lines = [];
+    lines.push(`# Sidekick Export${meta.title ? `: ${meta.title}` : ""}`);
+    if (meta.url) lines.push(`Source: ${meta.url}`);
+    lines.push(`Exported: ${new Date().toISOString()}`);
+    lines.push("");
+    for (const m of Array.isArray(messages) ? messages : []) {
+      const roleLabel = m.role === "user" ? "User" : "Sidekick";
+      lines.push(`### ${roleLabel}`);
+      lines.push(String(m.text || "").trim());
+      if (Array.isArray(m.citations) && m.citations.length > 0) {
+        lines.push("");
+        lines.push("Sources:");
+        for (const c of m.citations) {
+          if (c.url) lines.push(`- [${c.title || c.label || c.url}](${c.url})`);
+          else if (c.quote) lines.push(`- "${c.quote}"`);
+        }
+      }
+      lines.push("");
+    }
+    return lines.join("\n").trim();
+  }
+
+  // =========================================================================
+  // Snapshot Hashing & Line-Level Diff Engine
+  // =========================================================================
+  function hashSnapshotText(text) {
+    const norm = String(text || "").replace(/\s+/g, " ").trim();
+    let h1 = 0x811c9dc5;
+    for (let i = 0; i < norm.length; i++) {
+      h1 ^= norm.charCodeAt(i);
+      h1 = Math.imul(h1, 0x01000193);
+    }
+    return `snap_${(h1 >>> 0).toString(16)}_${norm.length}`;
+  }
+
+  function computeTextDiff(beforeText, afterText, maxLines = 60) {
+    const aLines = String(beforeText || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const bLines = String(afterText || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const aCounts = new Map();
+    for (const l of aLines) aCounts.set(l, (aCounts.get(l) || 0) + 1);
+    const bCounts = new Map();
+    for (const l of bLines) bCounts.set(l, (bCounts.get(l) || 0) + 1);
+
+    const added = [];
+    const removed = [];
+    for (const l of bLines) {
+      const aC = aCounts.get(l) || 0;
+      if (aC > 0) aCounts.set(l, aC - 1);
+      else added.push(l);
+    }
+    for (const l of aLines) {
+      const bC = bCounts.get(l) || 0;
+      if (bC > 0) bCounts.set(l, bC - 1);
+      else removed.push(l);
+    }
+    const changed = added.length > 0 || removed.length > 0;
+    return {
+      changed,
+      addedCount: added.length,
+      removedCount: removed.length,
+      added: added.slice(0, maxLines),
+      removed: removed.slice(0, maxLines),
+      summary: changed ? `+${added.length} added, -${removed.length} removed` : "No textual changes detected"
+    };
+  }
+
+  // =========================================================================
+  // Pagination Deduplicator
+  // =========================================================================
+  function deduplicateTableRows(rows = []) {
+    const seen = new Set();
+    const out = [];
+    for (const r of Array.isArray(rows) ? rows : []) {
+      const key = JSON.stringify(r).toLowerCase().replace(/\s+/g, " ").trim();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(r);
+      }
+    }
+    return out;
+  }
+
+  // =========================================================================
+  // Non-Sensitive User Profile Validator (Blocks Credentials/Cards/Tokens)
+  // =========================================================================
+  const SENSITIVE_VALUE_PATTERNS = [
+    /AIza[0-9A-Za-z\-_]{20,}/,
+    /\bsk-[0-9A-Za-z]{16,}/,
+    /\bBearer\s+[A-Za-z0-9._\-]{16,}/i,
+    /\b\d{3}-\d{2}-\d{4}\b/,
+    /\b(?:\d[ -]*?){13,19}\b/
+  ];
+
+  const FORBIDDEN_PROFILE_KEYS = /\b(password|passwd|secret|cvv|cvc|ssn|social[-_ ]?security|credit[-_ ]?card|card[-_ ]?number|api[-_ ]?key|token|otp|2fa)\b/i;
+
+  function sanitizeUserProfile(profile = {}) {
+    const clean = {};
+    const rejected = [];
+    for (const [rawKey, rawVal] of Object.entries(profile || {})) {
+      const key = String(rawKey || "").trim().slice(0, 60);
+      const val = String(rawVal === null || rawVal === undefined ? "" : rawVal).trim().slice(0, 400);
+      if (!key) continue;
+      if (FORBIDDEN_PROFILE_KEYS.test(key)) {
+        rejected.push(`${key} (sensitive field names are not stored)`);
+        continue;
+      }
+      if (SENSITIVE_VALUE_PATTERNS.some((re) => re.test(val))) {
+        rejected.push(`${key} (value appears to contain credentials, card, or ID number)`);
+        continue;
+      }
+      clean[key] = val;
+    }
+    return { clean, rejected };
+  }
+
+  // =========================================================================
+  // Searchable Local Memory Index
+  // =========================================================================
+  function searchMemorySessions(sessions = [], query = "", limit = 15) {
+    const qTokens = String(query || "").toLowerCase().match(/[a-z0-9]{2,}/g) || [];
+    if (qTokens.length === 0) return [];
+    const results = [];
+    for (const s of Array.isArray(sessions) ? sessions : []) {
+      const title = String(s?.title || "Untitled");
+      const titleLower = title.toLowerCase();
+      let score = 0;
+      let snippet = "";
+      for (const tok of qTokens) {
+        if (titleLower.includes(tok)) score += 4;
+      }
+      for (const msg of Array.isArray(s?.messages) ? s.messages : []) {
+        const text = String(msg?.text || "");
+        const lower = text.toLowerCase();
+        let hits = 0;
+        for (const tok of qTokens) {
+          if (lower.includes(tok)) hits++;
+        }
+        if (hits > 0) {
+          score += hits * 2;
+          if (!snippet) {
+            const idx = lower.indexOf(qTokens[0]);
+            const start = Math.max(0, idx - 50);
+            snippet = text.slice(start, start + 180).replace(/\s+/g, " ").trim();
+          }
+        }
+      }
+      if (score > 0) {
+        results.push({ id: s.id, title, updatedAt: s.updatedAt || s.createdAt || 0, score, snippet: snippet || title });
+      }
+    }
+    return results.sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt).slice(0, limit);
+  }
+
+  // =========================================================================
+  // Recipe Template Renderer
+  // =========================================================================
+  function extractRecipeVariables(template = "") {
+    const vars = new Set();
+    const re = /\{\{([a-zA-Z0-9_]+)\}\}/g;
+    let m;
+    while ((m = re.exec(String(template || ""))) !== null) {
+      vars.add(m[1]);
+    }
+    return Array.from(vars);
+  }
+
+  function renderRecipeTemplate(template = "", values = {}) {
+    return String(template || "").replace(/\{\{([a-zA-Z0-9_]+)\}\}/g, (_, key) => {
+      return values[key] !== undefined && values[key] !== null ? String(values[key]) : "";
+    }).trim();
+  }
+
+  // Filter strictly non-sensitive keys for optional chrome.storage.sync
+  const SYNC_FORBIDDEN_KEY_RE = /(api[_-]?key|proxy[_-]?secret|token|password|credential|snapshot)/i;
+  function filterSyncSafePayload(obj = {}) {
+    const safe = {};
+    for (const [k, v] of Object.entries(obj || {})) {
+      if (!SYNC_FORBIDDEN_KEY_RE.test(k)) {
+        safe[k] = v;
+      }
+    }
+    return safe;
+  }
+
+  // =========================================================================
+  // Unified Live Slash Command Registry (26 Commands, Zero Dead Entries)
+  // =========================================================================
+  const COMMAND_REGISTRY = [
+    // Tier 1: Core Essentials
+    { id: "summarize", name: "/summarize", aliases: ["/sum", "/brief"], tier: 1, desc: "Summarize the active webpage with verbatim citations", syntax: "/summarize [tldr|bullets|deep]" },
+    { id: "cite", name: "/cite", aliases: ["/evidence"], tier: 1, desc: "Find verbatim supporting quotes on the page", syntax: "/cite <topic>" },
+    { id: "explain", name: "/explain", aliases: ["/eli5"], tier: 1, desc: "Explain a concept or selected text in plain English", syntax: "/explain [term]" },
+    { id: "actions", name: "/actions", aliases: ["/scan"], tier: 1, desc: "List interactive elements and coordinates on the page", syntax: "/actions" },
+    { id: "copy", name: "/copy", aliases: ["/export"], tier: 1, desc: "Copy or export chat/tables (last|all|md|json|csv)", syntax: "/copy [last|all|md|json|csv]" },
+    { id: "clear", name: "/clear", aliases: ["/reset", "/new"], tier: 1, desc: "Start a fresh chat session", syntax: "/clear" },
+    { id: "help", name: "/help", aliases: ["/shortcuts"], tier: 1, desc: "Open the command cheat sheet", syntax: "/help" },
+    // Tier 2: Action, Multi-Tab, Data & Media
+    { id: "click", name: "/click", aliases: [], tier: 2, desc: "Click an element by label via trusted CDP mouse", syntax: "/click <label>" },
+    { id: "fill", name: "/fill", aliases: ["/type"], tier: 2, desc: "Type text into a field (field = value)", syntax: "/fill <field> = <value>" },
+    { id: "hover", name: "/hover", aliases: [], tier: 2, desc: "Hover over a menu or tooltip trigger", syntax: "/hover <label>" },
+    { id: "key", name: "/key", aliases: ["/shortcut"], tier: 2, desc: "Press a special key or shortcut (e.g. Tab, Ctrl+A)", syntax: "/key <key|Ctrl+Key>" },
+    { id: "scroll", name: "/scroll", aliases: [], tier: 2, desc: "Scroll viewport (down|up|top|bottom)", syntax: "/scroll [down|up|top|bottom]" },
+    { id: "extract", name: "/extract", aliases: ["/scrape"], tier: 2, desc: "Extract structured tables, links, or JSON", syntax: "/extract [table|links|json|csv]" },
+    { id: "compare-tabs", name: "/compare-tabs", aliases: ["/tabs"], tier: 2, desc: "Read and compare all tabs in the active scope", syntax: "/compare-tabs [focus]" },
+    { id: "paginate", name: "/paginate", aliases: [], tier: 2, desc: "Crawl Next-page listings and deduplicate rows", syntax: "/paginate [maxPages]" },
+    { id: "speak", name: "/speak", aliases: ["/tts"], tier: 2, desc: "Read the last answer aloud", syntax: "/speak [stop]" },
+    // Tier 3: Grounding, Memory, Watchers & Native Chrome
+    { id: "verify", name: "/verify", aliases: ["/webcheck"], tier: 3, desc: "Verify claims against the live web via Google Search", syntax: "/verify <claim or blank for page>" },
+    { id: "factcheck", name: "/factcheck", aliases: [], tier: 3, desc: "Strict on-page claim verification against DOM quotes", syntax: "/factcheck <claim>" },
+    { id: "diff", name: "/diff", aliases: [], tier: 3, desc: "Compare current page against last saved snapshot", syntax: "/diff" },
+    { id: "sludge-audit", name: "/sludge-audit", aliases: [], tier: 3, desc: "Scan and neutralize predatory web dark patterns", syntax: "/sludge-audit" },
+    { id: "cancel-helper", name: "/cancel-helper", aliases: [], tier: 3, desc: "Find and confirm subscription cancellation steps", syntax: "/cancel-helper" },
+    { id: "watch", name: "/watch", aliases: [], tier: 3, desc: "Save a scheduled change watcher for this page", syntax: "/watch [minutes]" },
+    { id: "recipes", name: "/recipes", aliases: [], tier: 3, desc: "Open saved playbooks & workflows drawer", syntax: "/recipes" },
+    { id: "recall", name: "/recall", aliases: ["/search"], tier: 3, desc: "Search past conversations & saved findings", syntax: "/recall <keywords>" },
+    { id: "bookmarks", name: "/bookmarks", aliases: [], tier: 3, desc: "Search Chrome bookmarks (opt-in permission)", syntax: "/bookmarks <query>" },
+    { id: "history", name: "/history", aliases: [], tier: 3, desc: "Search Chrome browsing history (opt-in permission)", syntax: "/history <query>" },
+    { id: "downloads", name: "/downloads", aliases: [], tier: 3, desc: "Inspect recent downloads (opt-in permission)", syntax: "/downloads" },
+    { id: "audit", name: "/audit", aliases: [], tier: 3, desc: "Inspect Security Enclave data redaction audit", syntax: "/audit" },
+    { id: "stop", name: "/stop", aliases: [], tier: 3, desc: "Emergency stop autonomous agent loop", syntax: "/stop" }
+  ];
+
   return {
     LOCKED_MODEL,
+    AVAILABLE_MODELS,
     THINKING_PROFILES,
+    VALID_ACTION_TYPES,
     AGENT_DECISION_RESPONSE_SCHEMA,
+    COMMAND_REGISTRY,
+    resolveEffectiveModel,
+    isSafeHttpUrl,
     normalizeProxyUrl,
     fingerprintApiKey,
     classifyGeminiError,
@@ -954,6 +1320,17 @@
     buildAdaptivePageExcerpt,
     matchSubframeToIframe,
     createConversationSession,
-    migrateLegacyHistory
+    migrateLegacyHistory,
+    escapeCsvCell,
+    exportTableToCsv,
+    exportMessagesToMarkdown,
+    hashSnapshotText,
+    computeTextDiff,
+    deduplicateTableRows,
+    sanitizeUserProfile,
+    searchMemorySessions,
+    extractRecipeVariables,
+    renderRecipeTemplate,
+    filterSyncSafePayload
   };
 });

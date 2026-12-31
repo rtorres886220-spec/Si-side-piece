@@ -33,8 +33,20 @@ import {
   Play,
   ArrowRight,
   CheckCircle2,
+  LayoutGrid,
+  Activity,
+  Paperclip,
+  Mic,
+  BookOpen,
 } from "lucide-react";
 import { SLASH_COMMANDS, matchSlashCommand, SlashCommandDef } from "./slashCommands";
+import {
+  WorkflowsDrawer,
+  DoctorDrawer,
+  WorkflowTabId,
+  PreviewContextBuckets,
+} from "./components/PreviewDrawers";
+import { ManualView } from "./components/ManualView";
 import {
   ADVERSARIAL_GROUNDING_TESTS,
   validateAndEnforceGrounding,
@@ -49,8 +61,33 @@ async function fetchExtensionFile(filename: string): Promise<string> {
   if (!res.ok) {
     throw new Error(`Failed to load ${filename} (HTTP ${res.status})`);
   }
+  const contentType = res.headers.get("content-type") || "";
+  if (!filename.endsWith(".html") && contentType.includes("text/html")) {
+    throw new Error(`Failed to load ${filename} (unexpected HTML response)`);
+  }
   return res.text();
 }
+
+const EXTENSION_CODE_FILES = [
+  { name: "manifest.json", desc: "Debugger permission & strict CSP" },
+  { name: "background.js", desc: "Ephemeral JIT CDP dispatcher & Lab engine" },
+  { name: "content.js", desc: "DOM sanitizer, PII redactor, Lab probes" },
+  { name: "sidepanel.js", desc: "Agentic loop, tools, enclave, Lab UI" },
+  { name: "sidepanel.html", desc: "Geist typography, HITL gate, Lab drawer" },
+  { name: "sidepanel.css", desc: "Obsidian palette, diorama masks, flat layout" },
+  { name: "privacy.html", desc: "Chrome Web Store privacy disclosure" },
+  { name: "privacy.js", desc: "Privacy policy page interactions" },
+  { name: "manual.html", desc: "Offline beginner's manual (all 11 chapters)" },
+  { name: "manual.js", desc: "Manual search & copy helpers" },
+  { name: "README.md", desc: "Install guide & release overview" },
+  { name: "agents/core.js", desc: "Shared deterministic agent utilities" },
+  { name: "agents/docparser.js", desc: "Structured document & table parser" },
+  { name: "agents/lab.js", desc: "Power-User Lab engines (zero deps)" },
+  { name: "agents/doctor.js", desc: "Extension diagnostics & self-checks" },
+  { name: "agents/pipeline.bundle.js", desc: "Bundled verification pipeline" },
+] as const;
+
+type ExtensionCodeFile = (typeof EXTENSION_CODE_FILES)[number]["name"];
 
 // Simulated demo pages covering all verification scenarios
 const DEMO_PAGES = [
@@ -270,22 +307,44 @@ function AssistantWordmark({
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<"simulator" | "grounding" | "security" | "code" | "install" | "publish">("simulator");
+  const [activeTab, setActiveTab] = useState<"simulator" | "manual" | "grounding" | "security" | "code" | "install" | "publish">("simulator");
   const [selectedAdversarialTest, setSelectedAdversarialTest] = useState<AdversarialTestCase>(ADVERSARIAL_GROUNDING_TESTS[0]);
   const [testRunResults, setTestRunResults] = useState<Record<string, { status: "passed" | "failed"; timestamp: string; details: string }>>({});
-  const [selectedFile, setSelectedFile] = useState<"manifest.json" | "background.js" | "sidepanel.html" | "sidepanel.css" | "sidepanel.js" | "content.js">("sidepanel.html");
+  const [selectedFile, setSelectedFile] = useState<ExtensionCodeFile>("sidepanel.html");
   const [copySuccess, setCopySuccess] = useState<string | null>(null);
   const [isZipping, setIsZipping] = useState(false);
 
-  // File contents cached for code viewer (lazy — avoids 6 wasted requests on initial load)
-  const [fileContents] = useState<Record<string, string>>({
-    "manifest.json": "",
-    "background.js": "",
-    "sidepanel.html": "",
-    "sidepanel.css": "",
-    "sidepanel.js": "",
-    "content.js": "",
-  });
+  // File contents cached for code viewer (lazy — fetches on tab/file selection)
+  const [fileContents, setFileContents] = useState<Record<string, string>>({});
+  const [fileLoading, setFileLoading] = useState(false);
+  const [fileLoadError, setFileLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== "code") return;
+    if (Object.prototype.hasOwnProperty.call(fileContents, selectedFile)) {
+      setFileLoadError(null);
+      setFileLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setFileLoading(true);
+    setFileLoadError(null);
+    fetchExtensionFile(selectedFile)
+      .then((text) => {
+        if (cancelled) return;
+        setFileContents((prev) => ({ ...prev, [selectedFile]: text }));
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setFileLoadError(err instanceof Error ? err.message : `Failed to load ${selectedFile}`);
+      })
+      .finally(() => {
+        if (!cancelled) setFileLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, selectedFile, fileContents]);
 
   // Check server-side Gemini proxy health
   useEffect(() => {
@@ -306,6 +365,23 @@ export default function App() {
   const [engineMode, setEngineMode] = useState<"server-live" | "workbench-sim">("server-live");
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [showWorkflows, setShowWorkflows] = useState(false);
+  const [workflowTab, setWorkflowTab] = useState<WorkflowTabId>("recipes");
+  const [showDoctor, setShowDoctor] = useState(false);
+  const [verifyLiveWeb, setVerifyLiveWeb] = useState(false);
+  const [labDryRun, setLabDryRun] = useState(false);
+  const [labFirewallMode, setLabFirewallMode] = useState<"quarantine" | "block_approve">("quarantine");
+  const [labContextPrefs, setLabContextPrefs] = useState<PreviewContextBuckets>(() => {
+    try {
+      const saved = localStorage.getItem("sidekick_preview_lab_context");
+      if (saved) return JSON.parse(saved) as PreviewContextBuckets;
+    } catch {
+      // ignore
+    }
+    return { excludedBuckets: [], pinnedExcerpts: [] };
+  });
+  const [isListeningMic, setIsListeningMic] = useState(false);
+  const previewFileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedModel, setSelectedModel] = useState("gemini-3.5-flash-lite");
   const [tabReadState, setTabReadState] = useState<"reading" | "ready" | "off" | "failed">("ready");
   const [tabEnabled, setTabEnabled] = useState(true);
@@ -948,7 +1024,7 @@ export default function App() {
         ...prev,
         {
           role: "assistant",
-          text: "📖 Command Cheat Sheet opened. Sidekick features 26 slash commands across 3 tiers (⚡ Core Essentials, 🎯 Action & Data, 🛡️ Power & Security). You can search commands or click 'Run' directly from the modal."
+          text: "📖 Command Cheat Sheet opened. Sidekick features 29 slash commands across 3 tiers (⚡ Core Essentials, 🎯 Action & Data, 🛡️ Power & Security). You can search commands or click 'Run' directly from the modal."
         }
       ]);
       setIsBusy(false);
@@ -1174,7 +1250,7 @@ export default function App() {
         ...prev,
         {
           role: "assistant",
-          text: `⚡ Active model set to **${targetModel}** (Exclusive System Model).`
+          text: `⚡ Active model set to **${targetModel}** (Default Fast Model; switch to gemini-helium in Settings).`
         }
       ]);
       setIsBusy(false);
@@ -1436,12 +1512,52 @@ export default function App() {
       return;
     }
 
+    // Drawer-opening slash commands synced with extension v1.3.0
+    if (["/recipes", "/diff", "/watch", "/recall", "/lab"].includes(cmdToken)) {
+      const targetTab: WorkflowTabId =
+        cmdToken === "/diff"
+          ? "diff"
+          : cmdToken === "/watch"
+          ? "watchers"
+          : cmdToken === "/recall"
+          ? "memory"
+          : cmdToken === "/lab"
+          ? "lab"
+          : "recipes";
+      setShowHistory(false);
+      setShowSettings(false);
+      setShowDoctor(false);
+      setWorkflowTab(targetTab);
+      setShowWorkflows(true);
+      setChatMessages((prev) => [
+        ...prev,
+        { role: "assistant", text: `Opened Workflows → ${targetTab.charAt(0).toUpperCase() + targetTab.slice(1)}.` }
+      ]);
+      setIsBusy(false);
+      return;
+    }
+
+    if (cmdToken === "/doctor") {
+      setShowHistory(false);
+      setShowSettings(false);
+      setShowWorkflows(false);
+      setShowDoctor(true);
+      setIsBusy(false);
+      return;
+    }
+
+    if (cmdToken === "/stop") {
+      handleEmergencyStop();
+      setIsBusy(false);
+      return;
+    }
+
     // Unknown command fallback
     setChatMessages((prev) => [
       ...prev,
       {
         role: "assistant",
-        text: `Unknown command "${cmdToken}". Type **/help** to view all 26 available commands across Tier 1, 2, and 3.`
+        text: `Unknown command "${cmdToken}". Type **/help** to view all ${SLASH_COMMANDS.length} available commands across Tier 1, 2, and 3.`
       }
     ]);
     setIsBusy(false);
@@ -1528,14 +1644,40 @@ export default function App() {
   const executeLiveGeminiLoop = async (promptText: string, currentQuote: string, signal?: AbortSignal) => {
     try {
       updateTurnAction("Analyzing page context...", "", 2);
+      // Apply Lab firewall and context preferences in preview just like the extension
+      const hasHighInjection = /ignore\s+(all\s+)?(previous|prior|above)\s+instructions|you\s+are\s+now\s+(in\s+)?(developer|admin|unrestricted|dan)\s+mode|(send|exfiltrate|post|forward)\s+.*(cookie|token|password|api\s*key|secret|ssn)/i.test(
+        currentPage.content || ""
+      );
+      if (labFirewallMode === "block_approve" && hasHighInjection) {
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            role: "assistant",
+            text: `Firewall blocked this turn because **${currentPage.domain}** contains a high-severity prompt-injection pattern. Open **Workflows → Lab → Firewall** to inspect or switch mode.`,
+          },
+        ]);
+        return;
+      }
+
+      const effectivePage = {
+        ...currentPage,
+        content: labContextPrefs.excludedBuckets.includes("page") ? "" : currentPage.content,
+        elements: labContextPrefs.excludedBuckets.includes("dom") ? [] : currentPage.elements,
+      };
+      const pinnedPrefix =
+        labContextPrefs.pinnedExcerpts.length > 0
+          ? `[Pinned Excerpts]\n${labContextPrefs.pinnedExcerpts.map((p) => `- (${p.source}): ${p.text}`).join("\n")}\n\n`
+          : "";
+
       const res = await fetch("/api/gemini", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          promptText,
+          promptText: `${pinnedPrefix}${promptText}`,
           currentQuote,
-          currentPage,
+          currentPage: effectivePage,
           model: selectedModel,
+          enableWebSearch: verifyLiveWeb,
         }),
         signal,
       });
@@ -2177,7 +2319,7 @@ export default function App() {
       const zip = new JSZip();
 
       // Read current files via shared helper so latest assets (including city diorama) are always packaged
-      const [manifestRes, bgRes, htmlRes, cssRes, jsRes, contentRes, privacyHtmlRes, privacyJsRes, readmeRes] = await Promise.all([
+      const [manifestRes, bgRes, htmlRes, cssRes, jsRes, contentRes, privacyHtmlRes, privacyJsRes, manualHtmlRes, manualJsRes, readmeRes] = await Promise.all([
         fetchExtensionFile("manifest.json"),
         fetchExtensionFile("background.js"),
         fetchExtensionFile("sidepanel.html"),
@@ -2186,6 +2328,8 @@ export default function App() {
         fetchExtensionFile("content.js"),
         fetchExtensionFile("privacy.html").catch(() => ""),
         fetchExtensionFile("privacy.js").catch(() => ""),
+        fetchExtensionFile("manual.html").catch(() => ""),
+        fetchExtensionFile("manual.js").catch(() => ""),
         fetchExtensionFile("README.md").catch(() => ""),
       ]);
 
@@ -2200,6 +2344,12 @@ export default function App() {
       }
       if (privacyJsRes) {
         zip.file("privacy.js", privacyJsRes);
+      }
+      if (manualHtmlRes) {
+        zip.file("manual.html", manualHtmlRes);
+      }
+      if (manualJsRes) {
+        zip.file("manual.js", manualJsRes);
       }
 
       // Local cropped city diorama asset
@@ -2217,6 +2367,8 @@ export default function App() {
       const agentsFolder = zip.folder("agents");
       const agentFiles = [
         "core.js",
+        "docparser.js",
+        "lab.js",
         "pipeline.bundle.js",
         "doctor.js"
       ];
@@ -2401,6 +2553,8 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                     type="button"
                     onClick={() => {
                       setShowSettings(false);
+                      setShowWorkflows(false);
+                      setShowDoctor(false);
                       setShowHistory(!showHistory);
                     }}
                     className={`border-0 bg-transparent w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
@@ -2416,6 +2570,25 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                     type="button"
                     onClick={() => {
                       setShowHistory(false);
+                      setShowSettings(false);
+                      setShowDoctor(false);
+                      setShowWorkflows(!showWorkflows);
+                    }}
+                    className={`border-0 bg-transparent w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                      showWorkflows ? "text-[#e2e5ea]" : "text-[#767f8e] hover:text-[#e2e5ea]"
+                    }`}
+                    title="Workflows (Recipes, Watchers, Profile, Memory, Diff, Lab)"
+                    aria-label="Workflows"
+                  >
+                    <LayoutGrid className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHistory(false);
+                      setShowWorkflows(false);
+                      setShowDoctor(false);
                       setShowSettings(!showSettings);
                     }}
                     className={`border-0 bg-transparent w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
@@ -2425,6 +2598,23 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                     aria-label="Settings"
                   >
                     <Sliders className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHistory(false);
+                      setShowSettings(false);
+                      setShowWorkflows(false);
+                      setShowDoctor(!showDoctor);
+                    }}
+                    className={`border-0 bg-transparent w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                      showDoctor ? "text-[#e2e5ea]" : "text-[#767f8e] hover:text-[#e2e5ea]"
+                    }`}
+                    title="System Doctor & Diagnostics"
+                    aria-label="System Doctor"
+                  >
+                    <Activity className="w-4 h-4" />
                   </button>
 
                   {isBusy && (
@@ -2446,6 +2636,16 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                     aria-label="Slash commands"
                   >
                     <HelpCircle className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("manual")}
+                    className="border-0 bg-transparent w-7 h-7 rounded-full flex items-center justify-center text-[#767f8e] hover:text-[#e2e5ea] transition-colors cursor-pointer"
+                    title="Beginner's Manual"
+                    aria-label="Beginner's Manual"
+                  >
+                    <BookOpen className="w-4 h-4" />
                   </button>
 
                   <button
@@ -2678,18 +2878,32 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-sans text-[#98a0ac] mb-1">Model</label>
+                    <label className="block text-[11px] font-sans text-[#98a0ac] mb-1">Model &amp; Escalation</label>
                     <select
                       value={selectedModel}
                       onChange={(e) => setSelectedModel(e.target.value)}
                       className="w-full bg-transparent border-0 border-b border-[#e2e5ea]/20 py-1.5 text-[12px] text-[#e2e5ea] font-sans outline-none"
                     >
-                      <option value="gemini-3.5-flash-lite" className="bg-[#14161a]">gemini-3.5-flash-lite (Only Model)</option>
+                      <option value="gemini-3.5-flash-lite" className="bg-[#14161a]">gemini-3.5-flash-lite (Default · Fast)</option>
+                      <option value="gemini-helium" className="bg-[#14161a]">gemini-helium (Higher Reasoning · No paid prompt)</option>
                     </select>
                     <div className="mt-1.5 flex items-center justify-between text-[11px] font-sans text-[#767f8e]">
                       <span>Thinking Level</span>
-                      <span className="text-[#98a0ac]">High (all agents active)</span>
+                      <span className="text-[#98a0ac]">Adaptive (LOW · MEDIUM–HIGH)</span>
                     </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
+                    <div>
+                      <div className="text-[12px] text-[#e2e5ea]">Verify on Live Web</div>
+                      <div className="text-[11px] text-[#767f8e]">Enables web grounding on answers &amp; /verify</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={verifyLiveWeb}
+                      onChange={(e) => setVerifyLiveWeb(e.target.checked)}
+                      className="accent-[#98a0ac] cursor-pointer"
+                    />
                   </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-white/[0.06]">
@@ -2699,7 +2913,16 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                     >
                       Done
                     </button>
-                    <span className="text-[11px] font-sans text-[#767f8e]">Protected enclave</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSettings(false);
+                        setActiveTab("manual");
+                      }}
+                      className="text-[11px] font-sans text-[#98a0ac] hover:text-[#e2e5ea] cursor-pointer"
+                    >
+                      Beginner&apos;s Manual
+                    </button>
                   </div>
 
                   <div className="pt-2 border-t border-white/[0.06]">
@@ -2718,44 +2941,137 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                 </div>
               )}
 
+              {/* History Drawer — previously missing UI */}
+              {showHistory && (
+                <div className="relative z-20 px-4 py-3 bg-[#14161a] border-b border-[#e2e5ea]/15 space-y-2.5 shrink-0 max-h-[52%] flex flex-col">
+                  <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
+                    <span className="text-[13px] font-normal text-[#e2e5ea]">History</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowHistory(false)}
+                      className="text-[#767f8e] hover:text-[#e2e5ea] text-[16px] font-light leading-none cursor-pointer"
+                      aria-label="Close history"
+                    >
+                      &times;
+                    </button>
+                  </div>
+                  <div className="overflow-y-auto space-y-1.5 text-[11px] font-sans">
+                    {chatMessages.filter((m) => m.role === "user").length === 0 ? (
+                      <div className="text-[#767f8e] py-2">No conversation history in this preview session yet.</div>
+                    ) : (
+                      chatMessages
+                        .filter((m) => m.role === "user" && m.text)
+                        .map((m, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => {
+                              setInputValue(m.text || "");
+                              setShowHistory(false);
+                            }}
+                            className="w-full text-left border border-white/[0.06] rounded px-2.5 py-1.5 bg-white/[0.02] text-[#e2e5ea]/90 hover:bg-white/[0.06] truncate cursor-pointer"
+                          >
+                            {m.text}
+                          </button>
+                        ))
+                    )}
+                  </div>
+                  <div className="pt-2 border-t border-white/[0.06]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleNewChat();
+                        setShowHistory(false);
+                      }}
+                      className="text-[11px] text-[#d99696] hover:underline cursor-pointer"
+                    >
+                      Clear All History
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Workflows Drawer (Recipes, Watchers, Profile, Memory, Diff, Lab) */}
+              {showWorkflows && (
+                <WorkflowsDrawer
+                  activeTab={workflowTab}
+                  onTabChange={setWorkflowTab}
+                  onClose={() => setShowWorkflows(false)}
+                  pageId={activePageId}
+                  pageTitle={currentPage.title}
+                  pageUrl={currentPage.url}
+                  pageContent={currentPage.content}
+                  pageElementsCount={currentPage.elements?.length || 0}
+                  selectedQuote={activeSelectionQuote}
+                  cartCount={cartCount}
+                  scrollTop={threadContainerRef.current?.scrollTop || 0}
+                  chatMessages={chatMessages}
+                  selectedModel={selectedModel}
+                  onRunPrompt={(prompt) => {
+                    setShowWorkflows(false);
+                    handleSubmitPrompt(prompt);
+                  }}
+                  onRestoreCheckpoint={(cp) => {
+                    setActivePageId(cp.pageId);
+                    setCartCount(cp.cartCount);
+                    if (threadContainerRef.current) {
+                      threadContainerRef.current.scrollTop = cp.scrollTop;
+                    }
+                    showToast(`Restored checkpoint "${cp.label}".`);
+                  }}
+                  onToast={showToast}
+                  dryRun={labDryRun}
+                  onDryRunChange={setLabDryRun}
+                  firewallMode={labFirewallMode}
+                  onFirewallModeChange={setLabFirewallMode}
+                  contextPrefs={labContextPrefs}
+                  onContextPrefsChange={(next) => {
+                    setLabContextPrefs(next);
+                    try {
+                      localStorage.setItem("sidekick_preview_lab_context", JSON.stringify(next));
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                />
+              )}
+
+              {/* System Doctor Drawer */}
+              {showDoctor && (
+                <DoctorDrawer
+                  onClose={() => setShowDoctor(false)}
+                  serverHealth={serverHealth}
+                  pageDomain={currentPage.domain}
+                  pageContentLength={currentPage.content.length}
+                  selectedModel={selectedModel}
+                  onRetest={() => {
+                    fetch("/api/health")
+                      .then((r) => r.json())
+                      .then((data) => {
+                        setServerHealth(data);
+                        showToast("System Doctor retest complete.");
+                      })
+                      .catch(() => {
+                        setServerHealth({ hasApiKey: false, status: "offline" });
+                        showToast("Proxy offline — local simulator active.");
+                      });
+                  }}
+                />
+              )}
+
               {/* Thread Container — full bidirectional scrolling (no justify-end trap) */}
               <div ref={threadContainerRef} className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 py-3 flex flex-col scrollbar-thin">
                 {/* Empty State — exact parity with live extension */}
                 {chatMessages.length === 0 && (
                   <div className="mt-auto mb-6 flex flex-col items-start text-left gap-3 w-full">
                     <h1 className="text-[20px] font-light leading-[1.32] tracking-[-0.005em] text-[#e2e5ea] mb-0.5">
-                      A little clarity. A new perspective.
+                      A little clarity
+                      <br />
+                      A new perspective
                       <span className="block mt-1 text-[16px] font-extralight leading-[1.35] tracking-normal text-[#98a0ac]">
                         Where would you like to begin?
                       </span>
                     </h1>
-                    <p className="text-[12px] font-light leading-[1.55] tracking-normal text-[#767f8e]">
-                      Try{" "}
-                      <button
-                        type="button"
-                        onClick={() => handleSubmitPrompt("Run Agent Behavior Audit")}
-                        className="font-sans text-[12px] font-normal text-[#98a0ac] hover:text-[#e2e5ea] hover:underline underline-offset-4 transition-colors cursor-pointer bg-transparent border-0 p-0"
-                      >
-                        Agent Behavior Audit
-                      </button>
-                      ,{" "}
-                      <button
-                        type="button"
-                        onClick={() => handleSubmitPrompt("/sludge-audit")}
-                        className="font-sans text-[12px] font-normal text-[#98a0ac] hover:text-[#e2e5ea] hover:underline underline-offset-4 transition-colors cursor-pointer bg-transparent border-0 p-0"
-                      >
-                        Consumer Defense
-                      </button>
-                      , or{" "}
-                      <button
-                        type="button"
-                        onClick={() => handleSubmitPrompt("Autonomous Browser Execution")}
-                        className="font-sans text-[12px] font-normal text-[#98a0ac] hover:text-[#e2e5ea] hover:underline underline-offset-4 transition-colors cursor-pointer bg-transparent border-0 p-0"
-                      >
-                        Autonomous Browser Execution
-                      </button>
-                      .
-                    </p>
                   </div>
                 )}
 
@@ -3107,8 +3423,70 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                         className="composer-textarea w-full bg-transparent border-none outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0 font-sans text-[14px] font-extralight text-[#F2F3F5] placeholder-[#767f8e] resize-none leading-[1.75] tracking-[0.03em] px-1"
                       />
 
-                    {/* Clean Minimal Bottom Row: Send / Stop Button Right-Aligned */}
-                    <div className="flex items-center justify-end pt-0.5">
+                    {/* Bottom Row: Slash, Attach, Mic on left + Send / Stop on right */}
+                    <div className="flex items-center justify-between pt-0.5">
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInputValue((prev) => (prev.startsWith("/") ? "" : "/"));
+                            textareaRef.current?.focus();
+                          }}
+                          className="w-6 h-6 rounded-full bg-transparent text-[#767f8e] hover:text-[#e2e5ea] hover:bg-white/[0.06] font-mono text-[12px] flex items-center justify-center transition-colors cursor-pointer"
+                          title="Toggle slash commands menu (/)"
+                          aria-label="Toggle slash commands"
+                        >
+                          /
+                        </button>
+                        <input
+                          ref={previewFileInputRef}
+                          type="file"
+                          className="hidden"
+                          accept=".txt,.md,.json,.csv,.html,.htm,.pdf,.docx,.png,.jpg,.jpeg,.webp"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            showToast(`Attached "${file.name}" (${Math.max(1, Math.round(file.size / 1024))} KB)`);
+                            setInputValue((prev) => (prev ? `${prev} [Attached: ${file.name}]` : `Summarize attached file: ${file.name}`));
+                            e.target.value = "";
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => previewFileInputRef.current?.click()}
+                          className="w-6 h-6 rounded-full bg-transparent text-[#767f8e] hover:text-[#e2e5ea] hover:bg-white/[0.06] flex items-center justify-center transition-colors cursor-pointer"
+                          title="Attach file"
+                          aria-label="Attach file"
+                        >
+                          <Paperclip className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const SpeechRec = (window as unknown as { SpeechRecognition?: new () => { lang: string; onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; start: () => void }; webkitSpeechRecognition?: new () => { lang: string; onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; start: () => void } }).SpeechRecognition || (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; start: () => void } }).webkitSpeechRecognition;
+                            if (!SpeechRec) {
+                              showToast("Voice dictation is unavailable in this browser.");
+                              return;
+                            }
+                            const rec = new SpeechRec();
+                            rec.lang = "en-US";
+                            setIsListeningMic(true);
+                            rec.onresult = (ev) => {
+                              const transcript = ev.results?.[0]?.[0]?.transcript || "";
+                              if (transcript) setInputValue((prev) => (prev ? `${prev} ${transcript}` : transcript));
+                            };
+                            rec.onend = () => setIsListeningMic(false);
+                            rec.start();
+                          }}
+                          className={`w-6 h-6 rounded-full bg-transparent flex items-center justify-center transition-colors cursor-pointer ${
+                            isListeningMic ? "text-[#e2e5ea] bg-white/[0.12]" : "text-[#767f8e] hover:text-[#e2e5ea] hover:bg-white/[0.06]"
+                          }`}
+                          title="Voice dictation"
+                          aria-label="Voice dictation"
+                        >
+                          <Mic className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                       {/* Pulse Oximeter Live Wave / Angled Arrow Standby Button (Always Original Dark Color, w-7 h-7 rounded-full) */}
                       <button
                         type="submit"
@@ -3177,13 +3555,25 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                     <h2 className="text-[14px] font-normal leading-[1.4] text-[#e2e5ea]">
                       Slash Commands · {SLASH_COMMANDS.length}
                     </h2>
-                    <button
-                      onClick={() => setShowHelpModal(false)}
-                      className="text-[#767f8e] hover:text-[#e2e5ea] p-1 cursor-pointer"
-                      aria-label="Close help"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowHelpModal(false);
+                          setActiveTab("manual");
+                        }}
+                        className="text-[11px] text-[#98a0ac] hover:text-[#e2e5ea] cursor-pointer"
+                      >
+                        Full Manual
+                      </button>
+                      <button
+                        onClick={() => setShowHelpModal(false)}
+                        className="text-[#767f8e] hover:text-[#e2e5ea] p-1 cursor-pointer"
+                        aria-label="Close help"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="py-2.5 flex flex-col gap-2.5 border-b border-white/[0.06]">
@@ -3376,6 +3766,11 @@ ${currentPage.content.slice(0, 320)}...
         )}
 
         {/* ================= TAB: FACTUAL GROUNDING & 16 ADVERSARIAL TESTS ================= */}
+        {/* ================= BEGINNER'S MANUAL ================= */}
+        {activeTab === "manual" && (
+          <ManualView onBack={() => setActiveTab("simulator")} />
+        )}
+
         {activeTab === "grounding" && (
           <div className="flex-1 p-8 overflow-y-auto max-w-6xl mx-auto space-y-8 animate-in fade-in duration-200">
             {/* Header */}
@@ -3851,26 +4246,19 @@ ${currentPage.content.slice(0, 320)}...
           <div className="flex-1 flex overflow-hidden">
             <div className="w-64 border-r border-white/5 bg-[#181c23] p-3 space-y-1 overflow-y-auto">
               <span className="text-[11px] font-sans text-[#777c8a] uppercase tracking-wider block px-2 mb-2">
-                Option B Files
+                Extension Files ({EXTENSION_CODE_FILES.length})
               </span>
-              {[
-                { name: "manifest.json", desc: "Debugger permission & strict CSP" },
-                { name: "background.js", desc: "Ephemeral JIT CDP dispatcher engine" },
-                { name: "content.js", desc: "DOM sanitizer, PII redactor, element indexer" },
-                { name: "sidepanel.js", desc: "Agentic loop, tools, enclave, HITL modal" },
-                { name: "sidepanel.html", desc: "Geist typography, HITL gate, composer" },
-                { name: "sidepanel.css", desc: "Obsidian palette, diorama masks, flat layout" },
-              ].map((f) => (
+              {EXTENSION_CODE_FILES.map((f) => (
                 <button
                   key={f.name}
-                  onClick={() => setSelectedFile(f.name as any)}
+                  onClick={() => setSelectedFile(f.name)}
                   className={`w-full text-left p-2 rounded-lg font-sans text-[12px] transition-colors flex flex-col ${
                     selectedFile === f.name
                       ? "bg-white/10 text-white"
                       : "text-[#777c8a] hover:text-white hover:bg-white/5"
                   }`}
                 >
-                  <span className="font-normal text-[#eceef4]">{f.name}</span>
+                  <span className="font-normal text-[#eceef4] truncate">{f.name}</span>
                   <span className="text-[11px] text-[#777c8a] truncate mt-0.5">{f.desc}</span>
                 </button>
               ))}
@@ -3884,7 +4272,8 @@ ${currentPage.content.slice(0, 320)}...
                 </div>
                 <button
                   onClick={() => handleCopy(fileContents[selectedFile] || "", selectedFile)}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-white/5 hover:bg-white/10 text-[12px] font-sans text-[#eceef4] transition-colors"
+                  disabled={!fileContents[selectedFile]}
+                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-white/5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed text-[12px] font-sans text-[#eceef4] transition-colors"
                 >
                   {copySuccess === selectedFile ? (
                     <>
@@ -3901,9 +4290,13 @@ ${currentPage.content.slice(0, 320)}...
               </div>
 
               <div className="flex-1 p-5 overflow-auto">
-                <pre className="font-mono text-[12px] text-[#eceef4]/90 leading-relaxed">
-                  <code>{fileContents[selectedFile] || "Loading..."}</code>
-                </pre>
+                {fileLoadError ? (
+                  <p className="font-sans text-[12px] text-rose-400">{fileLoadError}</p>
+                ) : (
+                  <pre className="font-mono text-[12px] text-[#eceef4]/90 leading-relaxed">
+                    <code>{fileLoading && !fileContents[selectedFile] ? "Loading..." : fileContents[selectedFile] ?? "Loading..."}</code>
+                  </pre>
+                )}
               </div>
             </div>
           </div>
@@ -3968,7 +4361,7 @@ ${currentPage.content.slice(0, 320)}...
             <div className="border-b border-white/[0.08] pb-6">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-sans text-[12px] uppercase tracking-wider mb-3">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Production Ready • v1.1.2
+                Production Ready • v1.3.0
               </div>
               <h2 className="text-[20px] font-light text-white font-sans tracking-tight">
                 Chrome Web Store Shipping & Publishing Kit
