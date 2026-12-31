@@ -1505,9 +1505,246 @@ class AutonomousAgentEngine {
       screenshotStatus: "OK",
       pauseReason: null,
       pendingApproval: null,
+      planLedger: null,
+      pendingQuestion: null,
+      unconfirmedSteps: [],
+      completionAudit: null,
       resultSummary: null,
       error: null
     };
+  }
+
+  async captureTabStateSnapshot(selector = "", frameId = 0) {
+    let snap = null;
+    try {
+      snap = await new Promise((res) => {
+        const timer = setTimeout(() => res(null), 900);
+        try {
+          chrome.tabs.sendMessage(
+            this.tabId,
+            { action: "capturePreState", selector },
+            { frameId: frameId || 0 },
+            (r) => {
+              clearTimeout(timer);
+              res(chrome.runtime.lastError ? null : (r?.state || null));
+            }
+          );
+        } catch {
+          clearTimeout(timer);
+          res(null);
+        }
+      });
+    } catch {}
+    if (!snap && this.tabId) {
+      try {
+        const tab = await chrome.tabs.get(this.tabId);
+        snap = { url: tab?.url || "", title: tab?.title || "", mutationVersion: 0, scrollX: 0, scrollY: 0 };
+      } catch {}
+    }
+    return snap;
+  }
+
+  async waitForTabSettled(frameId = 0, timeoutMs = 1000) {
+    await new Promise((res) => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; res(); } };
+      const timer = setTimeout(finish, timeoutMs + 250);
+      try {
+        chrome.tabs.sendMessage(
+          this.tabId,
+          { action: "WAIT_FOR_PAGE_SETTLED", timeoutMs },
+          { frameId: frameId || 0 },
+          () => {
+            clearTimeout(timer);
+            finish();
+          }
+        );
+      } catch {
+        clearTimeout(timer);
+        setTimeout(finish, 150);
+      }
+    });
+  }
+
+  async verifyTabPostState(cdpAction, selector, preState, expectedPostcondition, frameId = 0) {
+    try {
+      return await new Promise((res) => {
+        const timer = setTimeout(() => res(null), 1200);
+        try {
+          chrome.tabs.sendMessage(
+            this.tabId,
+            {
+              action: "verifyPostState",
+              cdpAction,
+              selector,
+              preState,
+              expectedPostcondition: expectedPostcondition || null
+            },
+            { frameId: frameId || 0 },
+            (r) => {
+              clearTimeout(timer);
+              res(chrome.runtime.lastError ? null : (r?.result || null));
+            }
+          );
+        } catch {
+          clearTimeout(timer);
+          res(null);
+        }
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  async readTabElementValue(selector, frameId = 0) {
+    try {
+      return await new Promise((res) => {
+        const timer = setTimeout(() => res(null), 900);
+        try {
+          chrome.tabs.sendMessage(
+            this.tabId,
+            { action: "READ_ELEMENT_VALUE", selector },
+            { frameId: frameId || 0 },
+            (r) => {
+              clearTimeout(timer);
+              res(chrome.runtime.lastError ? null : r);
+            }
+          );
+        } catch {
+          clearTimeout(timer);
+          res(null);
+        }
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  syncChecklistFromLedger() {
+    if (!this.planLedger || !Array.isArray(this.planLedger.steps)) return;
+    this.state.planLedger = this.planLedger;
+    this.state.pendingQuestion = this.planLedger.pendingQuestion || null;
+    this.state.checklist = this.planLedger.steps.map((s) => ({
+      id: s.id,
+      text: s.description,
+      status: s.status === "verified" ? "done" : (s.status === "in_progress" || s.status === "checking" ? "in_progress" : s.status),
+      reason: s.verificationReason || ""
+    }));
+  }
+
+  async pauseWithQuestion(questionObj) {
+    const pq = {
+      question: questionObj.question || "Additional information is needed to continue.",
+      reasonCode: questionObj.reasonCode || "model_ask",
+      options: Array.isArray(questionObj.options) ? questionObj.options.slice(0, 4) : [],
+      stepId: questionObj.stepId || (Pipeline && this.planLedger ? Pipeline.getActiveStep(this.planLedger)?.id || null : null),
+      askedAt: Date.now()
+    };
+    if (this.planLedger) {
+      this.planLedger = {
+        ...this.planLedger,
+        pendingQuestion: pq,
+        steps: this.planLedger.steps.map((s) =>
+          s.id === pq.stepId ? { ...s, status: "needs_user", verificationReason: pq.question } : s
+        )
+      };
+      this.syncChecklistFromLedger();
+    }
+    this.state.status = "PAUSED_FOR_USER";
+    this.state.pauseReason = pq.question;
+    this.state.pendingQuestion = pq;
+    this.state.currentThought = pq.question;
+    this.addLog("warn", `Paused for user: ${pq.question}`);
+    stopLoopKeepAlive();
+    await this.persistState();
+  }
+
+  async ensurePlanLedger(domData, signal) {
+    if (this.planLedger && Array.isArray(this.planLedger.steps) && this.planLedger.steps.length > 0) {
+      return this.planLedger;
+    }
+    if (!Pipeline) return null;
+
+    const objective = String(this.state.objective || "").trim();
+    const isMulti = Pipeline.isMultiStepRequest(objective);
+    let proposedSteps = null;
+
+    if (isMulti && !signal?.aborted) {
+      try {
+        const planNonce = Core ? Core.createEnclaveNonce() : "plan_enclave";
+        const planPrompt = `Break the USER OBJECTIVE into 2-7 minimal, verifiable execution steps grounded in the current page context.
+Output ONLY JSON matching: {"steps":[{"description":"...","requiresUserInfo":false,"precondition":{"requiredElementHint":"","urlIncludes":"","requiredUserInfo":""},"expectedPostcondition":{"type":"dom_mutated|text_value|dropdown_selected|checkbox_state|scroll_changed|navigation|element_present|evidence_captured","expectedText":"","expectedLabel":""}}]}
+
+USER OBJECTIVE: ${objective}
+CURRENT PAGE TITLE: ${domData?.title || "Untitled"}
+CURRENT PAGE URL: ${domData?.url || ""}
+${Core ? Core.wrapUntrustedContent("INTERACTIVE_ELEMENTS", (domData?.elementsSummary || "").slice(0, 3000), planNonce) : ""}`;
+        const rawPlan = await geminiClient.executeInference(
+          planPrompt,
+          "You are a concise task planner. Return valid JSON only. Mark requiresUserInfo=true if any required personal detail, credential, or ambiguous choice is missing from the request.",
+          {
+            role: "action",
+            temperature: 0.0,
+            thinkingLevel: "LOW",
+            maxOutputTokens: 1200,
+            responseMimeType: "application/json",
+            signal
+          }
+        );
+        const cleaned = String(rawPlan || "").replace(/^```json\s*/i, "").replace(/\s*```$/, "").trim();
+        const parsedPlan = JSON.parse(cleaned);
+        if (Array.isArray(parsedPlan?.steps) && parsedPlan.steps.length > 0) {
+          proposedSteps = parsedPlan.steps;
+        }
+      } catch {}
+    }
+
+    this.planLedger = Pipeline.createPlanLedger(objective, proposedSteps || undefined);
+    this.syncChecklistFromLedger();
+    await this.persistState();
+    return this.planLedger;
+  }
+
+  evaluateAndRecordAction(actionType, verifyInput) {
+    if (!Pipeline) return { verified: true, outcome: "unverified", reason: "Pipeline unavailable", shouldPause: false };
+    const activeStep = this.planLedger ? Pipeline.getActiveStep(this.planLedger) : null;
+    const verification = Pipeline.evaluatePostActionVerification({
+      ...verifyInput,
+      actionType,
+      expectedPostcondition: verifyInput.expectedPostcondition || activeStep?.expectedPostcondition || null
+    });
+
+    if (this.planLedger && activeStep) {
+      const rec = Pipeline.recordStepVerification(this.planLedger, activeStep.id, verification, {
+        pauseOnDoubleFail: true,
+        actionType
+      });
+      this.planLedger = rec.ledger;
+      this.syncChecklistFromLedger();
+      return { ...verification, shouldPause: rec.shouldPause, question: rec.question };
+    }
+    return { ...verification, shouldPause: false, question: null };
+  }
+
+  async replyToPendingQuestion(answerText, skipped = false) {
+    if (!Pipeline || !this.planLedger) {
+      return await this.resume(50);
+    }
+    this.planLedger = Pipeline.applyUserClarification(this.planLedger, answerText, skipped);
+    this.syncChecklistFromLedger();
+    this.state.pendingQuestion = null;
+    this.state.pauseReason = null;
+    if (!skipped && answerText) {
+      this.workingMemory = Core
+        ? Core.updateWorkingMemory(this.workingMemory, { evidenceNotes: [`User confirmed: ${String(answerText).trim()}`] })
+        : this.workingMemory;
+      this.addLog("info", `User replied: "${String(answerText).trim().slice(0, 100)}"`);
+    } else {
+      this.addLog("warn", "User skipped blocked step; marked unconfirmed.");
+    }
+    this.lastActionFailure = null;
+    await this.persistState();
+    return await this.resume(50);
   }
 
   isStaleRun(myRunId, signal) {
@@ -1549,6 +1786,7 @@ class AutonomousAgentEngine {
       this.runId = Number(saved.runId) || 0;
       this.actionHistory = Array.isArray(saved.actionHistory) ? saved.actionHistory : [];
       this.lastActionFailure = saved.lastActionFailure || null;
+      this.planLedger = saved.planLedger || null;
 
       // Validate tab still exists for pending approval or resumable runs
       let tabExists = false;
@@ -1762,6 +2000,7 @@ class AutonomousAgentEngine {
     if (this.runId !== myRunId) return;
 
     this.workingMemory = Core ? Core.createWorkingMemory(prompt) : { goal: prompt, plan: [], scratchpad: [], visitedUrls: [], lastFailure: null, blockedTargetId: null, domDelta: "Initial step" };
+    this.planLedger = null;
     this.prevDomSnapshot = null;
     this.lastActionType = "";
     this.state = {
@@ -1773,19 +2012,21 @@ class AutonomousAgentEngine {
       maxSteps: 50,
       startTime: Date.now(),
       elapsedMs: 0,
-      checklist: [
-        { id: "c1", text: "Analyze active page and identify interactive controls", status: "in_progress" }
-      ],
+      checklist: [],
       completedMilestones: [],
       historySignatures: [],
       screenshotStatus: "OK",
       pauseReason: null,
-      currentThought: "Extracting DOM snapshot and interactive element catalog…",
+      currentThought: "Checking page context and planning steps…",
       logs: [
         { timestamp: Date.now(), type: "info", text: `Autonomous session started: "${prompt}"` }
       ],
       rateLimitNotice: null,
       pendingApproval: null,
+      planLedger: null,
+      pendingQuestion: null,
+      unconfirmedSteps: [],
+      completionAudit: null,
       resultSummary: null,
       error: null
     };
@@ -1931,9 +2172,57 @@ ACTION ENUM RULES:
           ? this.actionHistory.slice(-6).map(h => `Step ${h.step}: ${h.actionType} on ${h.targetId} -> Outcome: ${h.outcome}`).join("\n")
           : "None (Initial step)";
 
-        const memoryPlanStr = (this.workingMemory?.plan || []).length > 0
-          ? this.workingMemory.plan.map((p, i) => `${i + 1}. ${p}`).join(" | ")
-          : "Not yet planned";
+        // Upfront locked plan decomposition + code-enforced precondition gate
+        await this.ensurePlanLedger(domData, signal);
+        if (this.isStaleRun(myRunId, signal)) break;
+
+        const currentActiveStep = Pipeline && this.planLedger ? Pipeline.getActiveStep(this.planLedger) : null;
+        if (Pipeline && this.planLedger && currentActiveStep) {
+          const domElemsArray = Array.from(this.lastDomElements.values()).map((el) => ({
+            id: el.id || el.tagId || "",
+            tag: el.tag || "",
+            type: el.type || "",
+            role: el.role || "",
+            text: el.text || "",
+            label: el.text || el.ariaLabel || el.placeholder || el.name || "",
+            ariaLabel: el.ariaLabel || "",
+            placeholder: el.placeholder || "",
+            name: el.name || "",
+            disabled: Boolean(el.disabled),
+            visible: el.visible !== false
+          }));
+          const preCheck = Pipeline.evaluateStepPreconditions(this.planLedger, currentActiveStep, {
+            url: domData?.url || "",
+            title: domData?.title || "",
+            pageText: domData?.visiblePageText || "",
+            elements: domElemsArray
+          });
+          if (!preCheck.ok && preCheck.shouldPause) {
+            await this.pauseWithQuestion({
+              question: preCheck.question || preCheck.reason || "Additional clarification is needed before proceeding.",
+              reasonCode: preCheck.reasonCode || "precondition_missing",
+              options: preCheck.options || [],
+              stepId: currentActiveStep.id
+            });
+            break;
+          }
+          if (currentActiveStep.status === "pending") {
+            this.planLedger = Pipeline.updateStep(this.planLedger, currentActiveStep.id, { status: "in_progress" });
+            this.syncChecklistFromLedger();
+          }
+        }
+
+        const memoryPlanStr = this.planLedger && this.planLedger.steps.length > 0
+          ? this.planLedger.steps.map((s) => `${s.index}. [${s.status.toUpperCase()}] ${s.description}`).join(" | ")
+          : ((this.workingMemory?.plan || []).length > 0
+            ? this.workingMemory.plan.map((p, i) => `${i + 1}. ${p}`).join(" | ")
+            : "Not yet planned");
+        const activeStepStr = currentActiveStep
+          ? `\nACTIVE LOCKED STEP: Step ${currentActiveStep.index} of ${this.planLedger.steps.length} — "${currentActiveStep.description}" (expected check: ${currentActiveStep.expectedPostcondition?.type || "dom_mutated"})`
+          : "";
+        const clarificationsStr = this.planLedger && this.planLedger.userClarifications.length > 0
+          ? `\nUSER-CONFIRMED CLARIFICATIONS:\n${this.planLedger.userClarifications.map((c) => `- ${c.skipped ? "Skipped step" : c.answer}`).join("\n")}`
+          : "";
         const memoryNotesStr = (this.workingMemory?.scratchpad || []).length > 0
           ? this.workingMemory.scratchpad.map((n) => `- ${n}`).join("\n")
           : "None yet";
@@ -1946,6 +2235,7 @@ Step ${this.lastActionFailure.step}: ${this.lastActionFailure.actionType} on ${t
 Reason: ${this.lastActionFailure.reason}
 ${this.lastActionFailure.blockedTargetId ? `Blocked target for this turn: ${this.lastActionFailure.blockedTargetId}\n` : ""}Choose a DIFFERENT valid target, dismiss any active overlay, or SCROLL.\n`;
         }
+        failureFeedbackStr += activeStepStr + clarificationsStr;
 
         const labPolicy = await getLabSettings().catch(() => ({ autoGround: false, dryRun: false, firewallStrictness: "quarantine", excludedBuckets: [], pinnedExcerpts: [] }));
         const excludedSet = new Set(labPolicy.excludedBuckets || []);
@@ -2035,16 +2325,19 @@ ${wrappedPageText}`;
           this.addLog("info", `👁️ Visual Check: ${parsed.visualCheck}`);
         }
         this.state.currentThought = parsed.thought || "Executing determined action...";
-        if (parsed.checklist && parsed.checklist.length > 0) {
+        // Never overwrite locked plan steps with fake hardcoded statuses from the model
+        if (this.planLedger && this.planLedger.steps.length > 0) {
+          this.syncChecklistFromLedger();
+        } else if (parsed.checklist && parsed.checklist.length > 0) {
           this.state.checklist = parsed.checklist.map((item, idx) => ({
             id: `c_${idx}`,
             text: item,
-            status: idx === 0 ? "done" : (idx === 1 ? "in_progress" : "pending")
+            status: "pending"
           }));
         }
         if (Core) {
           this.workingMemory = Core.updateWorkingMemory(this.workingMemory, {
-            plan: parsed.checklist,
+            plan: this.planLedger ? this.planLedger.steps.map((s) => s.description) : parsed.checklist,
             evidenceNotes: parsed.evidenceNotes
           });
         }
@@ -2126,17 +2419,56 @@ ${wrappedPageText}`;
 
         if (parsed.actionType === "ASK_USER") {
           const question = parsed.summary || parsed.actionArg || "Additional information is needed to continue. Please clarify and resume.";
-          this.state.status = "PAUSED_FOR_USER";
-          this.state.pauseReason = question;
-          this.state.currentThought = question;
-          this.addLog("warn", `Asked user: ${question}`);
-          await this.persistState();
+          await this.pauseWithQuestion({
+            question,
+            reasonCode: "model_ask",
+            options: [],
+            stepId: currentActiveStep?.id || null
+          });
           break;
         }
 
         if (parsed.actionType === "FINISH") {
+          // If an evidence-capture step is active and the model collected summary/notes, verify it now
+          if (Pipeline && this.planLedger) {
+            const activeEvStep = Pipeline.getActiveStep(this.planLedger);
+            if (activeEvStep && activeEvStep.expectedPostcondition?.type === "evidence_captured") {
+              const evNote = ((parsed.evidenceNotes || []).join(" ") || parsed.summary || "").trim();
+              if (evNote) {
+                const evRes = this.evaluateAndRecordAction("READ_TAB", {
+                  evidenceNote: evNote,
+                  postState: { pageText: domData?.visiblePageText || "" }
+                });
+                this.addLog(evRes.verified ? "info" : "warn", `Evidence step check: ${evRes.reason}`);
+              }
+            }
+
+            const completionAudit = Pipeline.auditPlanCompletion(this.planLedger);
+            if (!completionAudit.canFinish) {
+              this.planLedger = {
+                ...this.planLedger,
+                finishRejections: (this.planLedger.finishRejections || 0) + 1
+              };
+              this.syncChecklistFromLedger();
+              this.addLog("warn", `Blocked premature FINISH: ${completionAudit.rejectionReason}`);
+              this.lastActionFailure = {
+                step: this.state.currentStep,
+                actionType: "FINISH",
+                targetId: "PLAN",
+                blockedTargetId: null,
+                reason: completionAudit.rejectionReason
+              };
+              this.state.currentStep++;
+              await this.persistState();
+              continue;
+            }
+          }
+
           let finalSummary = parsed.summary || parsed.actionArg || "Task objective completed successfully.";
-          // Pre-display deterministic grounding gate + max-1-retry Critic repair
+          let criticRepaired = false;
+          let groundingIssuesCount = 0;
+
+          // Pre-display deterministic grounding gate + FIXED max-1-retry Critic repair
           if (Pipeline && typeof Pipeline.validateAndEnforceGrounding === "function" && domData?.visiblePageText) {
             try {
               const sourceContext = `${domData.title || ""}\n${domData.visiblePageText || ""}\n${(this.workingMemory?.scratchpad || []).join("\n")}`;
@@ -2147,7 +2479,10 @@ ${wrappedPageText}`;
                 }]
               };
               const auditRes = Pipeline.validateAndEnforceGrounding(candidatePayload, sourceContext);
-              const issues = (auditRes?.auditReport?.issues || []).filter((i) => i && i.severity === "critical");
+              const issues = typeof Pipeline.extractCriticalGroundingIssues === "function"
+                ? Pipeline.extractCriticalGroundingIssues(auditRes?.auditReport)
+                : (auditRes?.auditReport?.issuesDetected || auditRes?.auditReport?.issues || []).filter((i) => i && (!i.severity || i.severity === "critical"));
+              groundingIssuesCount = issues.length;
               if (issues.length > 0 && !signal.aborted) {
                 this.addLog("warn", `Grounding gate detected ${issues.length} critical issue(s). Running 1-shot Critic repair...`);
                 const criticProfile = Core ? Core.getThinkingProfile("critic") : { thinkingLevel: "MEDIUM", temperature: 0.0, maxOutputTokens: 4096 };
@@ -2155,7 +2490,7 @@ ${wrappedPageText}`;
                 const repairPrompt = `Repair the DRAFT ANSWER below so every number, price, quote, and factual claim matches the PASSIVE SOURCE DATA verbatim. Remove unsupported assertions or explicitly label them unverified.
 
 ISSUES FOUND:
-${issues.map((i) => `- ${i.message || i.type || JSON.stringify(i)}`).join("\n")}
+${issues.map((i) => `- ${i.description || i.message || i.type || JSON.stringify(i)}`).join("\n")}
 
 DRAFT ANSWER:
 ${finalSummary}
@@ -2180,6 +2515,7 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
                   const repairedJson = JSON.parse(String(repairedText || "").replace(/^```json\s*/i, "").replace(/\s*```$/, "").trim());
                   if (repairedJson && typeof repairedJson.summary === "string" && repairedJson.summary.trim()) {
                     finalSummary = repairedJson.summary.trim();
+                    criticRepaired = true;
                     this.addLog("info", "Critic repair applied to final answer.");
                   }
                 } catch {}
@@ -2189,6 +2525,23 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
             }
           }
 
+          // Final completion audit reporting anything that could NOT be confirmed
+          const finalAudit = Pipeline && this.planLedger
+            ? Pipeline.auditPlanCompletion(this.planLedger, { forceFinish: true })
+            : { allRequestedVerified: true, verifiedSteps: [], unconfirmedSteps: [], unconfirmedSummaryText: "" };
+
+          if (finalAudit.unconfirmedSummaryText && !finalSummary.includes("Could not confirm:")) {
+            finalSummary = `${finalSummary}\n\n${finalAudit.unconfirmedSummaryText}`;
+          }
+
+          this.state.completionAudit = {
+            allRequestedVerified: finalAudit.allRequestedVerified,
+            verifiedSteps: finalAudit.verifiedSteps,
+            unconfirmedSteps: finalAudit.unconfirmedSteps,
+            groundingIssuesCount,
+            criticRepaired
+          };
+          this.state.unconfirmedSteps = finalAudit.unconfirmedSteps || [];
           this.state.status = "COMPLETED";
           this.state.resultSummary = finalSummary;
           this.addLog("success", `Completed: ${this.state.resultSummary}`);
@@ -2200,38 +2553,53 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
         }
 
         if (parsed.actionType === "NAVIGATE") {
+          const preNav = await this.captureTabStateSnapshot("", 0);
           this.lastNavigationActionAt = Date.now();
           this.addLog("action", `Navigating to ${parsed.actionArg}`);
           await executeCDPActionOnTab(this.tabId, "navigate", { url: parsed.actionArg });
           await this.waitForNavigation(this.tabId);
-          this.recordActionOutcome("NAVIGATE", parsed.actionArg, "PAGE_NAVIGATED");
-          this.lastActionFailure = null;
+          const postNav = await this.captureTabStateSnapshot("", 0);
+          const navVerify = this.evaluateAndRecordAction("NAVIGATE", { preState: preNav, postState: postNav });
+          this.recordActionOutcome("NAVIGATE", parsed.actionArg, navVerify.verified ? "NAV_VERIFIED" : "NAV_UNVERIFIED");
+          this.lastActionFailure = navVerify.verified ? null : { step: this.state.currentStep, actionType: "NAVIGATE", targetId: parsed.actionArg, reason: navVerify.reason };
+          if (navVerify.shouldPause && navVerify.question) { await this.pauseWithQuestion(navVerify.question); break; }
         } else if (parsed.actionType === "BACK" || parsed.actionType === "FORWARD" || parsed.actionType === "RELOAD") {
           const act = parsed.actionType.toLowerCase();
+          const preNav = await this.captureTabStateSnapshot("", 0);
           this.lastNavigationActionAt = Date.now();
           this.addLog("action", `Browser ${act}...`);
           await executeCDPActionOnTab(this.tabId, act, {});
           await this.waitForNavigation(this.tabId);
-          this.recordActionOutcome(parsed.actionType, "TAB", `OK_${parsed.actionType}`);
-          this.lastActionFailure = null;
+          const postNav = await this.captureTabStateSnapshot("", 0);
+          if (parsed.actionType === "RELOAD" && preNav && postNav) {
+            postNav.navEpoch = (preNav.navEpoch || 0) + 1;
+          }
+          const navVerify = this.evaluateAndRecordAction(parsed.actionType, { preState: preNav, postState: postNav });
+          this.recordActionOutcome(parsed.actionType, "TAB", navVerify.verified ? `VERIFIED_${parsed.actionType}` : `UNVERIFIED_${parsed.actionType}`);
+          this.lastActionFailure = navVerify.verified ? null : { step: this.state.currentStep, actionType: parsed.actionType, targetId: "TAB", reason: navVerify.reason };
+          if (navVerify.shouldPause && navVerify.question) { await this.pauseWithQuestion(navVerify.question); break; }
         } else if (parsed.actionType === "WAIT") {
           const ms = Math.min(10000, Math.max(50, Number(parsed.actionArg || 500)));
           this.addLog("action", `Waiting ${ms}ms...`);
           await delay(ms);
           this.recordActionOutcome("WAIT", `${ms}ms`, "WAITED");
           this.lastActionFailure = null;
-        } else if (parsed.actionType === "KEY_PRESS") {
-          this.addLog("action", `Pressing key "${parsed.actionArg}"`);
-          await executeCDPActionOnTab(this.tabId, "key_press", { key: parsed.actionArg });
-          this.recordActionOutcome("KEY_PRESS", parsed.actionArg, "KEY_PRESSED");
-          this.lastActionFailure = null;
+        } else if (parsed.actionType === "KEY_PRESS" || parsed.actionType === "SHORTCUT") {
+          const preKey = await this.captureTabStateSnapshot(parsed.targetId || "", 0);
+          const isShortcut = parsed.actionType === "SHORTCUT";
+          this.addLog("action", `${isShortcut ? "Sending shortcut" : "Pressing key"} "${parsed.actionArg}"`);
+          await executeCDPActionOnTab(this.tabId, isShortcut ? "shortcut" : "key_press", isShortcut ? { shortcut: parsed.actionArg } : { key: parsed.actionArg });
+          await this.waitForTabSettled(0, 700);
+          const postKeyRes = await this.verifyTabPostState(isShortcut ? "shortcut" : "key_press", parsed.targetId || "", preKey, currentActiveStep?.expectedPostcondition || null, 0);
+          const keyVerify = this.evaluateAndRecordAction(parsed.actionType, {
+            preState: preKey,
+            postState: postKeyRes?.postState || null,
+            contentVerifyResult: postKeyRes
+          });
+          this.recordActionOutcome(parsed.actionType, parsed.actionArg, keyVerify.verified ? `${parsed.actionType}_VERIFIED` : `${parsed.actionType}_UNVERIFIED`);
+          this.lastActionFailure = keyVerify.verified ? null : { step: this.state.currentStep, actionType: parsed.actionType, targetId: parsed.actionArg, reason: keyVerify.reason };
+          if (keyVerify.shouldPause && keyVerify.question) { await this.pauseWithQuestion(keyVerify.question); break; }
           await delay(140);
-        } else if (parsed.actionType === "SHORTCUT") {
-          this.addLog("action", `Sending shortcut "${parsed.actionArg}"`);
-          await executeCDPActionOnTab(this.tabId, "shortcut", { shortcut: parsed.actionArg });
-          this.recordActionOutcome("SHORTCUT", parsed.actionArg, "SHORTCUT_SENT");
-          this.lastActionFailure = null;
-          await delay(160);
         } else if (parsed.actionType === "DIALOG_RESPONSE") {
           const rawVal = String(parsed.actionArg || "dismiss").trim();
           const accept = /^accept/i.test(rawVal);
@@ -2260,7 +2628,9 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
         } else if (parsed.actionType === "READ_TAB") {
           const targetTabId = Number(parsed.actionArg);
           const snippet = await readTabContextSnippet(targetTabId);
-          if (Core) this.workingMemory = Core.updateWorkingMemory(this.workingMemory, { evidenceNotes: [`Tab #${targetTabId} (${snippet.title}): ${snippet.text.slice(0, 800)}`] });
+          const note = `Tab #${targetTabId} (${snippet.title}): ${snippet.text.slice(0, 800)}`;
+          if (Core) this.workingMemory = Core.updateWorkingMemory(this.workingMemory, { evidenceNotes: [note] });
+          this.evaluateAndRecordAction("READ_TAB", { evidenceNote: note, postState: { pageText: snippet.text } });
           this.recordActionOutcome("READ_TAB", String(targetTabId), "TAB_READ");
           this.lastActionFailure = null;
         } else if (parsed.actionType === "CLOSE_TAB") {
@@ -2274,9 +2644,18 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
           if (!coords || !coords.success) {
             this.lastActionFailure = { step: this.state.currentStep, actionType: parsed.actionType, targetId: parsed.targetId, reason: coords?.error || "Element missing" };
           } else {
+            const prePt = await this.captureTabStateSnapshot(parsed.targetId, coords.frameId || 0);
             await executeCDPActionOnTab(this.tabId, parsed.actionType.toLowerCase(), { x: coords.x, y: coords.y, targetId: parsed.targetId, frameId: coords.frameId || 0 });
-            this.recordActionOutcome(parsed.actionType, parsed.targetId, "OK");
-            this.lastActionFailure = null;
+            await this.waitForTabSettled(coords.frameId || 0, 750);
+            const postPtRes = await this.verifyTabPostState(parsed.actionType.toLowerCase(), parsed.targetId, prePt, currentActiveStep?.expectedPostcondition || null, coords.frameId || 0);
+            const ptVerify = this.evaluateAndRecordAction(parsed.actionType, {
+              preState: prePt,
+              postState: postPtRes?.postState || null,
+              contentVerifyResult: postPtRes
+            });
+            this.recordActionOutcome(parsed.actionType, parsed.targetId, ptVerify.verified ? "VERIFIED" : "UNVERIFIED");
+            this.lastActionFailure = ptVerify.verified ? null : { step: this.state.currentStep, actionType: parsed.actionType, targetId: parsed.targetId, reason: ptVerify.reason };
+            if (ptVerify.shouldPause && ptVerify.question) { await this.pauseWithQuestion(ptVerify.question); break; }
           }
           await delay(160);
         } else if (parsed.actionType === "DRAG_AND_DROP") {
@@ -2285,13 +2664,24 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
           if (!fromC?.success || !toC?.success) {
             this.lastActionFailure = { step: this.state.currentStep, actionType: "DRAG_AND_DROP", targetId: parsed.targetId, reason: "Could not resolve drag source or drop target coordinates." };
           } else {
+            const preDrag = await this.captureTabStateSnapshot(parsed.secondaryTargetId || parsed.targetId, fromC.frameId || 0);
             await executeCDPActionOnTab(this.tabId, "drag_and_drop", { fromX: fromC.x, fromY: fromC.y, toX: toC.x, toY: toC.y });
-            this.recordActionOutcome("DRAG_AND_DROP", `${parsed.targetId}->${parsed.secondaryTargetId}`, "DRAGGED");
-            this.lastActionFailure = null;
+            await this.waitForTabSettled(fromC.frameId || 0, 800);
+            const postDragRes = await this.verifyTabPostState("drag_and_drop", parsed.secondaryTargetId || parsed.targetId, preDrag, currentActiveStep?.expectedPostcondition || null, fromC.frameId || 0);
+            const dragVerify = this.evaluateAndRecordAction("DRAG_AND_DROP", {
+              preState: preDrag,
+              postState: postDragRes?.postState || null,
+              contentVerifyResult: postDragRes
+            });
+            this.recordActionOutcome("DRAG_AND_DROP", `${parsed.targetId}->${parsed.secondaryTargetId}`, dragVerify.verified ? "DRAG_VERIFIED" : "DRAG_UNVERIFIED");
+            this.lastActionFailure = dragVerify.verified ? null : { step: this.state.currentStep, actionType: "DRAG_AND_DROP", targetId: parsed.targetId, reason: dragVerify.reason };
+            if (dragVerify.shouldPause && dragVerify.question) { await this.pauseWithQuestion(dragVerify.question); break; }
           }
           await delay(220);
         } else if (parsed.actionType === "SCROLL" || parsed.actionType === "SCROLL_CONTAINER") {
-          const deltaY = String(parsed.actionArg || "down").toLowerCase().includes("up") ? -500 : 500;
+          const dirStr = String(parsed.actionArg || "down").toLowerCase();
+          const deltaY = dirStr.includes("up") || dirStr.includes("top") ? -500 : 500;
+          const preScroll = await this.captureTabStateSnapshot(parsed.targetId || "", 0);
           if (parsed.actionType === "SCROLL_CONTAINER" && parsed.targetId) {
             const coords = await this.resolveTargetCoordinates(parsed.targetId);
             await executeCDPActionOnTab(this.tabId, "scroll_container", { x: coords?.x || 400, y: coords?.y || 350, deltaY, targetId: parsed.targetId });
@@ -2299,9 +2689,22 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
             this.addLog("action", `Scrolling page (${deltaY > 0 ? "down" : "up"})`);
             await executeCDPActionOnTab(this.tabId, "scroll", { deltaY });
           }
-          this.recordActionOutcome(parsed.actionType, parsed.actionArg, "VIEWPORT_SCROLLED");
-          this.lastActionFailure = null;
-          await delay(200);
+          await delay(220);
+          const postScrollRes = await this.verifyTabPostState("scroll", parsed.targetId || "", preScroll, {
+            type: "scroll_changed",
+            expectedDirection: dirStr.includes("up") ? "up" : (dirStr.includes("top") ? "top" : (dirStr.includes("bottom") ? "bottom" : "down")),
+            minScrollDelta: 10
+          }, 0);
+          const scrollVerify = this.evaluateAndRecordAction(parsed.actionType, {
+            preState: preScroll,
+            postState: postScrollRes?.postState || null,
+            contentVerifyResult: postScrollRes,
+            expectedDirection: dirStr
+          });
+          this.recordActionOutcome(parsed.actionType, parsed.actionArg, scrollVerify.verified ? "SCROLL_VERIFIED" : "SCROLL_UNVERIFIED");
+          this.lastActionFailure = scrollVerify.verified ? null : { step: this.state.currentStep, actionType: parsed.actionType, targetId: parsed.actionArg || "VIEWPORT", reason: scrollVerify.reason };
+          if (scrollVerify.shouldPause && scrollVerify.question) { await this.pauseWithQuestion(scrollVerify.question); break; }
+          await delay(140);
         } else if (parsed.actionType === "SELECT") {
           const targetId = parsed.targetId;
           const optVal = parsed.actionArg;
@@ -2314,15 +2717,38 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
           const sendId = reg ? reg.origId : targetId;
           this.addLog("action", `Selecting dropdown option "${optVal}" on ${targetId}...`);
           try {
+            const preSel = await this.captureTabStateSnapshot(sendId, selectFrameId);
             await executeCDPActionOnTab(this.tabId, "select_option", {
               targetId: sendId,
               value: optVal,
               frameId: selectFrameId
             });
-            this.addLog("success", `Selected option "${optVal}" on ${targetId}`);
-            this.recordActionOutcome("SELECT", targetId, `SELECTED_${optVal}`);
-            this.lastActionFailure = null;
+            await this.waitForTabSettled(selectFrameId, 700);
+            const postSelRes = await this.verifyTabPostState("select", sendId, preSel, {
+              type: "dropdown_selected",
+              expectedLabel: optVal,
+              expectedValue: optVal
+            }, selectFrameId);
+            const selVerify = this.evaluateAndRecordAction("SELECT", {
+              preState: preSel,
+              postState: postSelRes?.postState || null,
+              contentVerifyResult: postSelRes,
+              expectedOption: optVal
+            });
+            this.addLog(selVerify.verified ? "success" : "warn", selVerify.reason);
+            this.recordActionOutcome("SELECT", targetId, selVerify.verified ? `SELECT_VERIFIED_${optVal}` : "SELECT_MISMATCH");
+            this.lastActionFailure = selVerify.verified ? null : {
+              step: this.state.currentStep,
+              actionType: "SELECT",
+              targetId,
+              reason: selVerify.reason
+            };
+            if (selVerify.shouldPause && selVerify.question) { await this.pauseWithQuestion(selVerify.question); break; }
           } catch (selErr) {
+            const selVerify = this.evaluateAndRecordAction("SELECT", {
+              expectedOption: optVal,
+              contentVerifyResult: { success: false, outcome: "select_mismatch", reason: selErr.message }
+            });
             this.addLog("warn", `Direct select option error (${selErr.message}).`);
             this.recordActionOutcome("SELECT", targetId, "FAILED");
             this.lastActionFailure = {
@@ -2331,6 +2757,7 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
               targetId,
               reason: `Failed to select option "${optVal}" on ${targetId}: ${selErr.message}. Check the exact option label from [Available Options].`
             };
+            if (selVerify.shouldPause && selVerify.question) { await this.pauseWithQuestion(selVerify.question); break; }
           }
           await delay(180);
         } else if (parsed.actionType === "CLICK" || parsed.actionType === "TYPE") {
@@ -2489,13 +2916,8 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
             }
 
             if (parsed.actionType === "CLICK") {
-              // Capture pre-state snapshot to verify post-click DOM mutation (with explicit frameId)
-              let preState = null;
-              try {
-                preState = await new Promise((res) => {
-                  chrome.tabs.sendMessage(this.tabId, { action: "capturePreState", selector: targetId }, { frameId: coords.frameId || 0 }, (r) => res(r?.state || null));
-                });
-              } catch {}
+              // Capture pre-state snapshot with timeout protection & lastError handling
+              const preState = await this.captureTabStateSnapshot(targetId, coords.frameId || 0);
 
               const clickResult = await executeCDPActionOnTab(this.tabId, "click", {
                 x: coords.x,
@@ -2508,6 +2930,18 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
               });
 
               if (clickResult && clickResult.occluded) {
+                const occReason = `Target ${targetId} was occluded by ${clickResult.occludedBy || "modal backdrop"}. Click the button inside the modal dialog to dismiss it first.`;
+                const occVerify = this.evaluateAndRecordAction("CLICK", {
+                  preState,
+                  contentVerifyResult: {
+                    success: false,
+                    outcome: "intercepted",
+                    isIntercepted: true,
+                    interceptedBy: clickResult.occludedBy || "overlay",
+                    reason: occReason
+                  },
+                  expectedPostcondition: currentActiveStep?.expectedPostcondition || null
+                });
                 this.addLog("warn", `Target ${targetId} is occluded by ${clickResult.occludedBy || "overlay"}. Physical click prevented.`);
                 this.state.currentThought = `Target is occluded by ${clickResult.occludedBy || "modal backdrop"}. Redirecting attention to dismiss modal...`;
                 this.recordActionOutcome("CLICK", targetId, `OCCLUDED_BY_${clickResult.occludedBy || "OVERLAY"}`);
@@ -2516,49 +2950,52 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
                   actionType: "CLICK",
                   targetId,
                   blockedTargetId: targetId,
-                  reason: `Target ${targetId} was occluded by ${clickResult.occludedBy || "modal backdrop"}. Click the button inside the modal dialog to dismiss it first.`
+                  reason: occVerify.reason || occReason
                 };
+                if (occVerify.shouldPause && occVerify.question) { await this.pauseWithQuestion(occVerify.question); break; }
               } else {
-                // Bounded dynamic settle wait (150–1200ms) instead of fixed 200ms sleep
-                await new Promise((res) => {
-                  let done = false;
-                  const finish = () => { if (!done) { done = true; res(); } };
-                  const timer = setTimeout(finish, 1200);
-                  try {
-                    chrome.tabs.sendMessage(this.tabId, { action: "WAIT_FOR_PAGE_SETTLED", timeoutMs: 1000 }, { frameId: coords.frameId || 0 }, () => {
-                      clearTimeout(timer);
-                      finish();
-                    });
-                  } catch {
-                    clearTimeout(timer);
-                    setTimeout(finish, 150);
-                  }
-                });
-
-                let postVerification = null;
-                try {
-                  postVerification = await new Promise((res) => {
-                    chrome.tabs.sendMessage(this.tabId, {
-                      action: "verifyPostState",
-                      cdpAction: "click",
-                      selector: targetId,
-                      preState,
-                      expectedPostcondition: null
-                    }, { frameId: coords.frameId || 0 }, (r) => res(r?.result || null));
-                  });
-                } catch {}
+                await this.waitForTabSettled(coords.frameId || 0, 1000);
+                const expectedPc = currentActiveStep?.expectedPostcondition || null;
+                let postVerification = await this.verifyTabPostState("click", targetId, preState, expectedPc, coords.frameId || 0);
 
                 const isNoOp = postVerification && (postVerification.mutated === false || postVerification.outcome === "no_op");
                 const isNavOrConsequential = Boolean(risk?.requiresApproval) || postVerification?.outcome === "navigation" || this.isNavigating;
 
                 if (isNoOp && !isNavOrConsequential) {
-                  this.addLog("warn", `CDP click on ${targetId} resulted in 0 DOM mutations. Triggering safety-gated DOM fallback dispatch...`);
+                  this.addLog("warn", `CDP click on ${targetId} resulted in 0 DOM mutations. Triggering DOM fallback and RE-VERIFYING...`);
                   try {
                     await dispatchDOMFallback(this.tabId, "click", { targetId, x: coords.x, y: coords.y, frameId: coords.frameId || 0 });
-                    this.addLog("info", `DOM fallback click dispatched successfully on ${targetId}.`);
-                    this.recordActionOutcome("CLICK", targetId, "DOM_FALLBACK_DISPATCHED");
-                    this.lastActionFailure = null;
+                    await this.waitForTabSettled(coords.frameId || 0, 900);
+                    const fbVerifyRes = await this.verifyTabPostState("click", targetId, preState, expectedPc, coords.frameId || 0);
+                    const fbOutcome = this.evaluateAndRecordAction("CLICK", {
+                      preState,
+                      postState: fbVerifyRes?.postState || null,
+                      contentVerifyResult: fbVerifyRes,
+                      usedFallback: true,
+                      expectedPostcondition: expectedPc
+                    });
+                    if (fbOutcome.verified) {
+                      this.addLog("info", `DOM fallback click verified on ${targetId}: ${fbOutcome.reason}`);
+                      this.recordActionOutcome("CLICK", targetId, "DOM_FALLBACK_VERIFIED");
+                      this.lastActionFailure = null;
+                    } else {
+                      this.addLog("warn", `DOM fallback click on ${targetId} still unverified: ${fbOutcome.reason}`);
+                      this.recordActionOutcome("CLICK", targetId, "DOM_FALLBACK_UNVERIFIED");
+                      this.lastActionFailure = {
+                        step: this.state.currentStep,
+                        actionType: "CLICK",
+                        targetId,
+                        blockedTargetId: targetId,
+                        reason: fbOutcome.reason
+                      };
+                      if (fbOutcome.shouldPause && fbOutcome.question) { await this.pauseWithQuestion(fbOutcome.question); break; }
+                    }
                   } catch (domErr) {
+                    const failOutcome = this.evaluateAndRecordAction("CLICK", {
+                      preState,
+                      contentVerifyResult: { success: false, outcome: "no_op", reason: domErr.message },
+                      usedFallback: true
+                    });
                     this.addLog("warn", `DOM fallback notice: ${domErr.message}`);
                     this.recordActionOutcome("CLICK", targetId, "CLICK_NO_MUTATION");
                     this.lastActionFailure = {
@@ -2568,18 +3005,34 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
                       blockedTargetId: targetId,
                       reason: `Click on ${targetId} produced no state mutations (${domErr.message}). Check if the element is disabled, requires another field filled, or is non-clickable.`
                     };
+                    if (failOutcome.shouldPause && failOutcome.question) { await this.pauseWithQuestion(failOutcome.question); break; }
                   }
-                } else if (isNoOp && isNavOrConsequential) {
-                  this.addLog("info", `Skipped automatic fallback double-click on consequential/navigating target ${targetId}.`);
-                  this.recordActionOutcome("CLICK", targetId, "SKIPPED_UNSAFE_FALLBACK");
-                  this.lastActionFailure = null;
                 } else {
-                  this.recordActionOutcome("CLICK", targetId, "SUCCESS_MUTATION_VERIFIED");
-                  this.lastActionFailure = null;
+                  const clickVerify = this.evaluateAndRecordAction("CLICK", {
+                    preState,
+                    postState: postVerification?.postState || null,
+                    contentVerifyResult: postVerification,
+                    expectedPostcondition: expectedPc
+                  });
+                  if (clickVerify.verified) {
+                    this.recordActionOutcome("CLICK", targetId, "SUCCESS_MUTATION_VERIFIED");
+                    this.lastActionFailure = null;
+                  } else {
+                    this.recordActionOutcome("CLICK", targetId, "CLICK_UNVERIFIED");
+                    this.lastActionFailure = {
+                      step: this.state.currentStep,
+                      actionType: "CLICK",
+                      targetId,
+                      blockedTargetId: targetId,
+                      reason: clickVerify.reason
+                    };
+                    if (clickVerify.shouldPause && clickVerify.question) { await this.pauseWithQuestion(clickVerify.question); break; }
+                  }
                 }
               }
             } else if (parsed.actionType === "TYPE") {
               const expectedText = String(parsed.textToType || "");
+              const preType = await this.captureTabStateSnapshot(targetId, coords.frameId || 0);
               await executeCDPActionOnTab(this.tabId, "type", {
                 x: coords.x,
                 y: coords.y,
@@ -2589,27 +3042,38 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
                 frameId: coords.frameId || 0
               });
 
-              // Verify typed value readback (skips sensitive fields automatically inside content.js)
-              let readBack = null;
-              if (!parsed.pressEnter) {
-                await delay(100);
-                try {
-                  readBack = await new Promise((res) => {
-                    chrome.tabs.sendMessage(
-                      this.tabId,
-                      { action: "READ_ELEMENT_VALUE", selector: targetId },
-                      { frameId: coords.frameId || 0 },
-                      (r) => res(chrome.runtime.lastError ? null : r)
-                    );
-                  });
-                } catch {}
-              }
+              // ALWAYS verify after TYPE — even when pressEnter is true!
+              await this.waitForTabSettled(coords.frameId || 0, parsed.pressEnter ? 1000 : 350);
+              const readBack = await this.readTabElementValue(targetId, coords.frameId || 0);
+              const postTypeRes = await this.verifyTabPostState("type", targetId, preType, currentActiveStep?.expectedPostcondition || null, coords.frameId || 0);
+              const mergedTypePost = postTypeRes?.postState
+                ? {
+                    ...postTypeRes.postState,
+                    inputValue: readBack?.success
+                      ? String(readBack.value ?? "")
+                      : postTypeRes.postState.inputValue
+                  }
+                : (readBack?.success ? { inputValue: String(readBack.value ?? "") } : null);
+              const mergedTypeCv = readBack?.blocked
+                ? { ...(postTypeRes || {}), blocked: true }
+                : {
+                    ...(postTypeRes || {}),
+                    value: readBack?.success ? String(readBack.value ?? "") : postTypeRes?.value
+                  };
+              const initialVerify = this.evaluateAndRecordAction("TYPE", {
+                expectedText,
+                pressEnter: Boolean(parsed.pressEnter),
+                preState: preType,
+                postState: mergedTypePost,
+                contentVerifyResult: mergedTypeCv,
+                expectedPostcondition: currentActiveStep?.expectedPostcondition || null
+              });
 
-              const actualVal = readBack?.success ? String(readBack.value || "") : null;
-              const matches = parsed.pressEnter || !readBack || readBack.blocked || (actualVal !== null && actualVal.includes(expectedText.slice(0, 40)));
-
-              if (!matches) {
-                this.addLog("warn", `TYPE verification mismatch on ${targetId} (got "${(actualVal || "").slice(0, 30)}"). Retrying once via native setter...`);
+              if (initialVerify.verified) {
+                this.recordActionOutcome("TYPE", targetId, `TYPED_VERIFIED_${expectedText.slice(0, 15)}`);
+                this.lastActionFailure = null;
+              } else if (!parsed.pressEnter && !readBack?.blocked) {
+                this.addLog("warn", `TYPE verification mismatch on ${targetId}. Retrying once via native setter and RE-VERIFYING...`);
                 try {
                   await dispatchDOMFallback(this.tabId, "type", {
                     targetId,
@@ -2619,21 +3083,79 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
                     pressEnter: false,
                     frameId: coords.frameId || 0
                   });
-                  this.recordActionOutcome("TYPE", targetId, `TYPED_NATIVE_RETRY_${expectedText.slice(0, 15)}`);
-                  this.lastActionFailure = null;
+                  await delay(140);
+                  const retryReadBack = await this.readTabElementValue(targetId, coords.frameId || 0);
+                  const retryPostRes = await this.verifyTabPostState("type", targetId, preType, currentActiveStep?.expectedPostcondition || null, coords.frameId || 0);
+                  const mergedRetryPost = retryPostRes?.postState
+                    ? {
+                        ...retryPostRes.postState,
+                        inputValue: retryReadBack?.success
+                          ? String(retryReadBack.value ?? "")
+                          : retryPostRes.postState.inputValue
+                      }
+                    : (retryReadBack?.success ? { inputValue: String(retryReadBack.value ?? "") } : null);
+                  const mergedRetryCv = retryReadBack?.blocked
+                    ? { ...(retryPostRes || {}), blocked: true }
+                    : {
+                        ...(retryPostRes || {}),
+                        value: retryReadBack?.success ? String(retryReadBack.value ?? "") : retryPostRes?.value
+                      };
+                  const retryVerify = this.evaluateAndRecordAction("TYPE", {
+                    expectedText,
+                    pressEnter: false,
+                    usedFallback: true,
+                    preState: preType,
+                    postState: mergedRetryPost,
+                    contentVerifyResult: mergedRetryCv,
+                    expectedPostcondition: currentActiveStep?.expectedPostcondition || null
+                  });
+                  if (retryVerify.verified) {
+                    this.recordActionOutcome("TYPE", targetId, `TYPED_NATIVE_RETRY_VERIFIED_${expectedText.slice(0, 15)}`);
+                    this.lastActionFailure = null;
+                  } else {
+                    this.recordActionOutcome("TYPE", targetId, "TYPE_NATIVE_RETRY_UNVERIFIED");
+                    this.lastActionFailure = {
+                      step: this.state.currentStep,
+                      actionType: "TYPE",
+                      targetId,
+                      blockedTargetId: targetId,
+                      reason: retryVerify.reason
+                    };
+                    if (retryVerify.shouldPause && retryVerify.question) { await this.pauseWithQuestion(retryVerify.question); break; }
+                  }
                 } catch (typeRetryErr) {
+                  const retryThrowVerify = this.evaluateAndRecordAction("TYPE", {
+                    expectedText,
+                    pressEnter: false,
+                    usedFallback: true,
+                    preState: preType,
+                    contentVerifyResult: {
+                      success: false,
+                      outcome: "type_retry_error",
+                      reason: `Native setter retry failed: ${typeRetryErr.message}`
+                    },
+                    expectedPostcondition: currentActiveStep?.expectedPostcondition || null
+                  });
                   this.recordActionOutcome("TYPE", targetId, "TYPE_VERIFY_FAILED");
                   this.lastActionFailure = {
                     step: this.state.currentStep,
                     actionType: "TYPE",
                     targetId,
                     blockedTargetId: targetId,
-                    reason: `Input ${targetId} did not accept typed text (${typeRetryErr.message}). Choose the editable input field directly.`
+                    reason: retryThrowVerify.reason || `Input ${targetId} did not accept typed text (${typeRetryErr.message}). Choose the editable input field directly.`
                   };
+                  if (retryThrowVerify.shouldPause && retryThrowVerify.question) { await this.pauseWithQuestion(retryThrowVerify.question); break; }
                 }
               } else {
-                this.recordActionOutcome("TYPE", targetId, `TYPED_VERIFIED_${expectedText.slice(0, 15)}`);
-                this.lastActionFailure = null;
+                this.recordActionOutcome("TYPE", targetId, "TYPE_UNVERIFIED");
+                this.lastActionFailure = {
+                  step: this.state.currentStep,
+                  actionType: "TYPE",
+                  targetId,
+                  blockedTargetId: readBack?.blocked ? null : targetId,
+                  reason: initialVerify.reason
+                };
+                if (initialVerify.shouldPause && initialVerify.question) { await this.pauseWithQuestion(initialVerify.question); break; }
               }
             }
           }
@@ -2642,8 +3164,21 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
 
         this.state.currentStep++;
         if (this.state.currentStep > this.state.maxSteps) {
+          const budgetAudit = Pipeline && this.planLedger
+            ? Pipeline.auditPlanCompletion(this.planLedger, { budgetExhausted: true })
+            : { allRequestedVerified: true, verifiedSteps: [], unconfirmedSteps: [], unconfirmedSummaryText: "" };
+          this.state.completionAudit = {
+            allRequestedVerified: budgetAudit.allRequestedVerified,
+            verifiedSteps: budgetAudit.verifiedSteps,
+            unconfirmedSteps: budgetAudit.unconfirmedSteps,
+            groundingIssuesCount: 0,
+            criticRepaired: false
+          };
+          this.state.unconfirmedSteps = budgetAudit.unconfirmedSteps || [];
           this.state.status = "COMPLETED";
-          this.state.resultSummary = "Reached safety limit of 50 steps.";
+          this.state.resultSummary = budgetAudit.unconfirmedSummaryText
+            ? `Reached safety limit of 50 steps.\n\n${budgetAudit.unconfirmedSummaryText}`
+            : "Reached safety limit of 50 steps.";
           await this.persistState();
           break;
         }
@@ -3105,6 +3640,9 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
       startLoopKeepAlive();
       await this.persistState();
 
+      const apprFrameId = approval.frameId || 0;
+      const preApprState = await this.captureTabStateSnapshot(approval.targetId || "", apprFrameId);
+
       if (approval.actionType === "CLICK") {
         this.lastNavigationActionAt = Date.now();
         await executeCDPActionOnTab(targetTabId, "click", {
@@ -3114,7 +3652,7 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
           localY: approval.coords?.localY,
           frameOffset: approval.frameOffset,
           targetId: approval.targetId,
-          frameId: approval.frameId || 0
+          frameId: apprFrameId
         });
       } else if (approval.actionType === "TYPE") {
         await executeCDPActionOnTab(targetTabId, "type", {
@@ -3126,8 +3664,58 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
           text: approval.textToType || "",
           pressEnter: Boolean(approval.pressEnter),
           targetId: approval.targetId,
-          frameId: approval.frameId || 0
+          frameId: apprFrameId
         });
+      }
+
+      // Unified post-action verification on approved consequential actions too!
+      await this.waitForTabSettled(apprFrameId, 1100);
+      const apprReadBack = approval.actionType === "TYPE"
+        ? await this.readTabElementValue(approval.targetId || "", apprFrameId)
+        : null;
+      const activeApprStep = Pipeline && this.planLedger ? Pipeline.getActiveStep(this.planLedger) : null;
+      const apprExpectedPc = activeApprStep?.expectedPostcondition || null;
+      const apprPostRes = await this.verifyTabPostState(
+        approval.actionType === "TYPE" ? "type" : "click",
+        approval.targetId || "",
+        preApprState,
+        apprExpectedPc,
+        apprFrameId
+      );
+      const mergedApprPost = apprPostRes?.postState
+        ? {
+            ...apprPostRes.postState,
+            inputValue: apprReadBack?.success
+              ? String(apprReadBack.value ?? "")
+              : apprPostRes.postState.inputValue
+          }
+        : (apprReadBack?.success ? { inputValue: String(apprReadBack.value ?? "") } : null);
+      const mergedApprCv = apprReadBack?.blocked
+        ? { ...(apprPostRes || {}), blocked: true }
+        : {
+            ...(apprPostRes || {}),
+            value: approval.actionType === "TYPE" && apprReadBack?.success
+              ? String(apprReadBack.value ?? "")
+              : apprPostRes?.value
+          };
+      const apprVerify = this.evaluateAndRecordAction(approval.actionType, {
+        preState: preApprState,
+        postState: mergedApprPost,
+        contentVerifyResult: mergedApprCv,
+        expectedPostcondition: apprExpectedPc,
+        expectedText: approval.textToType || "",
+        pressEnter: Boolean(approval.pressEnter)
+      });
+      this.recordActionOutcome(approval.actionType, approval.targetId || "APPROVED", apprVerify.verified ? "APPROVED_VERIFIED" : "APPROVED_UNVERIFIED");
+      this.lastActionFailure = apprVerify.verified ? null : {
+        step: this.state.currentStep,
+        actionType: approval.actionType,
+        targetId: approval.targetId || "APPROVED",
+        reason: apprVerify.reason
+      };
+      if (apprVerify.shouldPause && apprVerify.question) {
+        await this.pauseWithQuestion(apprVerify.question);
+        return;
       }
 
       this.state.currentStep++;
@@ -3173,6 +3761,9 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
       activeDebuggerTabId = null;
     }
     this.cleanupTabOverlays(tabToClean);
+    this.planLedger = null;
+    this.state.planLedger = null;
+    this.state.pendingQuestion = null;
     this.state.status = "STOPPED";
     this.state.pendingApproval = null;
     this.state.rateLimitNotice = null;
@@ -3230,6 +3821,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === "RESUME_AGENT_LOOP") {
     activeAgentEngine.resume(message.additionalSteps || 50)
+      .then(() => sendResponse({ success: true, state: activeAgentEngine.state }))
+      .catch((err) => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
+
+  if (message.type === "REPLY_TO_AGENT") {
+    activeAgentEngine.replyToPendingQuestion(message.answer || "", Boolean(message.skipped))
       .then(() => sendResponse({ success: true, state: activeAgentEngine.state }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
@@ -3930,7 +4528,9 @@ ${Core ? Core.wrapUntrustedContent("PAGE_EVIDENCE", sourceText, nonce) : sourceT
     try {
       const fullSource = `${pageTitle}\n${sourceText}\n${selectedQuote || ""}`;
       const check = Pipeline.validateAndEnforceGrounding({ paragraphs: [{ text: answerText, citations }] }, fullSource);
-      const criticalIssues = (check?.auditReport?.issues || []).filter((i) => i && i.severity === "critical");
+      const criticalIssues = typeof Pipeline.extractCriticalGroundingIssues === "function"
+        ? Pipeline.extractCriticalGroundingIssues(check?.auditReport)
+        : (check?.auditReport?.issuesDetected || check?.auditReport?.issues || []).filter((i) => i && (!i.severity || i.severity === "critical"));
       if (criticalIssues.length > 0) {
         const criticProfile = Core ? Core.getThinkingProfile("critic") : { thinkingLevel: "MEDIUM", temperature: 0.0, maxOutputTokens: 4096 };
         const cNonce = Core ? Core.createEnclaveNonce() : "critic_ans";

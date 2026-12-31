@@ -384,6 +384,28 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
   const onboardingStatus = document.getElementById("onboardingStatus");
 
   const selectionBanner = document.getElementById("selectionBanner");
+  const pausedQuestionStrip = document.getElementById("pausedQuestionStrip");
+  const pausedQuestionText = document.getElementById("pausedQuestionText");
+  const pausedQuestionOptions = document.getElementById("pausedQuestionOptions");
+  const skipPausedStepBtn = document.getElementById("skipPausedStepBtn");
+
+  function sendAgentReply(answerText, skipped = false) {
+    chrome.runtime.sendMessage({ type: "REPLY_TO_AGENT", answer: answerText, skipped: Boolean(skipped) }, (res) => {
+      if (chrome.runtime.lastError || !res?.success) {
+        showToast(chrome.runtime.lastError?.message || res?.error || "Could not deliver reply. Please try again.");
+        return;
+      }
+      if (pausedQuestionStrip) pausedQuestionStrip.classList.add("hidden");
+      if (res?.state) renderAgentState(res.state);
+    });
+  }
+
+  if (skipPausedStepBtn) {
+    skipPausedStepBtn.addEventListener("click", () => {
+      appendUserMessage("Skip this step");
+      sendAgentReply("", true);
+    });
+  }
   const selectionQuoteText = document.getElementById("selectionQuoteText");
   const clearSelectionBtn = document.getElementById("clearSelectionBtn");
 
@@ -527,11 +549,40 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       setSendBusy(isLocalRequestBusy);
     }
 
-    // Surface paused/rate-limit notice quietly once via toast instead of popup box
+    // Surface paused question strictly via minimal hairline strip above existing composer
+    if (pausedQuestionStrip && pausedQuestionText && pausedQuestionOptions) {
+      const pq = isPausedForUser ? state.pendingQuestion : null;
+      const questionStr = pq?.question || (isPausedForUser ? state.pauseReason : "");
+      if (isPausedForUser && questionStr) {
+        pausedQuestionText.textContent = questionStr;
+        pausedQuestionOptions.innerHTML = "";
+        const opts = Array.isArray(pq?.options) ? pq.options : [];
+        if (opts.length > 0) {
+          opts.forEach((opt) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "paused-option-link";
+            btn.textContent = String(opt);
+            btn.addEventListener("click", () => {
+              const isSkip = /^skip/i.test(String(opt));
+              appendUserMessage(String(opt));
+              sendAgentReply(String(opt), isSkip);
+            });
+            pausedQuestionOptions.appendChild(btn);
+          });
+          pausedQuestionOptions.classList.remove("hidden");
+        } else {
+          pausedQuestionOptions.classList.add("hidden");
+        }
+        pausedQuestionStrip.classList.remove("hidden");
+      } else {
+        pausedQuestionStrip.classList.add("hidden");
+      }
+    }
+
+    // Surface rate-limit notice quietly via toast
     if (isPaused429 && state.rateLimitNotice) {
       showToast(state.rateLimitNotice);
-    } else if (isPausedForUser && state.pauseReason) {
-      showToast(`Paused: ${state.pauseReason}`);
     }
 
     // Consequential Safety Gate Modal (rich real-target details)
@@ -561,7 +612,20 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       const termKey = `COMPLETED_${runScope}_${state.currentStep || 0}`;
       if (lastHandledTerminalKey !== termKey) {
         lastHandledTerminalKey = termKey;
-        appendAssistantMessage(state.resultSummary, `${runScope}_${state.currentStep || 999}_done`);
+        const rawSummary = String(state.resultSummary);
+        const splitIdx = rawSummary.indexOf("\n\nCould not confirm:");
+        const mainText = splitIdx >= 0 ? rawSummary.slice(0, splitIdx) : rawSummary;
+        const unconfirmedText = splitIdx >= 0 ? rawSummary.slice(splitIdx + 2) : "";
+        const msgNode = appendAssistantMessage(mainText, `${runScope}_${state.currentStep || 999}_done`);
+        if (unconfirmedText) {
+          const bubble = msgNode?.querySelector(".assistant-bubble");
+          if (bubble) {
+            const note = document.createElement("div");
+            note.className = "assistant-unconfirmed-note";
+            note.textContent = unconfirmedText;
+            bubble.appendChild(note);
+          }
+        }
       }
     } else if (state.status === "ERROR" && state.error) {
       const termKey = `ERROR_${runScope}_${state.currentStep || 0}_${state.error}`;
@@ -873,6 +937,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       renderHistoryList();
     }
     scrollToBottom(false);
+    return msg;
   }
 
   function appendDiagnosticCard(title, description, actionText, onActionClick, isWarn = false) {
@@ -942,6 +1007,15 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
 
     const text = (promptInput.value || "").trim();
     if (!text) return;
+
+    // Route reply straight back into the paused agent run via existing composer!
+    if (currentAgentState && currentAgentState.status === "PAUSED_FOR_USER" && currentAgentState.pendingQuestion && !text.startsWith("/")) {
+      appendUserMessage(text);
+      promptInput.value = "";
+      promptInput.style.height = "auto";
+      sendAgentReply(text, false);
+      return;
+    }
 
     if (text.startsWith("/")) {
       const handledSlash = await dispatchSlashCommand(text);

@@ -154,6 +154,7 @@ export interface ConflationIssue {
   description: string;
   offendingText: string;
   resolution: string;
+  severity?: "critical" | "warning";
 }
 
 export interface GroundingAuditReport {
@@ -161,6 +162,7 @@ export interface GroundingAuditReport {
   intent: "factual" | "research" | "comparison" | "data-extraction" | "general" | "creative";
   claims: AtomicClaim[];
   issuesDetected: ConflationIssue[];
+  issues?: ConflationIssue[];
   contextSeparationNotes: string[];
   unverifiedClaims: string[];
   verifiedCitationsCount: number;
@@ -1401,11 +1403,17 @@ export function validateAndEnforceGrounding(
     });
   }
 
+  const normalizedIssues: ConflationIssue[] = issues.map((iss) => ({
+    ...iss,
+    severity: iss.severity || "critical",
+  }));
+
   const auditReport: GroundingAuditReport = {
-    isFullyGrounded: issues.length === 0,
+    isFullyGrounded: normalizedIssues.length === 0,
     intent: "factual",
     claims: atomicClaims,
-    issuesDetected: issues,
+    issuesDetected: normalizedIssues,
+    issues: normalizedIssues,
     contextSeparationNotes: Array.from(new Set(contextNotes)),
     unverifiedClaims: Array.from(new Set(unverifiedList)),
     verifiedCitationsCount,

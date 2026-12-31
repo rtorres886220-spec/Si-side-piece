@@ -2868,23 +2868,36 @@
   function capturePreStateSnapshot(selector) {
     let el = null;
     if (selector) {
-      try { el = document.querySelector(selector); } catch {}
+      try {
+        if (typeof resolveTargetElement === "function") el = resolveTargetElement(selector);
+      } catch {}
+      if (!el) {
+        try { el = document.querySelector(selector); } catch {}
+      }
     }
     const openModals = document.querySelectorAll(
       '[role="dialog"], [role="alertdialog"], dialog[open], .modal:not(.hidden), .popup:not(.hidden), .overlay:not(.hidden)'
     );
+    const isSensitiveField = el && typeof isPaymentWidgetOrSensitiveField === "function" && isPaymentWidgetOrSensitiveField(el);
+    const selectedLabel = el && el.options && el.selectedIndex >= 0
+      ? (el.options[el.selectedIndex]?.text || "").trim()
+      : undefined;
 
     return {
       url: window.location.href,
+      title: document.title || "",
       mutationVersion: docMutationVersion,
       openModalCount: openModals.length,
-      inputValue: el && ("value" in el) ? el.value : undefined,
+      inputValue: el && ("value" in el) && !isSensitiveField ? String(el.value || "") : undefined,
+      selectedValue: el && el.tagName === "SELECT" ? String(el.value || "") : undefined,
+      selectedLabel,
       elementsCount: document.querySelectorAll("button, a, input, select, textarea").length,
       scrollX: window.scrollX || 0,
       scrollY: window.scrollY || 0,
       elementState: el ? {
         disabled: Boolean(el.disabled),
         checked: Boolean(el.checked || el.getAttribute("aria-checked") === "true" || el.getAttribute("aria-selected") === "true"),
+        expanded: Boolean(el.getAttribute?.("aria-expanded") === "true" || el.open === true),
         text: (el.innerText || el.textContent || "").trim().slice(0, 100)
       } : null
     };
@@ -2897,8 +2910,20 @@
   function verifyPostActionOutcome(cdpAction, selector, preState, expectedPostcondition) {
     let el = null;
     if (selector) {
-      try { el = document.querySelector(selector); } catch {}
+      try {
+        if (typeof resolveTargetElement === "function") el = resolveTargetElement(selector);
+      } catch {}
+      if (!el) {
+        try { el = document.querySelector(selector); } catch {}
+      }
     }
+    const currentPostState = capturePreStateSnapshot(selector);
+    const maxScrollY = Math.max(0, (document.documentElement?.scrollHeight || document.body?.scrollHeight || 0) - window.innerHeight);
+    const curScrollY = window.scrollY || 0;
+    const isAtTop = curScrollY <= 2;
+    const isAtBottom = maxScrollY > 0 && curScrollY >= maxScrollY - 4;
+    currentPostState.atScrollBoundary = isAtTop || isAtBottom;
+    const withPost = (obj) => ({ ...obj, postState: currentPostState });
 
     // Overlay interception check
     if (el) {
@@ -2913,13 +2938,13 @@
               const isOver = topEl.matches?.('.modal-backdrop, .overlay, [role="dialog"], [role="alertdialog"], .sticky-header, header, .banner, [class*="modal"], [class*="overlay"]') ||
                 window.getComputedStyle(topEl).position === "fixed";
               if (isOver) {
-                return {
+                return withPost({
                   success: false,
                   outcome: "intercepted",
                   isIntercepted: true,
                   interceptedBy: topEl.tagName.toLowerCase() + (topEl.className ? "." + String(topEl.className).split(" ")[0] : ""),
                   reason: `Click intercepted by pointer overlay (${topEl.tagName.toLowerCase()})`
-                };
+                });
               }
             }
           } catch {}
@@ -2939,21 +2964,21 @@
 
       if (expectedPostcondition.type === "radio_checked" || expectedPostcondition.type === "radio") {
         const isChecked = targetInput ? Boolean(targetInput.checked || targetInput.getAttribute?.("aria-checked") === "true" || targetInput.getAttribute?.("aria-selected") === "true") : false;
-        return {
+        return withPost({
           success: isChecked,
           outcome: isChecked ? "radio_verified" : "radio_not_checked",
           reason: isChecked ? "Radio button verified checked" : "Radio button was not checked after click"
-        };
+        });
       }
 
       if (expectedPostcondition.type === "checkbox_state" || expectedPostcondition.type === "checkbox") {
         const isChecked = targetInput ? Boolean(targetInput.checked || targetInput.getAttribute?.("aria-checked") === "true") : false;
         const matches = expectedPostcondition.expectedChecked !== undefined ? isChecked === expectedPostcondition.expectedChecked : isChecked;
-        return {
+        return withPost({
           success: matches,
           outcome: matches ? "checkbox_verified" : "checkbox_state_mismatch",
           reason: matches ? "Checkbox verified" : `Checkbox expected ${expectedPostcondition.expectedChecked} but observed ${isChecked}`
-        };
+        });
       }
 
       if (expectedPostcondition.type === "dropdown_selected" || expectedPostcondition.type === "select") {
@@ -2979,11 +3004,13 @@
             (expectedPostcondition.expectedLabel && text && text.toLowerCase().includes(expectedPostcondition.expectedLabel.toLowerCase())) ||
             (el.getAttribute?.("aria-selected") === "true");
 
-          return {
+          return withPost({
             success: Boolean(verified),
             outcome: verified ? "select_verified" : "select_mismatch",
+            selectedValue: String(val || ""),
+            selectedLabel: String(text || ""),
             reason: verified ? "Dropdown option selected" : `Dropdown mismatch: expected ${expectedPostcondition.expectedValue || expectedPostcondition.expectedLabel}, got val=${val}, text=${text}`
-          };
+          });
         }
       }
 
@@ -2992,91 +3019,125 @@
           const verified = expectedPostcondition.expectedValue !== undefined
             ? targetInput.value.includes(expectedPostcondition.expectedValue)
             : targetInput.value.length > 0;
-          return {
+          return withPost({
             success: Boolean(verified),
             outcome: verified ? "text_verified" : "text_mismatch",
+            value: String(targetInput.value || ""),
             reason: verified ? "Text input verified" : `Text input did not contain expected value "${expectedPostcondition.expectedValue}". Observed: "${targetInput.value}"`
-          };
+          });
         }
       }
 
       if (expectedPostcondition.type === "expand_collapse" || expectedPostcondition.type === "accordion") {
         const isExpanded = el ? Boolean(el.getAttribute?.("aria-expanded") === "true" || el.open === true) : false;
         const matches = expectedPostcondition.expectedExpanded !== undefined ? isExpanded === expectedPostcondition.expectedExpanded : isExpanded;
-        return {
+        return withPost({
           success: matches,
           outcome: matches ? "expand_verified" : "expand_mismatch",
           reason: matches ? "Expand/collapse state verified" : `Expected expanded=${expectedPostcondition.expectedExpanded}, observed=${isExpanded}`
-        };
+        });
       }
 
-      if (expectedPostcondition.type === "navigation") {
+      if (expectedPostcondition.type === "navigation" || expectedPostcondition.type === "url_changed") {
         const currentUrl = window.location.href;
-        const navigated = !preState || currentUrl !== preState.url;
-        return {
-          success: navigated,
-          outcome: navigated ? "navigation_verified" : "navigation_pending",
-          reason: navigated ? `Navigated to ${currentUrl}` : "Page URL did not change"
-        };
+        const urlOk = expectedPostcondition.expectedUrlIncludes
+          ? currentUrl.toLowerCase().includes(String(expectedPostcondition.expectedUrlIncludes).toLowerCase())
+          : (!preState || currentUrl !== preState.url);
+        return withPost({
+          success: urlOk,
+          outcome: urlOk ? "navigation_verified" : "navigation_pending",
+          reason: urlOk ? `Navigated to ${currentUrl}` : `Expected URL matching "${expectedPostcondition.expectedUrlIncludes || "new page"}", observed ${currentUrl}`
+        });
+      }
+
+      if (expectedPostcondition.type === "element_present" && expectedPostcondition.expectedText) {
+        const bodyTxt = (document.body?.innerText || document.body?.textContent || "").toLowerCase();
+        const found = bodyTxt.includes(String(expectedPostcondition.expectedText).toLowerCase());
+        return withPost({
+          success: found,
+          outcome: found ? "element_present_verified" : "element_missing",
+          reason: found
+            ? `Confirmed "${expectedPostcondition.expectedText}" is visible on page`
+            : `Expected "${expectedPostcondition.expectedText}" did not appear on page`
+        });
+      }
+
+      if (expectedPostcondition.type === "scroll_changed") {
+        const preY = preState ? (preState.scrollY || 0) : 0;
+        const preX = preState ? (preState.scrollX || 0) : 0;
+        const deltaScroll = Math.abs(curScrollY - preY) + Math.abs((window.scrollX || 0) - preX);
+        const dir = String(expectedPostcondition.expectedDirection || "down").toLowerCase();
+        const atBoundary = (dir.includes("up") || dir.includes("top")) ? isAtTop : isAtBottom;
+        const moved = deltaScroll >= (expectedPostcondition.minScrollDelta || 10);
+        return withPost({
+          success: moved || atBoundary,
+          outcome: moved ? "scrolled" : (atBoundary ? "scroll_boundary" : "scroll_no_op"),
+          reason: moved
+            ? `Viewport scrolled by ${Math.round(deltaScroll)}px (${Math.round(preY)}px -> ${Math.round(curScrollY)}px).`
+            : (atBoundary ? `Already at ${dir.includes("up") || dir.includes("top") ? "top" : "bottom"} scroll boundary.` : "Viewport scroll offset did not change.")
+        });
       }
     }
 
     if (!preState) {
-      return { success: true, outcome: "unverified", reason: "Pre-state snapshot was unavailable for comparison." };
+      return withPost({ success: false, outcome: "unverified", reason: "Pre-state snapshot was unavailable for comparison." });
     }
 
     const currentUrl = window.location.href;
     if (currentUrl !== preState.url) {
-      return { success: true, outcome: "navigation", reason: `Navigated from ${preState.url} to ${currentUrl}` };
+      return withPost({ success: true, outcome: "navigation", reason: `Navigated from ${preState.url} to ${currentUrl}` });
     }
 
     const currentModals = document.querySelectorAll(
       '[role="dialog"], [role="alertdialog"], dialog[open], .modal:not(.hidden), .popup:not(.hidden), .overlay:not(.hidden)'
     );
     if (currentModals.length > preState.openModalCount) {
-      return { success: true, outcome: "modal_opened", reason: "Modal or overlay dialog appeared in viewport." };
+      return withPost({ success: true, outcome: "modal_opened", reason: "Modal or overlay dialog appeared in viewport." });
     }
 
     if (cdpAction === "type" && el && ("value" in el)) {
       if (el.value !== preState.inputValue) {
-        return { success: true, outcome: "input_updated", reason: `Input value updated to "${el.value.slice(0, 30)}"` };
+        return withPost({ success: true, outcome: "input_updated", reason: `Input value updated to "${el.value.slice(0, 30)}"` });
       }
     }
 
     if (cdpAction === "scroll") {
       const curScrollX = window.scrollX || 0;
-      const curScrollY = window.scrollY || 0;
       const deltaScroll = Math.abs(curScrollY - (preState.scrollY || 0)) + Math.abs(curScrollX - (preState.scrollX || 0));
       if (deltaScroll > 10) {
-        return { success: true, outcome: "scrolled", reason: `Viewport scrolled by ${Math.round(deltaScroll)}px.` };
+        return withPost({ success: true, outcome: "scrolled", reason: `Viewport scrolled by ${Math.round(deltaScroll)}px.` });
+      }
+      if (isAtTop || isAtBottom) {
+        return withPost({ success: true, outcome: "scroll_boundary", reason: `Already at scroll boundary (${Math.round(curScrollY)}px).` });
       }
     }
 
     if (el && preState.elementState) {
       const curChecked = Boolean(el.checked || el.getAttribute("aria-checked") === "true" || el.getAttribute("aria-selected") === "true");
-      if (Boolean(el.disabled) !== preState.elementState.disabled || curChecked !== preState.elementState.checked) {
-        return { success: true, outcome: "element_state_changed", reason: "Target element state changed (disabled/checked)." };
+      const curExpanded = Boolean(el.getAttribute?.("aria-expanded") === "true" || el.open === true);
+      if (Boolean(el.disabled) !== preState.elementState.disabled || curChecked !== preState.elementState.checked || curExpanded !== Boolean(preState.elementState.expanded)) {
+        return withPost({ success: true, outcome: "element_state_changed", reason: "Target element state changed (disabled/checked/expanded)." });
       }
       const curText = (el.innerText || el.textContent || "").trim().slice(0, 100);
       if (curText !== preState.elementState.text) {
-        return { success: true, outcome: "element_text_changed", reason: `Target element text changed to "${curText.slice(0, 30)}"` };
+        return withPost({ success: true, outcome: "element_text_changed", reason: `Target element text changed to "${curText.slice(0, 30)}"` });
       }
     }
 
     const currentElementsCount = document.querySelectorAll("button, a, input, select, textarea").length;
     if (currentElementsCount !== preState.elementsCount) {
-      return { success: true, outcome: "dom_elements_changed", reason: `Interactive elements changed (${preState.elementsCount} -> ${currentElementsCount}).` };
+      return withPost({ success: true, outcome: "dom_elements_changed", reason: `Interactive elements changed (${preState.elementsCount} -> ${currentElementsCount}).` });
     }
 
     if (docMutationVersion > preState.mutationVersion) {
-      return { success: true, outcome: "dom_mutated", reason: `DOM mutated (${preState.mutationVersion} -> ${docMutationVersion}).` };
+      return withPost({ success: true, outcome: "dom_mutated", reason: `DOM mutated (${preState.mutationVersion} -> ${docMutationVersion}).` });
     }
 
-    return {
+    return withPost({
       success: false,
       outcome: "no_op",
       reason: "Action completed event dispatch, but page state was completely unchanged (no DOM mutation, no navigation, no modal)"
-    };
+    });
   }
 
   /**

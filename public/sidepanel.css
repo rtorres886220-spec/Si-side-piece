@@ -1428,6 +1428,7 @@ input:checked + .slider:before {
 }
 
 .selection-quote-close {
+  position: relative;
   background: transparent;
   border: none;
   font-size: 16px;
@@ -1437,8 +1438,99 @@ input:checked + .slider:before {
   line-height: 1;
 }
 
+.selection-quote-close::after {
+  content: "";
+  position: absolute;
+  inset: -14px;
+}
+
 .selection-quote-close:hover {
   color: var(--ink);
+}
+
+/* Minimal Hairline Paused Question Strip — mirrors .selection-quote verbatim */
+.paused-question-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding: 0 2px 6px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--hairline);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 300;
+  color: var(--warn);
+  line-height: 1.5;
+}
+
+.paused-question-strip.hidden {
+  display: none;
+}
+
+.paused-question-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.paused-question-text {
+  color: var(--warn);
+  word-break: break-word;
+}
+
+.paused-question-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+}
+
+.paused-question-options.hidden {
+  display: none;
+}
+
+.paused-option-link {
+  position: relative;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.paused-option-link::after {
+  content: "";
+  position: absolute;
+  inset: -14px -8px;
+}
+
+.paused-option-link:hover {
+  color: #ffffff;
+}
+
+.paused-option-link:focus-visible {
+  outline: 1px solid var(--rim);
+  outline-offset: 2px;
+}
+
+.assistant-unconfirmed-note {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 300;
+  color: var(--warn);
+  line-height: 1.6;
+  white-space: pre-wrap;
 }
 
 /* HITL Safety Gate — flat hairline band */

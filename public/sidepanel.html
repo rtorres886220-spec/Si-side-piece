@@ -506,6 +506,15 @@
         <button id="clearSelectionBtn" class="selection-quote-close" title="Clear selection" aria-label="Clear selection">&times;</button>
       </div>
 
+      <!-- Minimal Hairline Paused Question Strip (shown ONLY when agent actually pauses for user) -->
+      <div id="pausedQuestionStrip" class="paused-question-strip hidden" role="status" aria-live="polite">
+        <div class="paused-question-row">
+          <span id="pausedQuestionText" class="paused-question-text"></span>
+          <button type="button" id="skipPausedStepBtn" class="selection-quote-close" title="Skip this step" aria-label="Skip this step">&times;</button>
+        </div>
+        <div id="pausedQuestionOptions" class="paused-question-options hidden"></div>
+      </div>
+
 
       <!-- Speech Synthesis Status Bar -->
       <div id="speechBar" class="speech-bar hidden">

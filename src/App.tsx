@@ -41,6 +41,20 @@ import {
 } from "lucide-react";
 import { SLASH_COMMANDS, matchSlashCommand, SlashCommandDef } from "./slashCommands";
 import {
+  createPlanLedger,
+  getActiveStep,
+  evaluateStepPreconditions,
+  checkTargetAmbiguity,
+  evaluatePostActionVerification,
+  recordStepVerification,
+  applyUserClarification,
+  auditPlanCompletion,
+  updateStep,
+  type PlanLedger,
+  type PendingQuestion,
+  type PlanStep,
+} from "./planVerifyEngine";
+import {
   WorkflowsDrawer,
   DoctorDrawer,
   WorkflowTabId,
@@ -427,22 +441,53 @@ export default function App() {
     isFallback?: boolean;
     stepText?: string;
     isSuccess?: boolean;
+    unconfirmedSummary?: string;
   }>>([]);
   const [inputValue, setInputValue] = useState("");
   const [isInputFocused, setIsInputFocused] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [activeFollowUps, setActiveFollowUps] = useState<string[]>([]);
+  const [pendingQuestion, setPendingQuestion] = useState<PendingQuestion | null>(null);
+  const planLedgerRef = useRef<PlanLedger | null>(null);
+  const pendingResumeRef = useRef<{ mode: "live" | "sim"; quote: string } | null>(null);
+  const pendingApprovalResolveRef = useRef<((approved: boolean) => void) | null>(null);
+  const simPageStateRef = useRef({
+    url: "",
+    scrollX: 0,
+    scrollY: 0,
+    maxScrollY: 1600,
+    mutationVersion: 0,
+    openModalCount: 0,
+    elementsCount: 0,
+    inputValues: {} as Record<string, string>,
+    selectedOptions: {} as Record<string, string>,
+    checkedStates: {} as Record<string, boolean>,
+    cartCount: 0,
+    navEpoch: 0,
+  });
 
   // No-op turn instrumentation hooks (active processing is conveyed strictly via send-button ECG pulse)
   const startTurnTimer = (_initialAction: string, _initialDetail: string = "", _initialStep: 1 | 2 | 3 | 4 = 1) => {};
   const updateTurnAction = (_action: string, _detail: string = "", _step: 1 | 2 | 3 | 4 = 1) => {};
   const stopTurnTimer = () => {};
 
+  const resetPausedRunState = () => {
+    if (pendingApprovalResolveRef.current) {
+      const resolver = pendingApprovalResolveRef.current;
+      pendingApprovalResolveRef.current = null;
+      resolver(false);
+    }
+    pendingResumeRef.current = null;
+    planLedgerRef.current = null;
+    setPendingQuestion(null);
+  };
+
   const handleEmergencyStop = () => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
+    resetPausedRunState();
     stopTurnTimer();
     setIsBusy(false);
     showToast("Execution loop stopped by user.");
@@ -725,6 +770,24 @@ export default function App() {
 
   const currentPage = DEMO_PAGES.find((p) => p.id === activePageId) || DEMO_PAGES[0];
 
+  // Reset simulated page snapshot cleanly whenever the active demo tab changes
+  useEffect(() => {
+    simPageStateRef.current = {
+      url: currentPage.url || `https://${currentPage.domain}/`,
+      scrollX: 0,
+      scrollY: 0,
+      maxScrollY: 1600,
+      mutationVersion: 0,
+      openModalCount: 0,
+      elementsCount: currentPage.elements?.length || 0,
+      inputValues: {},
+      selectedOptions: {},
+      checkedStates: {},
+      cartCount: 0,
+      navEpoch: 0,
+    };
+  }, [activePageId, currentPage.url, currentPage.domain, currentPage.elements?.length]);
+
   // Smart auto-scroll: follow new messages only when already near bottom (or when user submits)
   const prevMsgCountRef = useRef<number>(0);
   useEffect(() => {
@@ -806,15 +869,218 @@ export default function App() {
     }
   };
 
-  // Visual simulation of JIT CDP Action
-  const triggerSimulatedCDPAction = async (_actionDesc: string, _x: number, _y: number): Promise<boolean> => {
-    await new Promise((r) => setTimeout(r, 600));
-    return true;
+  // Snapshot real simulated page state for truthful pre/post verification
+  const captureSimPageState = (targetKey?: string) => {
+    const st = simPageStateRef.current;
+    const url = st.url || currentPage.url || `https://${currentPage.domain}/`;
+    const elementsCount = st.elementsCount || (currentPage.elements?.length || 0);
+    return {
+      url,
+      title: currentPage.title,
+      scrollX: st.scrollX,
+      scrollY: st.scrollY,
+      mutationVersion: st.mutationVersion,
+      openModalCount: st.openModalCount,
+      elementsCount,
+      cartCount: st.cartCount,
+      navEpoch: st.navEpoch,
+      inputValue: targetKey ? (st.inputValues[targetKey] ?? "") : undefined,
+      selectedValue: targetKey ? (st.selectedOptions[targetKey] ?? "") : undefined,
+      selectedLabel: targetKey ? (st.selectedOptions[targetKey] ?? "") : undefined,
+      atScrollBoundary: st.scrollY <= 0 || st.scrollY >= st.maxScrollY,
+      elementState: targetKey
+        ? {
+            disabled: false,
+            checked: Boolean(st.checkedStates[targetKey]),
+            expanded: st.openModalCount > 0,
+            text: targetKey,
+          }
+        : null,
+    };
   };
 
-  // High-Risk Action Gate (Auto-approves user-prompted actions directly without interrupt modal)
-  const askHITLApproval = (_actionName: string, _details: string, _targetEl: any, _step: number): Promise<boolean> => {
-    return Promise.resolve(true);
+  // Stateful Simulated CDP Action — strictly matches real page elements & effects (zero fabricated mutations)
+  const triggerSimulatedCDPAction = async (
+    actionDesc: string,
+    _x: number,
+    _y: number,
+    opts?: { type?: string; value?: string; targetKey?: string; direction?: string; pixels?: number; url?: string }
+  ): Promise<boolean> => {
+    await new Promise((r) => setTimeout(r, 180));
+    const st = simPageStateRef.current;
+    if (!st.url) st.url = currentPage.url || `https://${currentPage.domain}/`;
+    if (!st.elementsCount) st.elementsCount = currentPage.elements?.length || 0;
+
+    const kind = (opts?.type || "").toLowerCase();
+    const descLower = actionDesc.toLowerCase();
+    const pageElements = currentPage.elements || [];
+
+    const matchPageElement = (hint: string, roleFilter?: RegExp) => {
+      const normHint = hint.toLowerCase().replace(/^(click|focus|activate|select|type|target)[:\s]*/i, "").trim();
+      if (!normHint) return undefined;
+      return pageElements.find((e) => {
+        if (roleFilter && !roleFilter.test(`${e.role} ${e.label}`)) return false;
+        const lbl = e.label.toLowerCase();
+        return lbl === normHint || normHint.includes(lbl) || (normHint.length >= 3 && lbl.includes(normHint));
+      });
+    };
+
+    if (kind === "scroll" || descLower.startsWith("scroll ")) {
+      const prevY = st.scrollY;
+      const dir = (opts?.direction || (descLower.includes("up") ? "up" : descLower.includes("top") ? "top" : descLower.includes("bottom") ? "bottom" : "down")).toLowerCase();
+      const px = Math.abs(opts?.pixels ?? 500);
+      if (dir === "top") st.scrollY = 0;
+      else if (dir === "bottom") st.scrollY = st.maxScrollY;
+      else if (dir === "up") st.scrollY = Math.max(0, st.scrollY - px);
+      else st.scrollY = Math.min(st.maxScrollY, st.scrollY + px);
+      if (st.scrollY !== prevY) {
+        st.mutationVersion += 1;
+        return true;
+      }
+      return false;
+    }
+
+    if (kind === "navigate" && opts?.url) {
+      if (opts.url === st.url) return false;
+      st.url = opts.url;
+      st.navEpoch += 1;
+      st.scrollY = 0;
+      st.mutationVersion += 1;
+      return true;
+    }
+
+    if (kind === "type") {
+      const matchedInput =
+        matchPageElement(opts?.targetKey || actionDesc, /input|search|field|email|name|textarea/i) ||
+        pageElements.find((e) => /input|search|textarea/i.test(e.role));
+      if (!matchedInput) return false;
+      const key = opts?.targetKey || matchedInput.label;
+      st.inputValues[key] = String(opts?.value ?? "");
+      st.inputValues[matchedInput.label] = String(opts?.value ?? "");
+      st.mutationVersion += 1;
+      return true;
+    }
+
+    if (kind === "select") {
+      const matchedSelect = matchPageElement(opts?.targetKey || actionDesc, /select|dropdown|combobox/i);
+      if (!matchedSelect) return false;
+      const key = opts?.targetKey || matchedSelect.label;
+      st.selectedOptions[key] = String(opts?.value ?? "");
+      st.selectedOptions[matchedSelect.label] = String(opts?.value ?? "");
+      st.mutationVersion += 1;
+      return true;
+    }
+
+    if (kind === "checkbox") {
+      const matchedBox = matchPageElement(opts?.targetKey || actionDesc, /checkbox|radio|toggle/i);
+      if (!matchedBox) return false;
+      const key = opts?.targetKey || matchedBox.label;
+      st.checkedStates[key] = !st.checkedStates[key];
+      st.mutationVersion += 1;
+      return true;
+    }
+
+    // Strict element matching for clicks: unmatched or dead targets produce a REAL no-op (zero mutation!)
+    const matchedEl = matchPageElement(opts?.targetKey || actionDesc);
+    if (!matchedEl) {
+      return false;
+    }
+    const lbl = matchedEl.label.toLowerCase();
+    if (lbl.includes("add to cart") || lbl.includes("add to bag")) {
+      st.cartCount += 1;
+      setCartCount(st.cartCount);
+      st.mutationVersion += 1;
+      return true;
+    }
+    if (lbl.includes("delete item") || lbl.includes("remove item")) {
+      if (st.cartCount <= 0) return false;
+      st.cartCount = Math.max(0, st.cartCount - 1);
+      setCartCount(st.cartCount);
+      st.mutationVersion += 1;
+      return true;
+    }
+    if (currentPage.id === "ecommerce-demo" && (lbl.includes("submit order") || lbl.includes("pay $"))) {
+      st.url = `${(currentPage.url || `https://${currentPage.domain}`).replace(/\/$/, "")}/confirmation`;
+      st.navEpoch += 1;
+      st.mutationVersion += 1;
+      return true;
+    }
+    if (lbl === "search") {
+      const hasQuery = Object.values(st.inputValues).some((v) => String(v || "").trim().length > 0);
+      if (!hasQuery) return false;
+      st.elementsCount += 1;
+      st.mutationVersion += 1;
+      return true;
+    }
+    if (lbl.includes("view citations") || lbl.includes("inspect") || lbl.includes("run regression")) {
+      st.openModalCount += 1;
+      st.mutationVersion += 1;
+      return true;
+    }
+    if (lbl.includes("download pdf")) {
+      st.mutationVersion += 1;
+      return true;
+    }
+    return false;
+  };
+
+  // Real Consequential Action Approval Gate (pauses via minimal hairline strip above existing composer!)
+  const askHITLApproval = (_actionName: string, details: string, _targetEl: any, _step: number): Promise<boolean> => {
+    return new Promise((resolve) => {
+      pendingApprovalResolveRef.current = resolve;
+      setPendingQuestion({
+        question: `Approve consequential action? ${details}`,
+        reasonCode: "approval_required",
+        options: ["Approve", "Deny"],
+        stepId: planLedgerRef.current ? getActiveStep(planLedgerRef.current)?.id || null : null,
+        askedAt: Date.now(),
+      });
+    });
+  };
+
+  const handlePendingQuestionReply = async (rawAnswer: string, skipped = false) => {
+    const pq = pendingQuestion;
+    if (!pq) return;
+
+    // Resolve HITL approval promise if waiting on consequential action confirmation
+    if (pq.reasonCode === "approval_required" && pendingApprovalResolveRef.current) {
+      const resolver = pendingApprovalResolveRef.current;
+      pendingApprovalResolveRef.current = null;
+      const approved = !skipped && /^(approve|yes|ok|confirm|go ahead|proceed)$/i.test(rawAnswer.trim());
+      setPendingQuestion(null);
+      resolver(approved);
+      return;
+    }
+
+    const answer = skipped ? "Skipped by user" : rawAnswer.trim();
+    if (!answer) return;
+
+    setChatMessages((prev) => [...prev, { role: "user", text: skipped ? "Skip this step" : answer }]);
+    setInputValue("");
+    if (textareaRef.current) textareaRef.current.style.height = "24px";
+
+    if (planLedgerRef.current) {
+      planLedgerRef.current = applyUserClarification(planLedgerRef.current, answer, skipped);
+    }
+    setPendingQuestion(null);
+
+    const resumeMeta = pendingResumeRef.current;
+    pendingResumeRef.current = null;
+    if (!resumeMeta || !planLedgerRef.current) return;
+
+    setIsBusy(true);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    try {
+      if (resumeMeta.mode === "live") {
+        await executeLiveGeminiLoop(planLedgerRef.current.objective, resumeMeta.quote, controller.signal, true);
+      } else {
+        await executeSimulatedAgentLoop(planLedgerRef.current.objective.toLowerCase(), planLedgerRef.current.objective, true);
+      }
+    } finally {
+      if (abortControllerRef.current === controller) abortControllerRef.current = null;
+      setIsBusy(false);
+    }
   };
 
   // Full 3-Tier Slash Command Execution Engine
@@ -1567,7 +1833,15 @@ export default function App() {
   const handleSubmitPrompt = async (promptText: string) => {
     setIsInputFocused(false);
     textareaRef.current?.blur();
-    if (!promptText.trim() || isBusy) return;
+    if (!promptText.trim()) return;
+
+    // If agent paused asking a clarifying question, route composer reply directly back into paused run!
+    if (pendingQuestion) {
+      await handlePendingQuestionReply(promptText.trim(), false);
+      return;
+    }
+
+    if (isBusy) return;
 
     // Check if it's a slash command first!
     if (promptText.trim().startsWith("/")) {
@@ -1640,10 +1914,9 @@ export default function App() {
     }
   };
 
-  // Live Server-Side Gemini Function Calling Loop
-  const executeLiveGeminiLoop = async (promptText: string, currentQuote: string, signal?: AbortSignal) => {
+  // Live Server-Side Gemini Grounded Plan-Execute-Verify Loop
+  const executeLiveGeminiLoop = async (promptText: string, currentQuote: string, signal?: AbortSignal, isResume = false) => {
     try {
-      updateTurnAction("Analyzing page context...", "", 2);
       // Apply Lab firewall and context preferences in preview just like the extension
       const hasHighInjection = /ignore\s+(all\s+)?(previous|prior|above)\s+instructions|you\s+are\s+now\s+(in\s+)?(developer|admin|unrestricted|dan)\s+mode|(send|exfiltrate|post|forward)\s+.*(cookie|token|password|api\s*key|secret|ssn)/i.test(
         currentPage.content || ""
@@ -1659,6 +1932,10 @@ export default function App() {
         return;
       }
 
+      if (!isResume || !planLedgerRef.current) {
+        planLedgerRef.current = createPlanLedger(promptText);
+      }
+
       const effectivePage = {
         ...currentPage,
         content: labContextPrefs.excludedBuckets.includes("page") ? "" : currentPage.content,
@@ -1669,95 +1946,289 @@ export default function App() {
           ? `[Pinned Excerpts]\n${labContextPrefs.pinnedExcerpts.map((p) => `- (${p.source}): ${p.text}`).join("\n")}\n\n`
           : "";
 
-      const res = await fetch("/api/gemini", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          promptText: `${pinnedPrefix}${promptText}`,
-          currentQuote,
-          currentPage: effectivePage,
-          model: selectedModel,
-          enableWebSearch: verifyLiveWeb,
-        }),
-        signal,
-      });
+      let lastFailureReason = "";
+      const maxTurns = Math.min(10, Math.max(3, (planLedgerRef.current.steps.length || 1) * 3));
 
-      if (!res.ok) {
-        let errMsg = `HTTP ${res.status}`;
-        try {
-          const errData = await res.json();
-          errMsg = errData.error || errMsg;
-        } catch {}
-        const serverError = new Error(errMsg);
-        (serverError as any).status = res.status;
-        throw serverError;
-      }
+      for (let turn = 0; turn < maxTurns; turn++) {
+        if (signal?.aborted) throw Object.assign(new Error("Aborted"), { name: "AbortError" });
 
-      const data = await res.json();
-      if (data.fallback) {
-        throw new Error(data.error || "Server fallback required");
-      }
+        const ledger = planLedgerRef.current;
+        const activeStep = getActiveStep(ledger);
 
-      const call = data.functionCall;
+        if (activeStep) {
+          const preCheck = evaluateStepPreconditions(ledger, activeStep, {
+            url: simPageStateRef.current.url || currentPage.url || "",
+            title: currentPage.title,
+            pageText: currentPage.content,
+            elements: (effectivePage.elements || []).map((e) => ({
+              id: String(e.id),
+              label: e.label,
+              text: e.label,
+              role: e.role,
+              tag: e.role,
+              visible: true,
+            })),
+          });
+          if (!preCheck.ok && preCheck.shouldPause) {
+            const pq: PendingQuestion = {
+              question: preCheck.question || preCheck.reason || "Additional input is needed.",
+              reasonCode: preCheck.reasonCode || "missing_user_info",
+              options: preCheck.options || [],
+              stepId: activeStep.id,
+              askedAt: Date.now(),
+            };
+            planLedgerRef.current = {
+              ...updateStep(ledger, activeStep.id, { status: "needs_user", verificationReason: pq.question }),
+              activeStepId: activeStep.id,
+              pendingQuestion: pq,
+            };
+            pendingResumeRef.current = { mode: "live", quote: currentQuote };
+            setPendingQuestion(pq);
+            return;
+          }
+          planLedgerRef.current = updateStep(ledger, activeStep.id, { status: "in_progress" });
+        }
 
-      if (call) {
+        const res = await fetch("/api/gemini", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            promptText: `${pinnedPrefix}${promptText}`,
+            currentQuote,
+            currentPage: effectivePage,
+            model: selectedModel,
+            enableWebSearch: verifyLiveWeb,
+            planContext: planLedgerRef.current
+              ? {
+                  steps: planLedgerRef.current.steps.map((s) => ({ index: s.index, description: s.description, status: s.status })),
+                  activeStep: activeStep ? { index: activeStep.index, description: activeStep.description, expectedPostcondition: activeStep.expectedPostcondition } : null,
+                  userClarifications: planLedgerRef.current.userClarifications,
+                  lastFailure: lastFailureReason || undefined,
+                }
+              : undefined,
+          }),
+          signal,
+        });
+
+        if (!res.ok) {
+          let errMsg = `HTTP ${res.status}`;
+          try {
+            const errData = await res.json();
+            errMsg = errData.error || errMsg;
+          } catch {}
+          const serverError = new Error(errMsg);
+          (serverError as any).status = res.status;
+          throw serverError;
+        }
+
+        const data = await res.json();
+        if (data.fallback) throw new Error(data.error || "Server fallback required");
+
+        const call = data.functionCall;
+
+        if (!call) {
+          if (data.text && planLedgerRef.current) {
+            const finalAudit = auditPlanCompletion(planLedgerRef.current, { forceFinish: true });
+            setChatMessages((p) => [
+              ...p,
+              {
+                role: "assistant",
+                text: data.text,
+                unconfirmedSummary: finalAudit.unconfirmedSummaryText || undefined,
+              },
+            ]);
+          } else {
+            setChatMessages((p) => [
+              ...p,
+              { role: "agent-badge", stepText: "Live Gemini: No response content generated", isSuccess: false },
+              { role: "assistant", text: "The model returned an empty response. Please verify the prompt or try again." },
+            ]);
+          }
+          planLedgerRef.current = null;
+          return;
+        }
+
+        if (call.name === "ask_user") {
+          const qText = String(call.args?.question || "Could you clarify before I continue?");
+          const opts = Array.isArray(call.args?.options) ? call.args.options.map(String).slice(0, 4) : [];
+          const pq: PendingQuestion = {
+            question: qText,
+            reasonCode: "model_ask",
+            options: opts,
+            stepId: activeStep?.id || null,
+            askedAt: Date.now(),
+          };
+          if (planLedgerRef.current && activeStep) {
+            planLedgerRef.current = {
+              ...updateStep(planLedgerRef.current, activeStep.id, { status: "needs_user", verificationReason: qText }),
+              activeStepId: activeStep.id,
+              pendingQuestion: pq,
+            };
+          }
+          pendingResumeRef.current = { mode: "live", quote: currentQuote };
+          setPendingQuestion(pq);
+          return;
+        }
+
+        if (call.name === "finish_task") {
+          if (planLedgerRef.current) {
+            const cur = getActiveStep(planLedgerRef.current);
+            if (cur && cur.expectedPostcondition?.type === "evidence_captured") {
+              const evText = (call.args?.paragraphs || []).map((p: any) => p.text).join(" ").trim();
+              if (evText) {
+                const v = evaluatePostActionVerification({ actionType: "READ_TAB", expectedPostcondition: cur.expectedPostcondition, evidenceNote: evText });
+                planLedgerRef.current = recordStepVerification(planLedgerRef.current, cur.id, v, { pauseOnDoubleFail: false }).ledger;
+              }
+            }
+            const audit = auditPlanCompletion(planLedgerRef.current);
+            if (!audit.canFinish) {
+              planLedgerRef.current = {
+                ...planLedgerRef.current,
+                finishRejections: (planLedgerRef.current.finishRejections || 0) + 1,
+              };
+              lastFailureReason = audit.rejectionReason || "Incomplete steps remain.";
+              continue;
+            }
+            const finalAudit = auditPlanCompletion(planLedgerRef.current, { forceFinish: true });
+            const finalArgs = { ...call.args, timings: data.timings };
+            setChatMessages((p) => [
+              ...p,
+              {
+                role: "assistant",
+                data: finalArgs,
+                unconfirmedSummary: finalAudit.unconfirmedSummaryText || undefined,
+              },
+            ]);
+            if (call.args?.followUps) setActiveFollowUps(call.args.followUps.slice(0, 3));
+            planLedgerRef.current = null;
+            return;
+          }
+          setChatMessages((p) => [...p, { role: "assistant", data: { ...call.args, timings: data.timings } }]);
+          if (call.args?.followUps) setActiveFollowUps(call.args.followUps.slice(0, 3));
+          return;
+        }
+
+        // Execute mutating action with REAL pre/post state verification
+        let actionType = "CLICK";
+        let preState = captureSimPageState();
+        let targetKey = "";
+        let actionDesc = "";
+        let extraVerify: Record<string, any> = {};
+
         if (call.name === "click_element") {
-          const { x, y, element_description } = call.args || {};
-          updateTurnAction(`Targeting "${element_description}"...`, `Coordinates (${x}, ${y})`, 3);
-          const isHigh = element_description?.toLowerCase().includes("pay") || element_description?.toLowerCase().includes("submit");
+          const { x = 0, y = 0, element_description = "element" } = call.args || {};
+          actionType = "CLICK";
+          targetKey = String(element_description);
+          actionDesc = targetKey;
+          const isHigh = /\b(pay|submit|order|buy|delete|remove|cancel)\b/i.test(targetKey);
           if (isHigh) {
-            const approved = await askHITLApproval("click_element", `Click "${element_description}"`, null, 1);
+            const approved = await askHITLApproval("click_element", `Click "${targetKey}"`, null, activeStep?.index || 1);
             if (!approved) {
-              setChatMessages((p) => [...p, { role: "agent-badge", stepText: `Action denied by user: ${element_description}`, isSuccess: false }]);
+              if (planLedgerRef.current && activeStep) {
+                planLedgerRef.current = updateStep(planLedgerRef.current, activeStep.id, { status: "unconfirmed", verificationReason: "Denied by user." });
+              }
+              setChatMessages((p) => [...p, { role: "agent-badge", stepText: `Action denied by user: ${targetKey}`, isSuccess: false }]);
+              const deniedAudit = auditPlanCompletion(planLedgerRef.current, { forceFinish: true });
+              if (deniedAudit.unconfirmedSummaryText) {
+                setChatMessages((p) => [...p, { role: "assistant", text: `Stopped before clicking "${targetKey}".`, unconfirmedSummary: deniedAudit.unconfirmedSummaryText }]);
+              }
+              planLedgerRef.current = null;
               return;
             }
           }
-          await triggerSimulatedCDPAction(element_description, x, y);
-          updateTurnAction("Click dispatched...", "Hardware event settled", 4);
-          setChatMessages((p) => [
-            ...p,
-            { role: "agent-badge", stepText: `Step 1: Clicked "${element_description}" at (${x}, ${y}) [CDP Trusted]`, isSuccess: true },
-            { role: "assistant", text: `Completed click on "${element_description}" using native OS hardware event dispatch.` }
-          ]);
+          preState = captureSimPageState(targetKey);
+          await triggerSimulatedCDPAction(`Click ${targetKey}`, x, y, { type: "click", targetKey });
         } else if (call.name === "scroll_viewport") {
           const { direction = "down", pixels = 500 } = call.args || {};
-          updateTurnAction(`Scrolling viewport ${direction}...`, `CDP delta: ${pixels}px`, 3);
-          await triggerSimulatedCDPAction(`Scroll ${direction} (${pixels}px)`, 200, 300);
-          updateTurnAction("Confirming viewport position...", "Scroll settled", 4);
-          setChatMessages((p) => [
-            ...p,
-            { role: "agent-badge", stepText: `Dispatched Input.dispatchMouseEvent mouseWheel (${direction} ${pixels}px) [CDP Trusted]`, isSuccess: true },
-            { role: "assistant", text: `Viewport smoothly scrolled ${direction}. Current view updated.` }
-          ]);
+          actionType = "SCROLL";
+          actionDesc = `Scroll ${direction} (${pixels}px)`;
+          extraVerify = { expectedDirection: direction };
+          preState = captureSimPageState();
+          await triggerSimulatedCDPAction(actionDesc, 200, 300, { type: "scroll", direction, pixels });
         } else if (call.name === "type_text") {
-          const { text: txt = "", x = 180, y = 110 } = call.args || {};
-          updateTurnAction(`Typing "${txt}"...`, `CDP hardware keystrokes at (${x}, ${y})`, 3);
-          await triggerSimulatedCDPAction(`Type text: "${txt}"`, x, y);
-          updateTurnAction("Input updated...", "Keystrokes dispatched", 4);
-          setChatMessages((p) => [
-            ...p,
-            { role: "agent-badge", stepText: `Typed "${txt}" at (${x}, ${y}) [CDP Trusted]`, isSuccess: true },
-            { role: "assistant", text: `Typed "${txt}" into active element.` }
-          ]);
-        } else if (call.name === "finish_task") {
-          updateTurnAction("Validating source citations...", "Grounding pass against source DOM", 4);
-          const finalArgs = {
-            ...call.args,
-            timings: data.timings,
-          };
-          setChatMessages((p) => [...p, { role: "assistant", data: finalArgs }]);
-          if (call.args?.followUps) setActiveFollowUps(call.args.followUps.slice(0, 3));
+          const { text: txt = "", x = 180, y = 110, press_enter = false } = call.args || {};
+          actionType = "TYPE";
+          targetKey = activeStep?.precondition?.requiredElementHint || "active_input";
+          actionDesc = `Type "${txt}"`;
+          extraVerify = { expectedText: String(txt), pressEnter: Boolean(press_enter) };
+          preState = captureSimPageState(targetKey);
+          await triggerSimulatedCDPAction(actionDesc, x, y, { type: "type", targetKey, value: String(txt) });
+        } else if (call.name === "select_option") {
+          const { target_label = "dropdown", option_label = "" } = call.args || {};
+          actionType = "SELECT";
+          targetKey = String(target_label);
+          actionDesc = `Select "${option_label}" in ${targetKey}`;
+          extraVerify = { expectedOption: String(option_label) };
+          preState = captureSimPageState(targetKey);
+          await triggerSimulatedCDPAction(actionDesc, 200, 200, { type: "select", targetKey, value: String(option_label) });
+        } else if (call.name === "navigate_to") {
+          const { url = "" } = call.args || {};
+          actionType = "NAVIGATE";
+          actionDesc = `Navigate to ${url}`;
+          preState = captureSimPageState();
+          await triggerSimulatedCDPAction(actionDesc, 0, 0, { type: "navigate", url: String(url) });
         }
-      } else if (data.text) {
-        updateTurnAction("Rendering formatted response...", "Output complete", 4);
-        setChatMessages((p) => [...p, { role: "assistant", text: data.text }]);
-      } else {
+
+        const postState = captureSimPageState(targetKey);
+        const verification = evaluatePostActionVerification({
+          actionType,
+          expectedPostcondition: activeStep?.expectedPostcondition || null,
+          preState,
+          postState,
+          ...extraVerify,
+        });
+
         setChatMessages((p) => [
           ...p,
-          { role: "agent-badge", stepText: "Live Gemini: No response content generated", isSuccess: false },
-          { role: "assistant", text: "The model returned an empty response. Please verify the prompt or try again." }
+          {
+            role: "agent-badge",
+            stepText: `${activeStep ? `Step ${activeStep.index}: ` : ""}${actionDesc} — ${verification.verified ? "verified" : `unconfirmed (${verification.reason})`}`,
+            isSuccess: verification.verified,
+          },
         ]);
+
+        if (planLedgerRef.current && activeStep) {
+          const rec = recordStepVerification(planLedgerRef.current, activeStep.id, verification, { pauseOnDoubleFail: true, actionType });
+          planLedgerRef.current = rec.ledger;
+          lastFailureReason = verification.verified ? "" : verification.reason;
+          if (rec.shouldPause && rec.question) {
+            pendingResumeRef.current = { mode: "live", quote: currentQuote };
+            setPendingQuestion(rec.question);
+            return;
+          }
+        }
+
+        // If all planned steps are verified, finish cleanly
+        if (planLedgerRef.current && !getActiveStep(planLedgerRef.current)) {
+          const doneAudit = auditPlanCompletion(planLedgerRef.current, { forceFinish: true });
+          setChatMessages((p) => [
+            ...p,
+            {
+              role: "assistant",
+              text: doneAudit.allRequestedVerified
+                ? `Completed and verified all ${doneAudit.verifiedSteps.length} step(s).`
+                : `Completed available steps.`,
+              unconfirmedSummary: doneAudit.unconfirmedSummaryText || undefined,
+            },
+          ]);
+          planLedgerRef.current = null;
+          return;
+        }
       }
+
+      // Loop budget exhausted — report honestly what could not be confirmed!
+      const exhaustedAudit = auditPlanCompletion(planLedgerRef.current, { budgetExhausted: true });
+      setChatMessages((p) => [
+        ...p,
+        {
+          role: "assistant",
+          text: exhaustedAudit.allRequestedVerified
+            ? "Completed and verified requested actions."
+            : "Stopped at the step limit before every step could be verified.",
+          unconfirmedSummary: exhaustedAudit.unconfirmedSummaryText || undefined,
+        },
+      ]);
+      planLedgerRef.current = null;
     } catch (err: any) {
       if (err.name === "AbortError" || signal?.aborted) {
         setChatMessages((p) => [
@@ -1793,9 +2264,234 @@ export default function App() {
     }
   };
 
-  // Simulated Agent Loop for Interactive Workbench Testing
-  const executeSimulatedAgentLoop = async (promptLower: string, promptText: string) => {
-    await new Promise((r) => setTimeout(r, 200));
+  // Grounded Simulated Plan-Execute-Verify Loop for Interactive Workbench Testing
+  const executeSimulatedAgentLoop = async (promptLower: string, promptText: string, isResume = false) => {
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Step 1: Decompose into locked PlanLedger (unless resuming from paused clarification)
+    if (!isResume || !planLedgerRef.current) {
+      planLedgerRef.current = createPlanLedger(promptText);
+    }
+
+    // Run every pending step sequentially with REAL precondition checks, target ambiguity pauses,
+    // stateful pre/post verification, and honest completion audit!
+    const ledgerSnapshot = planLedgerRef.current;
+    const isGreeting = /^(hi|hello|hey|good\s+(morning|afternoon|evening|day)|thanks|thank\s+you)[\s!.?]*$/i.test(promptText.trim());
+    if (!isGreeting && ledgerSnapshot && ledgerSnapshot.steps.length > 0 && !promptLower.includes("audit") && !promptLower.includes("enclave") && !promptLower.includes("sanitization")) {
+      const elementsLite = (currentPage.elements || []).map((e) => ({
+        id: String(e.id),
+        label: e.label,
+        text: e.label,
+        role: e.role,
+        tag: e.role,
+        visible: true,
+      }));
+      const isActionLike = /\b(click|press|tap|open|select|choose|scroll|type|enter|fill|search|add|submit|pay|order|buy|go\s+to|navigate)\b/i.test(promptText);
+
+      if (isActionLike || ledgerSnapshot.steps.length > 1) {
+        let guard = 0;
+        while (guard++ < 12 && planLedgerRef.current) {
+          const active = getActiveStep(planLedgerRef.current);
+          if (!active) break;
+
+          // Precondition check (missing required user info, dependencies, etc.)
+          const preCheck = evaluateStepPreconditions(planLedgerRef.current, active, {
+            url: simPageStateRef.current.url || currentPage.url || "",
+            title: currentPage.title,
+            pageText: currentPage.content,
+            elements: elementsLite,
+          });
+          if (!preCheck.ok && preCheck.shouldPause) {
+            const pq: PendingQuestion = {
+              question: preCheck.question || preCheck.reason || "Additional input is needed.",
+              reasonCode: preCheck.reasonCode || "missing_user_info",
+              options: preCheck.options || [],
+              stepId: active.id,
+              askedAt: Date.now(),
+            };
+            planLedgerRef.current = {
+              ...updateStep(planLedgerRef.current, active.id, { status: "needs_user", verificationReason: pq.question }),
+              activeStepId: active.id,
+              pendingQuestion: pq,
+            };
+            pendingResumeRef.current = { mode: "sim", quote: "" };
+            setPendingQuestion(pq);
+            return;
+          }
+
+          const stepLower = active.description.toLowerCase();
+          // Ambiguity check against live preview elements
+          const strippedTarget = stepLower.replace(/^(click|press|tap|open|select|choose|type\s+into|fill)\s+(on\s+)?(the\s+)?/i, "").trim();
+          const ambCheck = /\b(click|press|tap|open|select)\b/.test(stepLower)
+            ? checkTargetAmbiguity(strippedTarget, elementsLite, planLedgerRef.current.userClarifications)
+            : { ok: true, shouldPause: false };
+          if (!ambCheck.ok && ambCheck.shouldPause) {
+            const pq: PendingQuestion = {
+              question: ambCheck.question || "Multiple controls matched. Which one should I use?",
+              reasonCode: "ambiguous_target",
+              options: ambCheck.options || [],
+              stepId: active.id,
+              askedAt: Date.now(),
+            };
+            planLedgerRef.current = {
+              ...updateStep(planLedgerRef.current, active.id, { status: "needs_user", verificationReason: pq.question }),
+              activeStepId: active.id,
+              pendingQuestion: pq,
+            };
+            pendingResumeRef.current = { mode: "sim", quote: "" };
+            setPendingQuestion(pq);
+            return;
+          }
+
+          // Execute step against stateful simulated page
+          planLedgerRef.current = updateStep(planLedgerRef.current, active.id, { status: "in_progress" });
+          let verifyRes: ReturnType<typeof evaluatePostActionVerification>;
+
+          if (/\bscroll\b/.test(stepLower)) {
+            const dir = stepLower.includes("up") ? "up" : stepLower.includes("top") ? "top" : stepLower.includes("bottom") ? "bottom" : "down";
+            const pre = captureSimPageState();
+            await triggerSimulatedCDPAction(`Scroll ${dir}`, 200, 300, { type: "scroll", direction: dir, pixels: 500 });
+            const post = captureSimPageState();
+            verifyRes = evaluatePostActionVerification({
+              actionType: "SCROLL",
+              expectedDirection: dir,
+              expectedPostcondition: { type: "scroll_changed", expectedDirection: dir, minScrollDelta: 10 },
+              preState: pre,
+              postState: post,
+            });
+          } else if (/\b(type|enter|fill|search)\b/.test(stepLower)) {
+            const quoted = active.description.match(/["']([^"']+)["']/)?.[1];
+            const clarified = planLedgerRef.current.userClarifications.find((c) => !c.skipped && c.answer)?.answer;
+            const valToType = quoted || clarified || (stepLower.includes("headphones") ? "Studio Pro Wireless Headphones" : "");
+            const inputEl = currentPage.elements?.find((e) => /input|search/i.test(e.role) || /search|email|name|field/i.test(e.label));
+            if (!valToType) {
+              const pq: PendingQuestion = {
+                question: `What text should I enter for "${active.description}"?`,
+                reasonCode: "missing_user_info",
+                options: ["Skip this step"],
+                stepId: active.id,
+                askedAt: Date.now(),
+              };
+              planLedgerRef.current = {
+                ...updateStep(planLedgerRef.current, active.id, { status: "needs_user", verificationReason: pq.question }),
+                activeStepId: active.id,
+                pendingQuestion: pq,
+              };
+              pendingResumeRef.current = { mode: "sim", quote: "" };
+              setPendingQuestion(pq);
+              return;
+            }
+            if (!inputEl) {
+              verifyRes = {
+                verified: false,
+                outcome: "target_missing",
+                reason: "No matching input field exists on the current page.",
+                evidence: "",
+                failureType: "TARGET_MISSING",
+              };
+            } else {
+              const key = inputEl.label;
+              const pre = captureSimPageState(key);
+              await triggerSimulatedCDPAction(`Type "${valToType}"`, inputEl.x, inputEl.y, { type: "type", targetKey: key, value: valToType });
+              const post = captureSimPageState(key);
+              verifyRes = evaluatePostActionVerification({
+                actionType: "TYPE",
+                expectedText: valToType,
+                expectedPostcondition: { type: "text_value", expectedValue: valToType },
+                preState: pre,
+                postState: post,
+              });
+            }
+          } else if (/\b(read|verify|check|confirm|find|extract|compare|summarize)\b/.test(stepLower) && !/\b(click|press|tap|add|submit|pay|order|buy)\b/.test(stepLower)) {
+            const snippet = (currentPage.content || "").slice(0, 120).trim();
+            verifyRes = evaluatePostActionVerification({
+              actionType: "READ_TAB",
+              expectedPostcondition: { type: "evidence_captured" },
+              evidenceNote: snippet,
+              postState: { pageText: currentPage.content },
+            });
+          } else {
+            const userPickedLabel = planLedgerRef.current.userClarifications.find((c) => !c.skipped && c.answer)?.answer?.toLowerCase();
+            const elMatch = currentPage.elements?.find((e) => {
+              const lbl = e.label.toLowerCase();
+              return (userPickedLabel && lbl.includes(userPickedLabel)) || stepLower.includes(lbl) || (strippedTarget.length > 2 && lbl.includes(strippedTarget));
+            });
+            if (!elMatch) {
+              verifyRes = {
+                verified: false,
+                outcome: "target_missing",
+                reason: `Could not find a matching control for "${active.description}" on ${currentPage.domain}.`,
+                evidence: "",
+                failureType: "TARGET_MISSING",
+              };
+            } else {
+              const isHighRisk = elMatch.isHighRisk || /\b(pay|order|submit|buy|delete)\b/i.test(elMatch.label);
+              if (isHighRisk) {
+                const approved = await askHITLApproval("click_element", `Click "${elMatch.label}"`, elMatch, active.index);
+                if (!approved) {
+                  planLedgerRef.current = updateStep(planLedgerRef.current, active.id, {
+                    status: "unconfirmed",
+                    verificationReason: "Action denied by user.",
+                  });
+                  setChatMessages((p) => [
+                    ...p,
+                    { role: "agent-badge", stepText: `Step ${active.index}: Denied "${elMatch.label}" by user`, isSuccess: false },
+                  ]);
+                  continue;
+                }
+              }
+              const pre = captureSimPageState(elMatch.label);
+              await triggerSimulatedCDPAction(`Click ${elMatch.label}`, elMatch.x, elMatch.y, { type: "click", targetKey: elMatch.label });
+              const post = captureSimPageState(elMatch.label);
+              verifyRes = evaluatePostActionVerification({
+                actionType: "CLICK",
+                expectedPostcondition: active.expectedPostcondition,
+                preState: pre,
+                postState: post,
+              });
+            }
+          }
+
+          setChatMessages((p) => [
+            ...p,
+            {
+              role: "agent-badge",
+              stepText: `Step ${active.index}: ${active.description} — ${verifyRes.verified ? "verified" : verifyRes.reason}`,
+              isSuccess: verifyRes.verified,
+            },
+          ]);
+
+          const stepActionType = /\bscroll\b/.test(stepLower)
+            ? "SCROLL"
+            : (/\b(type|enter|fill|search)\b/.test(stepLower)
+              ? "TYPE"
+              : (/\b(read|verify|check|confirm|find|extract|compare|summarize)\b/.test(stepLower) && !/\b(click|press|tap|add|submit|pay|order|buy)\b/.test(stepLower)
+                ? "READ_TAB"
+                : "CLICK"));
+          const rec = recordStepVerification(planLedgerRef.current, active.id, verifyRes, { pauseOnDoubleFail: true, actionType: stepActionType });
+          planLedgerRef.current = rec.ledger;
+          if (rec.shouldPause && rec.question) {
+            pendingResumeRef.current = { mode: "sim", quote: "" };
+            setPendingQuestion(rec.question);
+            return;
+          }
+        }
+
+        const audit = auditPlanCompletion(planLedgerRef.current, { forceFinish: true });
+        setChatMessages((p) => [
+          ...p,
+          {
+            role: "assistant",
+            text: audit.allRequestedVerified
+              ? `Completed and verified all ${audit.verifiedSteps.length} requested step(s) on ${currentPage.domain}.`
+              : `Finished checking ${audit.verifiedSteps.length + audit.unconfirmedSteps.length} step(s) on ${currentPage.domain}.`,
+            unconfirmedSummary: audit.unconfirmedSummaryText || undefined,
+          },
+        ]);
+        planLedgerRef.current = null;
+        return;
+      }
+    }
 
     // Dynamic Element Click Matching: check if user commanded clicking an interactive control
     if (promptLower.includes("click") || promptLower.includes("press") || promptLower.includes("tap") || promptLower.includes("open") || promptLower.includes("select")) {
@@ -1821,17 +2517,27 @@ export default function App() {
         }
 
         updateTurnAction(`Dispatching native OS click to "${elMatch.label}"...`, `Coordinates (${elMatch.x}, ${elMatch.y})`, 3);
-        await triggerSimulatedCDPAction(elMatch.label, elMatch.x, elMatch.y);
-
-        if (elMatch.label.toLowerCase().includes("cart") || elMatch.label.toLowerCase().includes("bag")) {
-          setCartCount((c) => c + 1);
-        }
+        const preClick = captureSimPageState(elMatch.label);
+        await triggerSimulatedCDPAction(elMatch.label, elMatch.x, elMatch.y, { type: "click", targetKey: elMatch.label });
+        const postClick = captureSimPageState(elMatch.label);
+        const clickCheck = evaluatePostActionVerification({
+          actionType: "CLICK",
+          expectedPostcondition: { type: "dom_mutated" },
+          preState: preClick,
+          postState: postClick,
+        });
 
         updateTurnAction("Hardware event settled...", "Detached JIT debugger", 4);
         setChatMessages((p) => [
           ...p,
-          { role: "agent-badge", stepText: `Step 1: Clicked "${elMatch.label}" at (${elMatch.x}, ${elMatch.y}) [CDP Trusted]`, isSuccess: true },
-          { role: "assistant", text: `Successfully clicked "${elMatch.label}". Dispatched trusted hardware click sequence via Chrome DevTools Protocol.` }
+          { role: "agent-badge", stepText: `Step 1: Clicked "${elMatch.label}" — ${clickCheck.verified ? clickCheck.reason : `unconfirmed (${clickCheck.reason})`}`, isSuccess: clickCheck.verified },
+          {
+            role: "assistant",
+            text: clickCheck.verified
+              ? `Clicked "${elMatch.label}" and confirmed the page updated (${clickCheck.reason}).`
+              : `Attempted to click "${elMatch.label}", but the page did not change.`,
+            unconfirmedSummary: clickCheck.verified ? undefined : `Could not confirm:\n- Step 1 (Click ${elMatch.label}): ${clickCheck.reason}`,
+          }
         ]);
         return;
       }
@@ -1843,15 +2549,30 @@ export default function App() {
       await new Promise((r) => setTimeout(r, 260));
       const dir = promptLower.includes("up") ? "up" : promptLower.includes("top") ? "top" : promptLower.includes("bottom") ? "bottom" : "down";
       const deltaY = dir === "up" ? -400 : dir === "top" ? -800 : dir === "bottom" ? 800 : 500;
+      const preScroll = captureSimPageState();
       updateTurnAction(`Dispatching Input.dispatchMouseEvent scroll ${dir}...`, `CDP delta: ${Math.abs(deltaY)}px`, 3);
-      await triggerSimulatedCDPAction(`Scroll ${dir}`, 200, 300);
+      await triggerSimulatedCDPAction(`Scroll ${dir}`, 200, 300, { type: "scroll", direction: dir, pixels: Math.abs(deltaY) });
+      const postScroll = captureSimPageState();
+      const scrollCheck = evaluatePostActionVerification({
+        actionType: "SCROLL",
+        expectedDirection: dir,
+        expectedPostcondition: { type: "scroll_changed", expectedDirection: dir, minScrollDelta: 10 },
+        preState: preScroll,
+        postState: postScroll,
+      });
       updateTurnAction("Viewport scroll confirmed...", "DOM position settled", 4);
       await new Promise((r) => setTimeout(r, 180));
 
       setChatMessages((prev) => [
         ...prev,
-        { role: "agent-badge", stepText: `Dispatched Input.dispatchMouseEvent mouseWheel (deltaY: ${deltaY}) [CDP Trusted]`, isSuccess: true },
-        { role: "assistant", text: `Viewport smoothly scrolled ${dir} through page content via Chrome DevTools Protocol.` }
+        { role: "agent-badge", stepText: `Scroll ${dir} — ${scrollCheck.verified ? scrollCheck.reason : `unconfirmed (${scrollCheck.reason})`}`, isSuccess: scrollCheck.verified },
+        {
+          role: "assistant",
+          text: scrollCheck.verified
+            ? `Viewport scrolled ${dir} (${scrollCheck.reason}).`
+            : `Attempted to scroll ${dir}, but viewport position could not be confirmed.`,
+          unconfirmedSummary: scrollCheck.verified ? undefined : `Could not confirm:\n- Step 1 (Scroll ${dir}): ${scrollCheck.reason}`,
+        }
       ]);
       return;
     }
@@ -1898,21 +2619,24 @@ export default function App() {
 
       if (searchBox) {
         updateTurnAction(`Focusing [#${searchBox.id}] "${searchBox.label}"...`, `Coordinates (${searchBox.x}, ${searchBox.y})`, 3);
-        await triggerSimulatedCDPAction(`Focus target: ${searchBox.label}`, searchBox.x, searchBox.y);
+        const preF = captureSimPageState(searchBox.label);
+        await triggerSimulatedCDPAction(`Focus target: ${searchBox.label}`, searchBox.x, searchBox.y, { type: "click", targetKey: searchBox.label });
+        const fCheck = evaluatePostActionVerification({ actionType: "CLICK", preState: preF, postState: captureSimPageState(searchBox.label) });
         setChatMessages((prev) => [
           ...prev,
-          { role: "agent-badge", stepText: `Step 1: Dispatched native mouse click to [#${searchBox.id}] "${searchBox.label}" [CDP Trusted]`, isSuccess: true }
+          { role: "agent-badge", stepText: `Step 1: "${searchBox.label}" — ${fCheck.verified ? fCheck.reason : `unconfirmed (${fCheck.reason})`}`, isSuccess: fCheck.verified }
         ]);
         await new Promise((r) => setTimeout(r, 380));
       }
 
       if (actionBtn) {
         updateTurnAction(`Dispatching hardware click to "${actionBtn.label}"...`, `Coordinates (${actionBtn.x}, ${actionBtn.y})`, 3);
-        await triggerSimulatedCDPAction(`Activate: ${actionBtn.label}`, actionBtn.x, actionBtn.y);
-        if (currentPage.id === "ecommerce-demo") setCartCount((c) => c + 1);
+        const preB = captureSimPageState(actionBtn.label);
+        await triggerSimulatedCDPAction(`Activate: ${actionBtn.label}`, actionBtn.x, actionBtn.y, { type: "click", targetKey: actionBtn.label });
+        const bCheck = evaluatePostActionVerification({ actionType: "CLICK", preState: preB, postState: captureSimPageState(actionBtn.label) });
         setChatMessages((prev) => [
           ...prev,
-          { role: "agent-badge", stepText: `Step 2: Dispatched native hardware event to "${actionBtn.label}" at (${actionBtn.x}, ${actionBtn.y}) [CDP Trusted]`, isSuccess: true }
+          { role: "agent-badge", stepText: `Step 2: "${actionBtn.label}" — ${bCheck.verified ? bCheck.reason : `unconfirmed (${bCheck.reason})`}`, isSuccess: bCheck.verified }
         ]);
         await new Promise((r) => setTimeout(r, 300));
       }
@@ -1965,25 +2689,20 @@ export default function App() {
       }
 
       updateTurnAction("Dispatching approved click via CDP...", `Coordinates (${targetX}, ${targetY})`, 3);
-      await triggerSimulatedCDPAction("Submit Order Button", targetX, targetY);
+      const preSub = captureSimPageState(orderBtn?.label || "Submit Order & Pay $349");
+      await triggerSimulatedCDPAction(orderBtn?.label || "Submit Order & Pay $349", targetX, targetY, { type: "click", targetKey: orderBtn?.label || "Submit Order & Pay $349" });
+      const subCheck = evaluatePostActionVerification({ actionType: "CLICK", expectedPostcondition: { type: "navigation" }, preState: preSub, postState: captureSimPageState(orderBtn?.label || "Submit Order & Pay $349") });
       updateTurnAction("Hardware event settled...", "Detached JIT debugger", 4);
 
       setChatMessages((prev) => [
         ...prev,
-        { role: "agent-badge", stepText: `Step 1: Clicked "Submit Order & Pay $349" at (${targetX}, ${targetY}) [CDP Trusted]`, isSuccess: true },
+        { role: "agent-badge", stepText: `Step 1: "${orderBtn?.label || "Submit Order"}" — ${subCheck.verified ? subCheck.reason : `unconfirmed (${subCheck.reason})`}`, isSuccess: subCheck.verified },
         {
           role: "assistant",
-          data: {
-            paragraphs: [
-              {
-                text: "Order successfully submitted using native OS-level CDP mouse dispatch. The background service worker attached ephemerally, verified the active tab lock, and detached in 38 milliseconds to prevent the debugging banner from lingering.",
-                citations: [
-                  { quote: "Product: Studio Pro Wireless Noise-Cancelling Headphones ($349.00)", label: "Order Details" }
-                ]
-              }
-            ],
-            followUps: ["Track shipping dispatch", "View order confirmation receipt"]
-          }
+          text: subCheck.verified
+            ? `Order submitted and verified (${subCheck.reason}).`
+            : `Approved click ran, but no matching order button changed the page.`,
+          unconfirmedSummary: subCheck.verified ? undefined : `Could not confirm:\n- Step 1 (Submit Order): ${subCheck.reason}`,
         }
       ]);
       return;
@@ -1995,23 +2714,33 @@ export default function App() {
       await new Promise((r) => setTimeout(r, 220));
       const searchBox = currentPage.elements?.find((e) => e.role.includes("input"));
       const searchBtn = currentPage.elements?.find((e) => e.label.toLowerCase() === "search");
+      const unconfirmedList: string[] = [];
 
       if (searchBox) {
         updateTurnAction("Focusing input & typing text...", "Dispatched hardware key events", 3);
-        await triggerSimulatedCDPAction("Focus Search Input", searchBox.x, searchBox.y);
+        const qVal = "Wireless Studio Headphones";
+        const preT = captureSimPageState(searchBox.label);
+        await triggerSimulatedCDPAction(`Type "${qVal}"`, searchBox.x, searchBox.y, { type: "type", targetKey: searchBox.label, value: qVal });
+        const tCheck = evaluatePostActionVerification({ actionType: "TYPE", expectedText: qVal, preState: preT, postState: captureSimPageState(searchBox.label) });
+        if (!tCheck.verified) unconfirmedList.push(`- Step 1 (Type search query): ${tCheck.reason}`);
         setChatMessages((prev) => [
           ...prev,
-          { role: "agent-badge", stepText: `Step 1: Typed "Wireless Studio Headphones" into input [#${searchBox.id}] [CDP Trusted]`, isSuccess: true }
+          { role: "agent-badge", stepText: `Step 1: Typed "${qVal}" — ${tCheck.verified ? "verified" : `unconfirmed (${tCheck.reason})`}`, isSuccess: tCheck.verified }
         ]);
         await new Promise((r) => setTimeout(r, 350));
+      } else {
+        unconfirmedList.push("- Step 1 (Type search query): No matching input field on this page.");
       }
 
       if (searchBtn) {
         updateTurnAction("Clicking search submit button...", `Coordinates (${searchBtn.x}, ${searchBtn.y})`, 3);
-        await triggerSimulatedCDPAction("Click Search Button", searchBtn.x, searchBtn.y);
+        const preS = captureSimPageState(searchBtn.label);
+        await triggerSimulatedCDPAction("Click Search", searchBtn.x, searchBtn.y, { type: "click", targetKey: searchBtn.label });
+        const sCheck = evaluatePostActionVerification({ actionType: "CLICK", preState: preS, postState: captureSimPageState(searchBtn.label) });
+        if (!sCheck.verified) unconfirmedList.push(`- Step 2 (Click Search): ${sCheck.reason}`);
         setChatMessages((prev) => [
           ...prev,
-          { role: "agent-badge", stepText: `Step 2: Clicked "Search" button at (${searchBtn.x}, ${searchBtn.y}) [CDP Trusted]`, isSuccess: true }
+          { role: "agent-badge", stepText: `Step 2: Clicked "${searchBtn.label}" — ${sCheck.verified ? "verified" : `unconfirmed (${sCheck.reason})`}`, isSuccess: sCheck.verified }
         ]);
       }
 
@@ -2020,18 +2749,10 @@ export default function App() {
         ...prev,
         {
           role: "assistant",
-          data: {
-            paragraphs: [
-              {
-                text: "The catalog has been filtered for wireless headphones. Studio Pro Wireless Headphones are in stock with active hybrid noise cancellation.",
-                citations: [
-                  { quote: "Studio Pro Wireless Noise-Cancelling Headphones ($349.00)", label: "Catalog Result" },
-                  { quote: "Active Hybrid Noise Cancellation with 6 beamforming microphones.", label: "Acoustic Specs" }
-                ]
-              }
-            ],
-            followUps: ["Add headphones to cart", "Check battery specs"]
-          }
+          text: unconfirmedList.length === 0
+            ? "Search submitted and verified on the active page."
+            : "Finished available search steps on this page.",
+          unconfirmedSummary: unconfirmedList.length > 0 ? `Could not confirm:\n${unconfirmedList.join("\n")}` : undefined,
         }
       ]);
       setActiveFollowUps(["Add headphones to cart", "Check battery specs"]);
@@ -2045,31 +2766,23 @@ export default function App() {
       const addBtn = currentPage.elements?.find((e) => e.label.toLowerCase().includes("add to cart"));
       const tx = addBtn ? addBtn.x : 140;
       const ty = addBtn ? addBtn.y : 320;
-
+      const preCart = captureSimPageState(addBtn?.label || "Add to Cart");
       updateTurnAction("Dispatching trusted mouse click...", `At (${tx}, ${ty})`, 3);
-      await triggerSimulatedCDPAction("Add to Cart Button", tx, ty);
-      setCartCount((c) => c + 1);
+      await triggerSimulatedCDPAction(addBtn?.label || "Add to Cart", tx, ty, { type: "click", targetKey: addBtn?.label || "Add to Cart" });
+      const cartCheck = evaluatePostActionVerification({ actionType: "CLICK", preState: preCart, postState: captureSimPageState(addBtn?.label || "Add to Cart") });
 
       updateTurnAction("Cart state updated...", "Item committed", 4);
       setChatMessages((prev) => [
         ...prev,
-        { role: "agent-badge", stepText: `Step 1: Clicked "Add to Cart" at (${tx}, ${ty}) [CDP Trusted]`, isSuccess: true },
+        { role: "agent-badge", stepText: `Step 1: Add to Cart — ${cartCheck.verified ? cartCheck.reason : `unconfirmed (${cartCheck.reason})`}`, isSuccess: cartCheck.verified },
         {
           role: "assistant",
-          data: {
-            paragraphs: [
-              {
-                text: "Added 1 unit of Studio Pro Wireless Noise-Cancelling Headphones to your cart. Cart count is now updated.",
-                citations: [
-                  { quote: "Status: In Stock (Ready to dispatch)", label: "Inventory" }
-                ]
-              }
-            ],
-            followUps: ["Proceed to checkout", "Summarize technical specs"]
-          }
+          text: cartCheck.verified
+            ? `Added 1 item to your cart (${cartCheck.reason}).`
+            : "Could not find an Add to Cart button on the active page.",
+          unconfirmedSummary: cartCheck.verified ? undefined : `Could not confirm:\n- Step 1 (Add to Cart): ${cartCheck.reason}`,
         }
       ]);
-      setActiveFollowUps(["Proceed to checkout", "Summarize technical specs"]);
       return;
     }
 
@@ -2276,12 +2989,14 @@ export default function App() {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
+    resetPausedRunState();
     stopTurnTimer();
     setIsBusy(false);
   };
 
   const handleNewChat = () => {
     if (isBusy) handleStop();
+    resetPausedRunState();
     setChatMessages([]);
     setActiveFollowUps([]);
     setActiveSelectionQuote("");
@@ -3170,6 +3885,12 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                             </div>
                           ))}
 
+                          {msg.unconfirmedSummary && (
+                            <div className="mt-2.5 pt-2 border-t border-white/[0.06] font-sans text-[12px] font-light text-[#e0b878] whitespace-pre-wrap leading-[1.6]">
+                              {msg.unconfirmedSummary}
+                            </div>
+                          )}
+
                           {/* Quick Message Actions */}
                           <div className="flex items-center gap-2.5 pt-2.5 text-[#767f8e]">
                             <button
@@ -3203,6 +3924,11 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                       ) : (
                         <div className="w-full text-[14px] font-light text-[#cfd4dc] leading-[1.72]">
                           <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+                          {msg.unconfirmedSummary && (
+                            <div className="mt-2.5 pt-2 border-t border-white/[0.06] font-sans text-[12px] font-light text-[#e0b878] whitespace-pre-wrap leading-[1.6]">
+                              {msg.unconfirmedSummary}
+                            </div>
+                          )}
                           <div className="flex items-center gap-2.5 pt-2.5 text-[#767f8e]">
                             <button
                               type="button"
@@ -3291,6 +4017,42 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                   </div>
                 )}
 
+                {/* Minimal Hairline Paused Question Strip (shown ONLY when agent actually pauses) */}
+                {pendingQuestion && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="mb-2 pb-1.5 border-b border-white/[0.08] font-sans text-[11px] font-light text-[#e2e5ea] leading-[1.5]"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="text-[#e0b878]">{pendingQuestion.question}</span>
+                      <button
+                        type="button"
+                        onClick={() => handlePendingQuestionReply("", true)}
+                        className="relative text-[#767f8e] hover:text-[#e2e5ea] text-[13px] shrink-0 underline-offset-4 hover:underline cursor-pointer leading-none after:content-[''] after:absolute after:inset-x-[-14px] after:inset-y-[-14px]"
+                        title="Skip this step"
+                        aria-label="Skip this step"
+                      >
+                        &times;
+                      </button>
+                    </div>
+                    {pendingQuestion.options && pendingQuestion.options.length > 0 && (
+                      <div className="mt-1 flex flex-wrap items-center gap-5">
+                        {pendingQuestion.options.map((opt, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => handlePendingQuestionReply(opt, /^skip/i.test(opt))}
+                            className="relative bg-transparent border-0 p-0 font-sans text-[11px] text-[#e2e5ea] hover:text-white underline underline-offset-4 cursor-pointer after:content-[''] after:absolute after:inset-x-[-8px] after:inset-y-[-14px]"
+                          >
+                            {opt}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Autocomplete Floating Slash Menu — flat hairline rows */}
                 {inputValue.startsWith("/") && matchedSlashCommands.length > 0 && (
                   <div className="absolute bottom-full left-3.5 right-3.5 mb-2 bg-[#14161a] border-y border-[#e2e5ea]/15 shadow-[0_-14px_36px_rgba(0,0,0,0.65)] px-3 py-1.5 z-50 flex flex-col max-h-[280px] overflow-hidden">
@@ -3363,7 +4125,8 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                         e.preventDefault();
                         setIsInputFocused(false);
                         textareaRef.current?.blur();
-                        if (isBusy) handleStop();
+                        if (pendingQuestion && inputValue.trim()) handleSubmitPrompt(inputValue);
+                        else if (isBusy) handleStop();
                         else handleSubmitPrompt(inputValue);
                       }}
                       className="flex flex-col gap-1.5 relative z-10"
@@ -3414,7 +4177,8 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
                             e.preventDefault();
                             setIsInputFocused(false);
                             textareaRef.current?.blur();
-                            if (isBusy) handleStop();
+                            if (pendingQuestion && inputValue.trim()) handleSubmitPrompt(inputValue);
+                            else if (isBusy) handleStop();
                             else handleSubmitPrompt(inputValue);
                           }
                         }}

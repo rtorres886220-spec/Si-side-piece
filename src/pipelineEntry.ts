@@ -29,6 +29,25 @@ import {
   getEvidenceAwareWindow,
 } from "./groundingEngine";
 import { RateLimitScheduler, globalRateLimitScheduler } from "./rateLimitScheduler";
+import {
+  decomposeObjectiveDeterministic,
+  isMultiStepRequest,
+  createPlanLedger,
+  insertPrerequisiteSubStep,
+  getActiveStep,
+  advanceActiveStepPointer,
+  updateStep,
+  detectAmbiguousTargets,
+  evaluateStepPreconditions,
+  checkTargetAmbiguity,
+  isActionCompatibleWithPostcondition,
+  evaluatePostActionVerification,
+  recordStepVerification,
+  applyUserClarification,
+  formatUnconfirmedSummary,
+  auditPlanCompletion,
+  extractCriticalGroundingIssues,
+} from "./planVerifyEngine";
 
 export const SidekickPipeline = {
   // Intent routing & scope
@@ -55,6 +74,25 @@ export const SidekickPipeline = {
   verifyQuoteInSource,
   extractNumbersWithContext,
   compactHistoryForModel,
+
+  // Grounded plan-execute-verify state machine
+  decomposeObjectiveDeterministic,
+  isMultiStepRequest,
+  createPlanLedger,
+  insertPrerequisiteSubStep,
+  getActiveStep,
+  advanceActiveStepPointer,
+  updateStep,
+  detectAmbiguousTargets,
+  evaluateStepPreconditions,
+  checkTargetAmbiguity,
+  isActionCompatibleWithPostcondition,
+  evaluatePostActionVerification,
+  recordStepVerification,
+  applyUserClarification,
+  formatUnconfirmedSummary,
+  auditPlanCompletion,
+  extractCriticalGroundingIssues,
 
   // Pacing
   RateLimitScheduler,

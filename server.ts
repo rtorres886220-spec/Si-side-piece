@@ -14,6 +14,7 @@ import {
 import { routeUserRequest } from './src/deterministicRouter.ts';
 import { resolveActionTarget, validateModelActionSelection } from './src/actionResolver.ts';
 import { retrieveAdaptiveEvidence } from './src/adaptiveEvidenceRetriever.ts';
+import { extractCriticalGroundingIssues } from './src/planVerifyEngine.ts';
 
 dotenv.config();
 
@@ -808,6 +809,22 @@ ${GROUNDING_SYSTEM_POLICY}`;
             payload += `Selection: "${currentQuote}"\n\n`;
           }
         }
+        const planContext = req.body?.planContext;
+        if (planContext && typeof planContext === 'object') {
+          if (Array.isArray(planContext.steps) && planContext.steps.length > 0) {
+            payload += `LOCKED PLAN STEPS:\n${planContext.steps.map((s: any) => `${s.index}. [${String(s.status || 'pending').toUpperCase()}] ${s.description}`).join('\n')}\n`;
+          }
+          if (planContext.activeStep?.description) {
+            payload += `ACTIVE STEP (EXECUTE THIS ONLY): Step ${planContext.activeStep.index} — "${planContext.activeStep.description}" (expected check: ${planContext.activeStep.expectedPostcondition?.type || 'dom_mutated'})\n`;
+          }
+          if (Array.isArray(planContext.userClarifications) && planContext.userClarifications.length > 0) {
+            payload += `USER-CONFIRMED CLARIFICATIONS:\n${planContext.userClarifications.map((c: any) => `- ${c.skipped ? 'Skipped step' : c.answer}`).join('\n')}\n`;
+          }
+          if (planContext.lastFailure) {
+            payload += `PREVIOUS STEP FAILURE (DO NOT REPEAT): ${planContext.lastFailure}\n`;
+          }
+          payload += '\n';
+        }
         payload += `User command: ${promptText}`;
       }
 
@@ -865,6 +882,36 @@ ${GROUNDING_SYSTEM_POLICY}`;
             url: { type: Type.STRING, description: 'Destination URL starting with http:// or https://' },
           },
           required: ['url'],
+        },
+      };
+
+      const selectOptionTool: FunctionDeclaration = {
+        name: 'select_option',
+        description: 'Select an exact option inside a dropdown menu.',
+        parameters: {
+          type: Type.OBJECT,
+          properties: {
+            target_label: { type: Type.STRING, description: 'Dropdown control label' },
+            option_label: { type: Type.STRING, description: 'Exact option label to select' },
+          },
+          required: ['target_label', 'option_label'],
+        },
+      };
+
+      const askUserTool: FunctionDeclaration = {
+        name: 'ask_user',
+        description: 'Pause and ask the user a concise clarifying question whenever required info is missing or targets are ambiguous.',
+        parameters: {
+          type: Type.OBJECT,
+          properties: {
+            question: { type: Type.STRING, description: 'Concise question for the user' },
+            options: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: 'Optional short choices for the user',
+            },
+          },
+          required: ['question'],
         },
       };
 
@@ -939,17 +986,21 @@ ${GROUNDING_SYSTEM_POLICY}`;
       if (intentResult.intent === 'conversational' || isGeneralOffScreen) {
         activeTools = undefined;
       } else if (intentResult.intent === 'pure_action') {
-        const actionTools: FunctionDeclaration[] = [];
+        const actionTools: FunctionDeclaration[] = [askUserTool];
         if (intentResult.actionTypes.has('scroll')) actionTools.push(scrollViewportTool);
         if (intentResult.actionTypes.has('click')) actionTools.push(clickElementTool);
         if (intentResult.actionTypes.has('type')) actionTools.push(typeTextTool);
         if (intentResult.actionTypes.has('navigate')) actionTools.push(navigateToTool);
-        if (actionTools.length === 0) actionTools.push(clickElementTool, scrollViewportTool, typeTextTool, navigateToTool);
+        const hasSelectIntent =
+          /\b(select|choose|pick|dropdown|option)\b/i.test(promptText) ||
+          elementsList.some((e: any) => /select|dropdown|combobox/i.test(`${e?.role || ''} ${e?.tag || ''} ${e?.label || ''}`));
+        if (hasSelectIntent) actionTools.push(selectOptionTool);
+        if (actionTools.length === 1) actionTools.push(clickElementTool, scrollViewportTool, typeTextTool, selectOptionTool, navigateToTool);
         activeTools = [{ functionDeclarations: actionTools }];
       } else if (intentResult.intent === 'informational') {
-        activeTools = [{ functionDeclarations: [finishTaskTool] }];
+        activeTools = [{ functionDeclarations: [finishTaskTool, askUserTool] }];
       } else {
-        activeTools = [{ functionDeclarations: [finishTaskTool, clickElementTool, scrollViewportTool, typeTextTool, navigateToTool] }];
+        activeTools = [{ functionDeclarations: [finishTaskTool, clickElementTool, scrollViewportTool, typeTextTool, selectOptionTool, navigateToTool, askUserTool] }];
       }
 
       const isDeepAuditQuery = /\b(fine\s+print|table|compare|comparison|all\s+fees|every\s+fee|audit|contract|terms|policy|footnote|breakdown)\b/i.test(promptText);
@@ -1115,9 +1166,13 @@ ${GROUNDING_SYSTEM_POLICY}`;
         }
         const validated = validateAndEnforceGrounding(rawArgs, sourceContext);
         auditReport = validated.auditReport;
+        const criticalIssues = extractCriticalGroundingIssues(auditReport);
         functionCalls[0].args = {
           ...validated.sanitizedPayload,
-          auditReport,
+          auditReport: {
+            ...auditReport,
+            criticalIssuesCount: criticalIssues.length,
+          },
           groundingMetadata,
           serverValidated: true,
         };
