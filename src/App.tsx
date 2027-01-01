@@ -63,6 +63,7 @@ import {
   validateAndEnforceGrounding
 } from "./groundingEngine";
 import { routeUserRequest } from "./deterministicRouter";
+import { getProxyToken, postToProxy, setProxyToken } from "./proxyAuth";
 
 interface ParagraphData {
   text: string;
@@ -250,11 +251,7 @@ export default function App() {
     setIsVerifyingModels(true);
     setModelVerifyError(null);
     try {
-      const res = await fetch("/api/models/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      });
+      const res = await postToProxy("/api/models/verify", {});
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setModelVerifyError(data?.error || `Verification failed (HTTP ${res.status})`);
@@ -434,19 +431,15 @@ export default function App() {
     setIsDiagnosticBusy(true);
 
     try {
-      const res = await fetch("/api/diagnostic-chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: query,
-          history: diagnosticMessages.slice(-6),
-          context: {
-            activeContextId: currentPage.id,
-            serverHealth,
-            model: "gemini-3.5-flash-lite",
-            engineMode,
-          },
-        }),
+      const res = await postToProxy("/api/diagnostic-chat", {
+        message: query,
+        history: diagnosticMessages.slice(-6),
+        context: {
+          activeContextId: currentPage.id,
+          serverHealth,
+          model: "gemini-3.5-flash-lite",
+          engineMode,
+        },
       });
       const data = await res.json();
       if (res.ok && data.answer) {
@@ -1653,15 +1646,11 @@ export default function App() {
 
       if (engineMode === "server-live" && serverHealth?.hasApiKey) {
         try {
-          const res = await fetch("/api/gemini", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              promptText: `Translate the following text accurately into ${targetLang}. Return only the translation.\n\n${excerpt}`,
-              currentPage: { title: currentPage.title, url: currentPage.url, domain: currentPage.domain, content: excerpt },
-              model: selectedModel,
-              role: "answer",
-            }),
+          const res = await postToProxy("/api/gemini", {
+            promptText: `Translate the following text accurately into ${targetLang}. Return only the translation.\n\n${excerpt}`,
+            currentPage: { title: currentPage.title, url: currentPage.url, domain: currentPage.domain, content: excerpt },
+            model: selectedModel,
+            role: "answer",
           });
           const data = await res.json();
           const translatedText =
@@ -2049,27 +2038,22 @@ export default function App() {
           }
         }
 
-        const res = await fetch("/api/gemini", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            promptText: `${pinnedPrefix}${promptText}`,
-            currentQuote,
-            currentPage: focusedPage,
-            model: selectedModel,
-            role: turnRole,
-            enableWebSearch: verifyLiveWeb,
-            planContext: planLedgerRef.current
-              ? {
-                  steps: planLedgerRef.current.steps.map((s) => ({ index: s.index, description: s.description, status: s.status })),
-                  activeStep: activeStep ? { index: activeStep.index, description: activeStep.description, expectedPostcondition: activeStep.expectedPostcondition } : null,
-                  userClarifications: planLedgerRef.current.userClarifications,
-                  lastFailure: lastFailureReason || undefined,
-                }
-              : undefined,
-          }),
-          signal,
-        });
+        const res = await postToProxy("/api/gemini", {
+          promptText: `${pinnedPrefix}${promptText}`,
+          currentQuote,
+          currentPage: focusedPage,
+          model: selectedModel,
+          role: turnRole,
+          enableWebSearch: verifyLiveWeb,
+          planContext: planLedgerRef.current
+            ? {
+                steps: planLedgerRef.current.steps.map((s) => ({ index: s.index, description: s.description, status: s.status })),
+                activeStep: activeStep ? { index: activeStep.index, description: activeStep.description, expectedPostcondition: activeStep.expectedPostcondition } : null,
+                userClarifications: planLedgerRef.current.userClarifications,
+                lastFailure: lastFailureReason || undefined,
+              }
+            : undefined,
+        }, signal);
 
         if (!res.ok) {
           let errMsg = `HTTP ${res.status}`;
@@ -3451,6 +3435,20 @@ export default function App() {
                         </div>
                       </div>
                       <span className="text-[11px] font-medium text-[#96c4a6]">Ready</span>
+                    </div>
+
+                    <div>
+                      <label htmlFor="proxy-token-input" className="block text-[11px] text-[#9ca6b8] mb-1.5">Server Access Token</label>
+                      <input
+                        id="proxy-token-input"
+                        type="password"
+                        autoComplete="off"
+                        spellCheck={false}
+                        defaultValue={getProxyToken()}
+                        onChange={(e) => setProxyToken(e.target.value)}
+                        placeholder="Only needed for a hosted server"
+                        className="w-full px-3 py-1.5 rounded-md text-[12px] text-[#eef0f4] bg-white/[0.03] border border-white/[0.08] placeholder:text-[#9ca6b8]"
+                      />
                     </div>
 
                     <div>

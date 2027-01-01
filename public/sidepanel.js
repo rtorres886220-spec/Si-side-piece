@@ -134,6 +134,7 @@ const STORAGE_KEY_SESSIONS = "gemini_sidekick_sessions";
 const STORAGE_KEY_CONVERSATIONS = "sidekickConversations";
 const STORAGE_KEY_ACTIVE_CONV = "sidekickActiveConversationId";
 const STORAGE_KEY_PROXY_URL = "gemini_sidekick_proxy_url";
+const STORAGE_KEY_PROXY_SECRET = "gemini_sidekick_proxy_secret";
 const STORAGE_KEY_KEY_VALIDATION = "sidekickApiKeyValidation";
 const STORAGE_KEY_CUSTOM_TITLE = "sidekickCustomTitle";
 
@@ -319,6 +320,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
   const saveStatus = document.getElementById("saveStatus");
   const apiKeyInput = document.getElementById("apiKeyInput");
   const proxyUrlInput = document.getElementById("proxyUrlInput");
+  const proxySecretInput = document.getElementById("proxySecretInput");
   const modelSelect = document.getElementById("modelSelect");
   const composerBox = document.getElementById("composerBox");
   const toggleKeyVisibilityBtn = document.getElementById("toggleKeyVisibilityBtn");
@@ -1499,6 +1501,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       STORAGE_KEY_API_KEY,
       STORAGE_KEY_MODEL,
       STORAGE_KEY_PROXY_URL,
+      STORAGE_KEY_PROXY_SECRET,
       STORAGE_KEY_CUSTOM_TITLE,
       "gemini_sidekick_escalation_model",
       "gemini_sidekick_verify_web",
@@ -1518,6 +1521,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     syncFlashLatestOption(aliasVerifiedLocal || selectedModel === "gemini-flash-latest", selectedModel);
     if (apiKeyInput) apiKeyInput.value = savedKey;
     if (proxyUrlInput) proxyUrlInput.value = savedProxyUrl;
+    if (proxySecretInput) proxySecretInput.value = String(storage[STORAGE_KEY_PROXY_SECRET] || "");
     if (modelSelect && allowedModels.has(selectedModel)) modelSelect.value = selectedModel;
     const verifyToggle = document.getElementById("verifyWebToggle");
     if (verifyToggle) verifyToggle.checked = Boolean(storage.gemini_sidekick_verify_web);
@@ -1572,6 +1576,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       await chrome.storage.local.set({
         [STORAGE_KEY_API_KEY]: key,
         [STORAGE_KEY_PROXY_URL]: proxy,
+        [STORAGE_KEY_PROXY_SECRET]: (proxySecretInput?.value || "").trim(),
         [STORAGE_KEY_MODEL]: DEFAULT_MODEL,
         gemini_sidekick_escalation_model: chosenModel,
         gemini_sidekick_verify_web: verifyWeb
@@ -2537,10 +2542,18 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      return await fetch(url, { ...opts, signal: ctrl.signal });
+      const auth = await getProxyAuthHeaders(url);
+      return await fetch(url, { ...opts, headers: { ...(opts.headers || {}), ...auth }, signal: ctrl.signal });
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  // Access token header for the user's own server; empty for any other origin
+  async function getProxyAuthHeaders(url) {
+    const saved = normalizeProxy(String((await getStoredSetting(STORAGE_KEY_PROXY_URL, "")) || ""));
+    const secret = await getStoredSetting(STORAGE_KEY_PROXY_SECRET, "");
+    return globalThis.SidekickCore?.buildProxyAuthHeaders?.(url, saved.ok ? saved.url : "", secret) || {};
   }
 
   async function resolveDiagnosticProxyUrl() {
@@ -3131,11 +3144,12 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       const ws = new WebSocket(`${wsBase}/ws/live?mode=${encodeURIComponent(mode)}&model=${encodeURIComponent(liveModel)}`);
       activeLiveWs = ws;
 
-      ws.onopen = () => {
-        if (state.apiKey) {
-          try { ws.send(JSON.stringify({ type: "auth", apiKey: state.apiKey })); } catch {}
-        }
+      const wsToken = (await getProxyAuthHeaders(proxyUrl))["x-sidekick-auth"] || "";
+      const sendLiveAuth = () => {
+        try { ws.send(JSON.stringify({ type: "auth", apiKey: state.apiKey || "", proxyToken: wsToken })); } catch {}
       };
+      if (ws.readyState === WebSocket.OPEN) sendLiveAuth();
+      else ws.onopen = sendLiveAuth;
 
       const captureCtx = new AudioContext();
       activeLiveCaptureCtx = captureCtx;
@@ -3760,8 +3774,43 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     const patchBox = document.getElementById("labMacroPatchBox");
     if (patchBox) patchBox.classList.add("hidden");
     showToast(dryRun ? `Previewing ${macro.name}…` : `Running ${macro.name} (0 tokens)…`);
-    chrome.runtime.sendMessage({ type: "LAB_MACRO_RUN", macroId: macro.id, paramValues, dryRun }, (res) => {
-      if (!res?.success) return showToast(`Macro error: ${res?.error || "failed"}`);
+    const onResult = (res) => {
+      if (!res?.success) {
+        if (patchBox) {
+          patchBox.classList.remove("hidden");
+          patchBox.textContent = res?.error || "Macro failed.";
+        }
+        return showToast(`Macro error: ${res?.error || "failed"}`);
+      }
+      if (res.status === "approval_required") {
+        if (!patchBox) return;
+        patchBox.classList.remove("hidden");
+        patchBox.textContent = [
+          `Approve step ${res.stepIndex + 1} of ${res.totalSteps}?`,
+          `${res.actionType} "${res.targetLabel}" on ${res.host}`,
+          ...(res.value ? [`Value: ${res.value}`] : []),
+          res.reason
+        ].join("\n");
+        const row = document.createElement("div");
+        row.className = "wf-item-actions";
+        const addButton = (label, className, onClick) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = className;
+          btn.textContent = label;
+          btn.addEventListener("click", () => {
+            patchBox.textContent = "";
+            patchBox.classList.add("hidden");
+            onClick();
+          });
+          row.appendChild(btn);
+        };
+        addButton("Approve & Continue", "mini-btn primary", () => chrome.runtime.sendMessage({ type: "LAB_MACRO_APPROVE", token: res.token }, onResult));
+        addButton("Stop Macro", "mini-btn", () => chrome.runtime.sendMessage({ type: "LAB_MACRO_CANCEL" }, () => showToast("Macro stopped")));
+        patchBox.appendChild(row);
+        patchBox.scrollIntoView({ block: "nearest" });
+        return;
+      }
       if (res.status === "dry_run_ready") {
         if (patchBox) {
           patchBox.classList.remove("hidden");
@@ -3803,7 +3852,8 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       }
       showToast(`Macro finished (${res.stepsExecuted} steps, ${res.llmCalls || 0} LLM calls).`);
       loadLabMacros();
-    });
+    };
+    chrome.runtime.sendMessage({ type: "LAB_MACRO_RUN", macroId: macro.id, paramValues, dryRun }, onResult);
   }
 
   document.getElementById("labCompileMacroBtn")?.addEventListener("click", () => {

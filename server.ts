@@ -63,7 +63,7 @@ const __dirname = path.dirname(__filename);
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
-  const PORT = 3000;
+  const PORT = Number(process.env.SIDEKICK_PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
 
   const configuredOrigins = new Set(
@@ -114,18 +114,10 @@ async function startServer() {
     }
   };
 
-  const isAllowedHost = (rawHost: string): boolean => {
-    if (!rawHost) return false;
+  const isLoopbackHost = (rawHost: string): boolean => {
     try {
-      const parsed = new URL(`http://${rawHost}`);
-      const host = parsed.hostname.toLowerCase();
-      return (
-        host === 'localhost' ||
-        host === '127.0.0.1' ||
-        host === '::1' ||
-        host === '[::1]' ||
-        host.endsWith('.run.app')
-      );
+      const host = new URL(`http://${rawHost}`).hostname.toLowerCase();
+      return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
     } catch {
       return false;
     }
@@ -179,12 +171,14 @@ async function startServer() {
   let activeConcurrentRequests = 0;
   const MAX_CONCURRENT_REQUESTS = 5;
 
-  const extractClientIp = (req: http.IncomingMessage | express.Request): string => {
-    const xff = req.headers['x-forwarded-for'];
-    if (typeof xff === 'string' && xff.trim()) {
-      return xff.split(',')[0].trim();
-    }
-    return (req as express.Request).ip || req.socket?.remoteAddress || 'unknown';
+  // X-Forwarded-For is caller-controlled unless a proxy we run behind appended to it. Cloud Run (K_SERVICE)
+  // always does; for any other reverse proxy set TRUST_PROXY=1. Even then only the LAST entry is the proxy's.
+  const behindTrustedProxy = Boolean(process.env.K_SERVICE) || process.env.TRUST_PROXY === '1';
+  const extractClientIp = (req: http.IncomingMessage): string => {
+    const peer = req.socket?.remoteAddress || 'unknown';
+    if (!behindTrustedProxy) return peer;
+    const hops = String(req.headers['x-forwarded-for'] || '').split(',').map((h) => h.trim()).filter(Boolean);
+    return hops[hops.length - 1] || peer;
   };
 
   const checkIpRateLimit = (ip: string): { allowed: boolean; error?: string } => {
@@ -355,32 +349,35 @@ async function startServer() {
     res.sendFile(path.resolve(__dirname, isProd ? 'dist/manual.html' : 'public/manual.html'));
   });
 
-  // Shared origin/auth check for server-owned Gemini key requests
-  const isAuthorizedProxyRequest = (headers: http.IncomingHttpHeaders): { ok: boolean; status?: number; error?: string } => {
-    const authHeader = headers['authorization'] || headers['x-sidekick-auth'];
-    const expectedSecret = process.env.SIDEKICK_PROXY_SECRET;
-    const origin = typeof headers.origin === 'string' ? headers.origin.trim() : '';
-    const host = typeof headers.host === 'string' ? headers.host.trim() : '';
+  // True only for a program on this same machine talking to us directly. Header values alone never prove this,
+  // and any forwarding header means a tunnel or reverse proxy is relaying someone else's request.
+  const isDirectLocalRequest = (req: http.IncomingMessage): boolean => {
+    const peer = req.socket?.remoteAddress || '';
+    if (!/^(?:127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/.test(peer)) return false;
+    const relayed = ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'forwarded', 'x-real-ip', 'cf-connecting-ip', 'via'];
+    return !relayed.some((h) => req.headers[h] !== undefined) && isLoopbackHost(String(req.headers.host || ''));
+  };
 
+  // Shared auth check for server-owned Gemini key requests: the secret, or a direct local connection.
+  const isAuthorizedProxyRequest = (req: http.IncomingMessage, suppliedToken?: string): { ok: boolean; status?: number; error?: string } => {
+    const expectedSecret = (process.env.SIDEKICK_PROXY_SECRET || '').trim();
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+    const host = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
+
+    // When Origin is present (browser/webview/extension) it must be allowed, with or without a secret
+    if (origin && !isAllowedOrigin(origin, host)) {
+      return { ok: false, status: 403, error: 'Forbidden: Proxy access restricted to authorized Sidekick extension and local origins.' };
+    }
     if (expectedSecret) {
-      const token = String(authHeader || '').replace(/^Bearer\s+/i, '').trim();
+      // x-sidekick-auth first: a hosting platform may use Authorization for its own login
+      const token = String(suppliedToken || req.headers['x-sidekick-auth'] || req.headers['authorization'] || '').replace(/^Bearer\s+/i, '').trim();
       if (!token || !timingSafeSecretMatch(token, expectedSecret)) {
-        return { ok: false, status: 401, error: 'Unauthorized: Missing or invalid proxy authorization token.' };
-      }
-      if (origin && !isAllowedOrigin(origin, host)) {
-        return { ok: false, status: 403, error: 'Forbidden: Disallowed origin.' };
+        return { ok: false, status: 401, error: 'Unauthorized: Missing or invalid proxy access token. Enter it in Settings.' };
       }
       return { ok: true };
     }
-    // When Origin is present (browser/webview/extension), it MUST be strictly allowed regardless of Host header
-    if (origin) {
-      if (!isAllowedOrigin(origin, host)) {
-        return { ok: false, status: 403, error: 'Forbidden: Proxy access restricted to authorized Sidekick extension and local origins.' };
-      }
-      return { ok: true };
-    }
-    if (!isAllowedHost(host)) {
-      return { ok: false, status: 403, error: 'Forbidden: Proxy access restricted to authorized Sidekick hosts.' };
+    if (!isDirectLocalRequest(req)) {
+      return { ok: false, status: 403, error: 'Forbidden: This proxy only serves its own machine until SIDEKICK_PROXY_SECRET is set on the server.' };
     }
     return { ok: true };
   };
@@ -389,7 +386,7 @@ async function startServer() {
   const checkServerKeyAuth = (req: express.Request, res: express.Response, clientApiKey?: string): boolean => {
     const isUsingServerKey = !clientApiKey && !!process.env.GEMINI_API_KEY;
     if (!isUsingServerKey) return true;
-    const auth = isAuthorizedProxyRequest(req.headers);
+    const auth = isAuthorizedProxyRequest(req);
     if (!auth.ok) {
       res.status(auth.status || 403).json({ error: auth.error });
       return false;
@@ -2067,31 +2064,45 @@ ${GROUNDING_SYSTEM_POLICY}`;
   // Live API WebSocket Bridge (/ws/live) using dedicated v1beta liveAi client
   const wss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
 
-  server.on('upgrade', (request, socket, head) => {
-    const urlObj = new URL(request.url || '/', 'http://localhost');
-    if (urlObj.pathname !== '/ws/live') return;
+  const LIVE_AUTH_WAIT_MS = 3000;
+  const parseWsUrl = (request: http.IncomingMessage): URL | null => {
+    try {
+      return new URL(request.url || '/', 'http://localhost');
+    } catch {
+      return null;
+    }
+  };
 
-    const auth = isAuthorizedProxyRequest(request.headers);
-    if (!auth.ok) {
-      const statusCode = auth.status || 403;
-      socket.write(`HTTP/1.1 ${statusCode} Unauthorized\r\nConnection: close\r\n\r\n`);
+  server.on('upgrade', (request, socket, head) => {
+    // Without a listener, a reset connection here would take the whole process down
+    socket.on('error', () => socket.destroy());
+    const refuse = (statusLine: string) => {
+      socket.write(`HTTP/1.1 ${statusLine}\r\nConnection: close\r\n\r\n`);
       socket.destroy();
+    };
+    const urlObj = parseWsUrl(request);
+    if (!urlObj) return refuse('400 Bad Request');
+    if (urlObj.pathname !== '/ws/live') {
+      // In dev, Vite may own other upgrade paths
+      if (isProd) refuse('404 Not Found');
       return;
     }
-    const rateCheck = checkIpRateLimit(extractClientIp(request));
-    if (!rateCheck.allowed) {
-      socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
-      socket.destroy();
-      return;
-    }
+    const origin = String(request.headers.origin || '').trim();
+    if (origin && !isAllowedOrigin(origin, String(request.headers.host || ''))) return refuse('403 Forbidden');
+    if (!checkIpRateLimit(extractClientIp(request)).allowed) return refuse('429 Too Many Requests');
 
     wss.handleUpgrade(request, socket, head, (ws) => {
       wss.emit('connection', ws, request);
     });
   });
 
-  wss.on('connection', async (clientWs, _req) => {
-    const urlObj = new URL(_req.url || '/', 'http://localhost');
+  wss.on('connection', (clientWs, _req) => {
+    // Oversized or malformed frames surface here; unhandled, they would crash the server
+    clientWs.on('error', (err) => {
+      console.warn('[ws/live] client error:', sanitizeSecret(err));
+      clientWs.terminate();
+    });
+    const urlObj = parseWsUrl(_req) as URL;
     const requestedModel = (urlObj.searchParams.get('model') || 'gemini-4-live').trim();
     const spec = getModelSpec(requestedModel);
     if (!spec || (spec.category !== 'live' && spec.category !== 'live_stt' && spec.category !== 'live_translate')) {
@@ -2100,13 +2111,13 @@ ${GROUNDING_SYSTEM_POLICY}`;
       return;
     }
 
-    let slotReleased = false;
+    // A slot is only held once the caller is authorized, so idle sockets cannot exhaust them
+    let slotHeld = false;
     const releaseSlot = () => {
-      if (slotReleased) return;
-      slotReleased = true;
+      if (!slotHeld) return;
+      slotHeld = false;
       activeConcurrentRequests = Math.max(0, activeConcurrentRequests - 1);
     };
-    activeConcurrentRequests++;
 
     const targetLang = (urlObj.searchParams.get('targetLang') || 'es').trim();
     const voiceName = (urlObj.searchParams.get('voice') || 'Zephyr').trim();
@@ -2148,6 +2159,13 @@ ${GROUNDING_SYSTEM_POLICY}`;
     const connectLive = async (overrideApiKey?: string) => {
       if (connectStarted || clientWs.readyState !== 1) return;
       connectStarted = true;
+      if (activeConcurrentRequests >= MAX_CONCURRENT_REQUESTS) {
+        clientWs.send(JSON.stringify({ error: 'Concurrency limit reached. Please retry in a moment.' }));
+        clientWs.close(1013, 'Busy');
+        return;
+      }
+      activeConcurrentRequests++;
+      slotHeld = true;
       const clients = getGeminiClients(overrideApiKey);
       if (!clients) {
         releaseSlot();
@@ -2195,18 +2213,25 @@ ${GROUNDING_SYSTEM_POLICY}`;
             onclose: (evt: any) => {
               releaseSlot();
               if (clientWs.readyState === 1) {
-                clientWs.close(evt?.code || 1000, evt?.reason || 'Live session closed');
+                // ws throws on reserved codes (e.g. 1006) and on reasons over 123 bytes
+                const code = Number(evt?.code);
+                const safeCode = code === 1000 || (code >= 3000 && code <= 4999) ? code : code ? 1011 : 1000;
+                clientWs.close(safeCode, Buffer.from(String(evt?.reason || 'Live session closed')).subarray(0, 100).toString('utf8').slice(0, 40));
               }
             },
           },
         });
-        if (clientWs.readyState === 1) {
-          clientWs.send(JSON.stringify({
-            ready: true,
-            model: spec.id,
-            thinkingLevel: spec.category === 'live' ? (liveThinking === 'minimal' ? 'MINIMAL' : 'HIGH') : null,
-          }));
+        if (clientWs.readyState !== 1) {
+          // Client left while we were connecting
+          session.close();
+          releaseSlot();
+          return;
         }
+        clientWs.send(JSON.stringify({
+          ready: true,
+          model: spec.id,
+          thinkingLevel: spec.category === 'live' ? (liveThinking === 'minimal' ? 'MINIMAL' : 'HIGH') : null,
+        }));
       } catch (err: any) {
         releaseSlot();
         if (clientWs.readyState === 1) {
@@ -2216,27 +2241,35 @@ ${GROUNDING_SYSTEM_POLICY}`;
       }
     };
 
-    // Never accept apiKey in WS URL query strings (prevents reverse-proxy log leaks).
-    // Extension supplies key safely via first WS auth frame; web app uses server GEMINI_API_KEY.
-    let authWaitTimer: ReturnType<typeof setTimeout> | null = null;
-    if (process.env.GEMINI_API_KEY) {
-      await connectLive(undefined);
-    } else {
-      authWaitTimer = setTimeout(() => {
-        if (!connectStarted && clientWs.readyState === 1) {
-          releaseSlot();
-          clientWs.send(JSON.stringify({ error: 'GEMINI_API_KEY not configured on server.' }));
-          clientWs.close(1011, 'Missing API key');
-        }
-      }, 3000);
-    }
+    // Never accept secrets in WS URL query strings (prevents reverse-proxy log leaks). Browsers cannot set
+    // WS headers, so clients send {type:'auth', apiKey?, proxyToken?} as the first frame instead.
+    const authorize = (apiKey: string, proxyToken: string) => {
+      if (connectStarted) return;
+      clearTimeout(authWaitTimer);
+      if (apiKey) {
+        void connectLive(apiKey);
+        return;
+      }
+      const auth = isAuthorizedProxyRequest(_req, proxyToken);
+      if (!auth.ok) {
+        clientWs.send(JSON.stringify({ error: auth.error }));
+        clientWs.close(1008, 'Unauthorized');
+        return;
+      }
+      void connectLive(undefined);
+    };
+    const authWaitTimer = setTimeout(() => {
+      if (!connectStarted && clientWs.readyState === 1) authorize('', '');
+    }, LIVE_AUTH_WAIT_MS);
 
     clientWs.on('message', (data) => {
       try {
         const msg = JSON.parse(data.toString());
-        if (!connectStarted && msg?.type === 'auth' && typeof msg.apiKey === 'string' && msg.apiKey.trim()) {
-          if (authWaitTimer) clearTimeout(authWaitTimer);
-          void connectLive(msg.apiKey.replace(/['"\s]/g, '').trim());
+        if (!connectStarted && msg?.type === 'auth') {
+          authorize(
+            typeof msg.apiKey === 'string' ? msg.apiKey.replace(/['"\s]/g, '').trim() : '',
+            typeof msg.proxyToken === 'string' ? msg.proxyToken : ''
+          );
           return;
         }
         if (!session) return;
@@ -2283,7 +2316,7 @@ ${GROUNDING_SYSTEM_POLICY}`;
     });
 
     clientWs.on('close', () => {
-      if (authWaitTimer) clearTimeout(authWaitTimer);
+      clearTimeout(authWaitTimer);
       releaseSlot();
       if (session) {
         try {

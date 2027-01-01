@@ -1,3 +1,5 @@
+import { getProxyToken, postToProxy } from './proxyAuth.ts';
+
 export type LiveVoiceMode = 'live' | 'live_stt' | 'live_translate';
 
 export function resolveLiveModelForMode(mode: LiveVoiceMode): string {
@@ -70,14 +72,10 @@ export async function startMicRecorder(baseUrl = ''): Promise<RecorderSession> {
           try {
             const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
             const buffer = await blob.arrayBuffer();
-            const res = await fetch(`${baseUrl}/api/transcribe`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                audioBase64: arrayBufferToBase64(buffer),
-                mimeType: blob.type || 'audio/webm',
-                model: 'gemini-3.5-transcribe',
-              }),
+            const res = await postToProxy(`${baseUrl}/api/transcribe`, {
+              audioBase64: arrayBufferToBase64(buffer),
+              mimeType: blob.type || 'audio/webm',
+              model: 'gemini-3.5-transcribe',
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok) {
@@ -124,14 +122,10 @@ export async function speakViaServerTTS(
     throw new Error('No text provided for TTS');
   }
 
-  const res = await fetch(`${baseUrl}/api/tts`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      text: cleanText,
-      voiceName: options.voiceName || 'Kore',
-      model: options.model || 'gemini-3.8-flash-lite-tts',
-    }),
+  const res = await postToProxy(`${baseUrl}/api/tts`, {
+    text: cleanText,
+    voiceName: options.voiceName || 'Kore',
+    model: options.model || 'gemini-3.8-flash-lite-tts',
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data?.audioBase64) {
@@ -247,6 +241,8 @@ export class LiveGeminiVoiceClient {
     this.handlers.onStatus?.(`Connecting ${model}…`);
     const ws = new WebSocket(wsUrl);
     this.ws = ws;
+    // Browsers cannot set WebSocket headers, so the access token goes in the first frame
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', proxyToken: getProxyToken() }));
 
     const captureCtx = new AudioContext();
     this.captureCtx = captureCtx;
@@ -404,16 +400,12 @@ export async function evaluateDecisionGate(params: {
   choices?: string[];
   baseUrl?: string;
 }): Promise<{ decision?: unknown; model?: string } | null> {
-  const res = await fetch(`${params.baseUrl || ''}/api/decisions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      question: params.question,
-      context: params.context || '',
-      criterion: params.criterion || '',
-      choices: params.choices,
-      model: 'gemini-decision-2',
-    }),
+  const res = await postToProxy(`${params.baseUrl || ''}/api/decisions`, {
+    question: params.question,
+    context: params.context || '',
+    criterion: params.criterion || '',
+    choices: params.choices,
+    model: 'gemini-decision-2',
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) return null;
@@ -425,14 +417,10 @@ export async function rankTextsByEmbedding(params: {
   documents: string[];
   baseUrl?: string;
 }): Promise<Array<{ index: number; score: number }> | null> {
-  const res = await fetch(`${params.baseUrl || ''}/api/embeddings`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      query: params.query,
-      documents: params.documents,
-      model: 'gemini-embedding-2',
-    }),
+  const res = await postToProxy(`${params.baseUrl || ''}/api/embeddings`, {
+    query: params.query,
+    documents: params.documents,
+    model: 'gemini-embedding-2',
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !Array.isArray(data?.ranked)) return null;

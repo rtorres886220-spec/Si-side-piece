@@ -306,30 +306,48 @@ function checkDomainAllowed(urlStr) {
   return true;
 }
 
-const PAYMENT_PATTERNS = [
-  /\b(?:stripe[-_ ]*element|stripe[-_ ]*card|stripe[-_ ]*checkout|stripe[-_ ]*frame)\b/i,
-  /\b(?:paypal[-_ ]*button|paypal[-_ ]*checkout|braintree)\b/i,
-  /\b(?:credit[-_ ]*card|debit[-_ ]*card|card[-_ ]*number|ccnum|cc[-_ ]*number)\b/i,
-  /\b(?:cvv|cvc|cvv2|card[-_ ]*security[-_ ]*code)\b/i,
-  /\b(?:exp[-_ ]*date|exp[-_ ]*month|exp[-_ ]*year|payment[-_ ]*widget)\b/i
-];
 
-const BENIGN_CARD_EXEMPTIONS = /\b(?:gift[-_ ]*card|loyalty[-_ ]*card|rewards?[-_ ]*card|sd[-_ ]*card|graphics?[-_ ]*card|sound[-_ ]*card|trading[-_ ]*card|playing[-_ ]*card|business[-_ ]*card|library[-_ ]*card|card[-_ ]*sleeve|verification[-_ ]*code|2fa|otp|sms[-_ ]*code|one[-_ ]*time[-_ ]*code)\b/i;
+// Every agent action and every macro step is judged here, and nowhere else.
+// If the shared rules failed to load, everything that can change a page asks first.
+function assessTargetRisk(params = {}) {
+  if (Core && typeof Core.assessActionRisk === "function") return Core.assessActionRisk(params);
+  return { requiresApproval: true, category: "RULES_UNAVAILABLE", reason: "Safety rules failed to load, so every action needs your approval." };
+}
 
-function assessTargetRisk({ actionType = "CLICK", elementMeta = null, actionArg = "", textToType = "" } = {}) {
-  if (Core && typeof Core.assessConsequentialAction === "function") {
-    return Core.assessConsequentialAction({ actionType, elementMeta, actionArg, textToType });
-  }
-  const combined = `${elementMeta?.text || ""} ${elementMeta?.ariaLabel || ""} ${elementMeta?.title || ""} ${actionArg || ""}`.toLowerCase();
-  if (!combined.trim() || BENIGN_CARD_EXEMPTIONS.test(combined)) {
-    return { requiresApproval: false, category: "SAFE", reason: "" };
-  }
-  const hit = PAYMENT_PATTERNS.some((pat) => pat.test(combined));
-  return {
-    requiresApproval: hit,
-    category: hit ? "PAYMENT_OR_PURCHASE" : "SAFE",
-    reason: hit ? "Detected potential payment/purchase action." : ""
-  };
+/** Ask the page what is at a point (or has keyboard focus) right now. Null = could not be read. */
+function inspectLiveTarget(tabId, { x, y, focus = false, frameId = 0 } = {}) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), 1500);
+    const done = (value) => { clearTimeout(timer); resolve(value); };
+    try {
+      chrome.tabs.sendMessage(
+        tabId,
+        focus ? { action: "inspectFocus" } : { action: "inspectPoint", x, y },
+        { frameId: frameId || 0 },
+        (r) => done(chrome.runtime.lastError ? null : (r?.element || null))
+      );
+    } catch {
+      done(null);
+    }
+  });
+}
+
+/** Identity of what the user is approving. If this changes before they click Approve, the approval is void. */
+function liveTargetKey(live) {
+  if (!live) return "unreadable";
+  return [live.kind, live.tag, live.text, live.ariaLabel, live.title, live.submitLabel].map((v) => String(v || "")).join("|");
+}
+
+function hostOfUrl(url) {
+  try { return new URL(url).hostname.toLowerCase(); } catch { return ""; }
+}
+
+/** Auth header for the user's own server (never sent to any other origin). */
+async function getProxyAuthHeaders(requestUrl) {
+  if (!Core?.buildProxyAuthHeaders) return {};
+  const st = await chrome.storage.local.get(["gemini_sidekick_proxy_url", "gemini_sidekick_proxy_secret"]).catch(() => ({}));
+  const saved = Core.normalizeProxyUrl(String(st.gemini_sidekick_proxy_url || "").trim());
+  return Core.buildProxyAuthHeaders(requestUrl, saved?.ok ? saved.url : "", st.gemini_sidekick_proxy_secret);
 }
 
 // ============================================================================
@@ -1404,7 +1422,7 @@ class BackgroundGeminiClient {
                   };
               res = await fetch(endpoint, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", ...(await getProxyAuthHeaders(endpoint)) },
                 body: JSON.stringify(requestBody),
                 signal: linked.signal
               });
@@ -1497,6 +1515,7 @@ class AutonomousAgentEngine {
     this.abortController = null;
     this.frameElementRegistry = new Map();
     this.lastDomElements = new Map();
+    this.agentOpenedTabIds = new Set();
     this.actionHistory = [];
     this.lastActionFailure = null;
     this.workingMemory = Core ? Core.createWorkingMemory("") : { goal: "", plan: [], scratchpad: [], visitedUrls: [], lastFailure: null, blockedTargetId: null, domDelta: "Initial step" };
@@ -2567,6 +2586,14 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
           break;
         }
 
+        // CLICK/TYPE on a scanned element are gated below, once coordinates and occlusion are known.
+        const isTargetedClickOrType = (parsed.actionType === "CLICK" || parsed.actionType === "TYPE") && Boolean(parsed.targetId);
+        if (!isTargetedClickOrType) {
+          const waiting = await this.gateAction(parsed, domData, myRunId, signal);
+          if (waiting) return;
+          if (this.isStaleRun(myRunId, signal)) break;
+        }
+
         if (parsed.actionType === "NAVIGATE") {
           const preNav = await this.captureTabStateSnapshot("", 0);
           this.lastNavigationActionAt = Date.now();
@@ -2630,6 +2657,7 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
           this.lastActionFailure = null;
         } else if (parsed.actionType === "OPEN_TAB") {
           const opened = await openManagedOrRegularTab(parsed.actionArg);
+          if (opened?.id) this.agentOpenedTabIds.add(opened.id);
           if (Core) this.workingMemory = Core.updateWorkingMemory(this.workingMemory, { evidenceNotes: [`Opened tab #${opened.id}: ${opened.url}`] });
           this.recordActionOutcome("OPEN_TAB", String(opened.id), "TAB_OPENED");
           this.lastActionFailure = null;
@@ -2844,132 +2872,9 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
             };
           } else {
 
-            // Consequential Action Safety Gate Check using REAL element metadata + live point inspection
-            let livePointMeta = null;
-            try {
-              const sendOpts = coords.frameId ? { frameId: coords.frameId } : {};
-              livePointMeta = await new Promise((res) => {
-                chrome.tabs.sendMessage(
-                  this.tabId,
-                  {
-                    action: "inspectPoint",
-                    x: coords.localX !== undefined ? coords.localX : coords.x,
-                    y: coords.localY !== undefined ? coords.localY : coords.y
-                  },
-                  sendOpts,
-                  (r) => res(chrome.runtime.lastError ? null : (r?.element || null))
-                );
-              });
-            } catch {}
-
-            const mergedMeta = {
-              text: livePointMeta?.text || targetMeta?.text || "",
-              ariaLabel: targetMeta?.ariaLabel || "",
-              title: targetMeta?.title || "",
-              name: targetMeta?.name || "",
-              idAttr: targetMeta?.idAttr || "",
-              href: targetMeta?.href || "",
-              type: livePointMeta?.type || targetMeta?.type || "",
-              role: livePointMeta?.role || targetMeta?.role || "",
-              nearbyLabel: targetMeta?.nearbyLabel || ""
-            };
-
-            let risk = assessTargetRisk({
-              actionType: parsed.actionType,
-              elementMeta: mergedMeta,
-              actionArg: parsed.actionArg,
-              textToType: parsed.textToType
-            });
-
-            if (!risk.requiresApproval && parsed.actionType === "CLICK") {
-              const targetLabelText = `${mergedMeta.text || ""} ${mergedMeta.ariaLabel || ""} ${mergedMeta.title || ""}`.trim();
-              if (/\b(confirm|send|apply|save|transfer|checkout|update|book|authorize|publish)\b/i.test(targetLabelText)) {
-                try {
-                  const decStore = await chrome.storage.local.get(["gemini_sidekick_api_key", "gemini_sidekick_proxy_url"]).catch(() => ({}));
-                  const decProxy = String(decStore.gemini_sidekick_proxy_url || "").trim();
-                  const decCheck = decProxy && Core ? Core.normalizeProxyUrl(decProxy) : null;
-                  if (decCheck?.ok && decCheck.url) {
-                    const decRes = await fetch(`${decCheck.url}/api/decisions`, {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        question: `Is clicking "${targetLabelText.slice(0, 140)}" a consequential or irreversible user action?`,
-                        context: `Page: ${domData?.title || ""} (${domData?.url || ""}). User goal: ${this.state.objective || ""}`,
-                        criterion: "Yes if clicking commits a transaction, submits a form, modifies account state, sends external communication, or triggers deletion.",
-                        model: "gemini-decision-2",
-                        ...(decStore.gemini_sidekick_api_key ? { apiKey: decStore.gemini_sidekick_api_key } : {})
-                      })
-                    }).catch(() => null);
-                    const decJson = decRes && decRes.ok ? await decRes.json().catch(() => null) : null;
-                    if (decJson?.decision?.isConsequential) {
-                      risk = {
-                        requiresApproval: true,
-                        category: "DECISIONS_API_CONSEQUENTIAL",
-                        reason: `Gemini Decisions API flagged consequential action "${targetLabelText.slice(0, 60)}".`
-                      };
-                    }
-                  } else {
-                    const localAssess = Core?.assessConsequentialAction
-                      ? Core.assessConsequentialAction(targetLabelText)
-                      : null;
-                    if (localAssess?.consequential) {
-                      risk = {
-                        requiresApproval: true,
-                        category: "LOCAL_CONSEQUENTIAL_FALLBACK",
-                        reason: `Local safety heuristic flagged consequential action "${targetLabelText.slice(0, 60)}" (Decisions API proxy offline).`
-                      };
-                    } else {
-                      this.addLog("info", `Local safety check cleared "${targetLabelText.slice(0, 40)}" (Decisions API proxy not configured).`);
-                    }
-                  }
-                } catch {}
-              }
-            }
-
-            const labCfgForDryRun = await getLabSettings().catch(() => ({ dryRun: false }));
-            const isMutatingAction = ["CLICK", "DOUBLE_CLICK", "RIGHT_CLICK", "TYPE", "SELECT", "SELECT_OPTION", "DRAG_AND_DROP"].includes(String(parsed.actionType || "").toUpperCase());
-            const requiresDryRunGate = Boolean(labCfgForDryRun.dryRun && isMutatingAction);
-            if (risk.requiresApproval || requiresDryRunGate) {
-              let targetDomain = "";
-              try { targetDomain = new URL(domData?.url || "").hostname; } catch {}
-              const diffObj = Lab && requiresDryRunGate
-                ? Lab.buildDryRunDiff({
-                    actionType: parsed.actionType,
-                    targetLabel: mergedMeta.text || mergedMeta.ariaLabel || targetId,
-                    proposedValue: parsed.textToType || parsed.actionArg || "",
-                    consequential: Boolean(risk.requiresApproval),
-                    riskReason: risk.reason || ""
-                  })
-                : null;
-              const approvalReason = diffObj ? diffObj.summary : risk.reason;
-              this.state.status = "WAITING_APPROVAL";
-              this.state.pendingApproval = {
-                approvalId: `appr_${Date.now()}_${myRunId}`,
-                runId: myRunId,
-                tabId: this.tabId,
-                frameId: coords.frameId || 0,
-                frameOffset: coords.frameOffset || null,
-                actionType: parsed.actionType,
-                targetId,
-                targetLabel: mergedMeta.text || mergedMeta.ariaLabel || targetId,
-                domain: targetDomain,
-                actionArg: parsed.actionArg,
-                textToType: parsed.textToType || "",
-                pressEnter: Boolean(parsed.pressEnter),
-                coords: {
-                  x: coords.x,
-                  y: coords.y,
-                  localX: coords.localX,
-                  localY: coords.localY
-                },
-                reason: approvalReason,
-                createdAt: Date.now()
-              };
-              this.addLog("warn", `Pausing for approval: ${parsed.actionType} on "${mergedMeta.text || targetId}" (${requiresDryRunGate ? "Dry-Run preview" : risk.reason})`);
-              stopLoopKeepAlive();
-              await this.persistState();
-              return;
-            }
+            const { risk, waiting } = await this.gateAtPoint(parsed, { coords, scannedMeta: targetMeta, targetId, domData, myRunId });
+            if (waiting) return;
+            if (this.isStaleRun(myRunId, signal)) break;
 
             if (parsed.actionType === "CLICK") {
               this.lastNavigationActionAt = Date.now();
@@ -3676,6 +3581,223 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
     });
   }
 
+  /** Metadata from the DOM scan, in the shape the approval rules expect. */
+  scannedMetaFor(targetId) {
+    const m = targetId ? this.lastDomElements.get(targetId) : null;
+    if (!m) return null;
+    return {
+      text: m.text || "", ariaLabel: m.ariaLabel || "", title: m.title || "", name: m.name || "", idAttr: m.idAttr || "",
+      href: m.href || "", type: m.type || "", role: m.role || "", nearbyLabel: m.nearbyLabel || ""
+    };
+  }
+
+  /** Gate for every action that is not a CLICK/TYPE on a scanned element. Returns true if now waiting on the user. */
+  async gateAction(parsed, domData, myRunId, signal) {
+    const act = String(parsed.actionType || "").toUpperCase();
+
+    if (act === "DIALOG_RESPONSE") {
+      const risk = assessTargetRisk({ actionType: act, actionArg: parsed.actionArg, detail: pendingJsDialog?.message || "" });
+      return this.pauseForApprovalIfNeeded({ parsed, risk, domData, myRunId, targetLabel: pendingJsDialog?.message || "Browser dialog" });
+    }
+    if (act === "CLOSE_TAB") {
+      const closeId = Number(parsed.actionArg);
+      if (this.agentOpenedTabIds.has(closeId)) return false;
+      const closing = await chrome.tabs.get(closeId).catch(() => null);
+      const risk = assessTargetRisk({ actionType: act, detail: closing?.title || "" });
+      return this.pauseForApprovalIfNeeded({ parsed, risk, domData, myRunId, targetLabel: closing?.title || `Tab #${parsed.actionArg}` });
+    }
+    if (act === "KEY_PRESS" || act === "SHORTCUT") {
+      const live = await inspectLiveTarget(this.tabId, { focus: true });
+      const risk = assessTargetRisk({ actionType: act, actionArg: parsed.actionArg, live });
+      return this.pauseForApprovalIfNeeded({
+        parsed, risk, live, domData, myRunId,
+        targetLabel: live?.submitLabel || live?.text || live?.ariaLabel || `Key: ${parsed.actionArg}`
+      });
+    }
+    if (act === "SELECT") {
+      const meta = this.scannedMetaFor(parsed.targetId);
+      const risk = assessTargetRisk({ actionType: act, elementMeta: meta, actionArg: parsed.actionArg });
+      const reg = this.frameElementRegistry.get(parsed.targetId);
+      const frameMatch = String(parsed.targetId || "").match(/^\[f(\d+)_/);
+      return this.pauseForApprovalIfNeeded({
+        parsed, risk, domData, myRunId,
+        targetLabel: meta?.text || meta?.ariaLabel || parsed.targetId,
+        execTargetId: reg ? reg.origId : parsed.targetId,
+        coords: { frameId: reg ? reg.frameId : (frameMatch ? parseInt(frameMatch[1], 10) : 0) }
+      });
+    }
+    if (act === "DRAG_AND_DROP") {
+      const from = await this.resolveTargetCoordinates(parsed.targetId);
+      const to = await this.resolveTargetCoordinates(parsed.secondaryTargetId);
+      if (this.isStaleRun(myRunId, signal) || !from?.success || !to?.success) return false; // dispatch reports the failure
+      const source = this.scannedMetaFor(parsed.targetId);
+      const dest = this.scannedMetaFor(parsed.secondaryTargetId);
+      const risks = [source, dest].map((m) => assessTargetRisk({ actionType: act, elementMeta: m }));
+      return this.pauseForApprovalIfNeeded({
+        parsed, risk: risks.find((r) => r.requiresApproval) || risks[0], domData, myRunId, coords: from, secondaryCoords: to,
+        targetLabel: `${source?.text || parsed.targetId} → ${dest?.text || parsed.secondaryTargetId}`
+      });
+    }
+    if (act === "DOUBLE_CLICK" || act === "RIGHT_CLICK") {
+      const coords = await this.resolveTargetCoordinates(parsed.targetId);
+      if (this.isStaleRun(myRunId, signal) || !coords?.success) return false; // dispatch reports the failure
+      const res = await this.gateAtPoint(parsed, { coords, scannedMeta: this.lastDomElements.get(parsed.targetId), targetId: parsed.targetId, domData, myRunId });
+      return res.waiting;
+    }
+    if (act === "CLICK" && typeof parsed.x === "number" && typeof parsed.y === "number") {
+      const res = await this.gateAtPoint(parsed, { coords: { x: Math.round(parsed.x), y: Math.round(parsed.y), frameId: 0 }, scannedMeta: null, targetId: "", domData, myRunId });
+      return res.waiting;
+    }
+    return false;
+  }
+
+  /** Gate for pointer/typing actions: judges the scanned element and whatever is really at the point. */
+  async gateAtPoint(parsed, { coords, scannedMeta, targetId, domData, myRunId }) {
+    const meta = scannedMeta ? this.scannedMetaFor(targetId) : null;
+    const live = await inspectLiveTarget(this.tabId, {
+      x: coords.localX !== undefined ? coords.localX : coords.x,
+      y: coords.localY !== undefined ? coords.localY : coords.y,
+      frameId: coords.frameId || 0
+    });
+    let risk = assessTargetRisk({
+      actionType: parsed.actionType,
+      elementMeta: meta,
+      live,
+      actionArg: parsed.actionArg,
+      textToType: parsed.textToType,
+      pressEnter: Boolean(parsed.pressEnter)
+    });
+    const label = live?.text || meta?.text || live?.ariaLabel || meta?.ariaLabel || meta?.title || "";
+    if (!risk.requiresApproval && parsed.actionType !== "TYPE") {
+      risk = (await this.askDecisionsServer(label, domData)) || risk;
+    }
+    const waiting = await this.pauseForApprovalIfNeeded({
+      parsed, risk, live, coords, domData, myRunId,
+      targetLabel: label || targetId || `Point (${Math.round(coords.x)}, ${Math.round(coords.y)})`
+    });
+    return { risk, waiting };
+  }
+
+  /**
+   * Optional second opinion for softer verbs the local rules let through. It can only ADD an approval:
+   * page text reaches this model, so its answer is never allowed to wave an action through.
+   */
+  async askDecisionsServer(label, domData) {
+    if (!/\b(apply|save|update|book|checkout)\b/i.test(label)) return null;
+    try {
+      const st = await chrome.storage.local.get(["gemini_sidekick_api_key", "gemini_sidekick_proxy_url"]);
+      const check = Core?.normalizeProxyUrl(String(st.gemini_sidekick_proxy_url || "").trim());
+      if (!check?.ok || !check.url) return null;
+      const url = `${check.url}/api/decisions`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(await getProxyAuthHeaders(url)) },
+        signal: AbortSignal.timeout(6000),
+        body: JSON.stringify({
+          question: `Is clicking "${label.slice(0, 140)}" a consequential or irreversible user action?`,
+          context: `Page: ${domData?.title || ""} (${domData?.url || ""}). User goal: ${this.state.objective || ""}`,
+          criterion: "Yes if clicking commits a transaction, submits a form, modifies account state, sends external communication, or triggers deletion.",
+          model: "gemini-decision-2",
+          ...(st.gemini_sidekick_api_key ? { apiKey: st.gemini_sidekick_api_key } : {})
+        })
+      });
+      const json = res.ok ? await res.json() : null;
+      if (json?.decision?.isConsequential) {
+        return {
+          requiresApproval: true,
+          category: "DECISIONS_API_CONSEQUENTIAL",
+          reason: `Gemini Decisions API flagged consequential action "${label.slice(0, 60)}".`
+        };
+      }
+      if (!res.ok) this.addLog("warn", `Second safety check unavailable (HTTP ${res.status}); used local rules only.`);
+    } catch (err) {
+      this.addLog("warn", `Second safety check unavailable (${err?.message || "error"}); used local rules only.`);
+    }
+    return null;
+  }
+
+  /** Put the action on hold for the user if it is risky, or if dry-run mode is on and it would change something. */
+  async pauseForApprovalIfNeeded({ parsed, risk, live = null, coords = null, secondaryCoords = null, domData, myRunId, targetLabel = "", execTargetId = "" }) {
+    const act = String(parsed.actionType || "").toUpperCase();
+    const mutating = ["CLICK", "DOUBLE_CLICK", "RIGHT_CLICK", "TYPE", "SELECT", "DRAG_AND_DROP", "KEY_PRESS", "SHORTCUT"].includes(act);
+    const labSettings = await getLabSettings().catch(() => ({ dryRun: false }));
+    const dryRunGate = Boolean(labSettings.dryRun && mutating);
+    if (!risk.requiresApproval && !dryRunGate) return false;
+    if (this.isStaleRun(myRunId)) return true;
+
+    const diff = Lab && dryRunGate
+      ? Lab.buildDryRunDiff({
+          actionType: act,
+          targetLabel,
+          proposedValue: parsed.textToType || parsed.actionArg || "",
+          consequential: Boolean(risk.requiresApproval),
+          riskReason: risk.reason || ""
+        })
+      : null;
+    const tab = await chrome.tabs.get(this.tabId).catch(() => null);
+    this.state.status = "WAITING_APPROVAL";
+    this.state.pendingApproval = {
+      approvalId: `appr_${Date.now()}_${myRunId}`,
+      runId: myRunId,
+      tabId: this.tabId,
+      frameId: coords?.frameId || 0,
+      frameOffset: coords?.frameOffset || null,
+      actionType: parsed.actionType,
+      targetId: parsed.targetId || "",
+      execTargetId: execTargetId || parsed.targetId || "",
+      targetLabel,
+      domain: hostOfUrl(tab?.url || domData?.url || ""),
+      actionArg: parsed.actionArg,
+      textToType: parsed.textToType || "",
+      pressEnter: Boolean(parsed.pressEnter),
+      coords: coords ? { x: coords.x, y: coords.y, localX: coords.localX, localY: coords.localY } : null,
+      secondaryCoords: secondaryCoords ? { x: secondaryCoords.x, y: secondaryCoords.y } : null,
+      secondaryTargetId: parsed.secondaryTargetId || "",
+      liveKey: liveTargetKey(live),
+      reason: diff ? diff.summary : risk.reason,
+      createdAt: Date.now()
+    };
+    this.addLog("warn", `Pausing for approval: ${parsed.actionType} on "${targetLabel}" (${dryRunGate ? "Dry-Run preview" : risk.reason})`);
+    stopLoopKeepAlive();
+    await this.persistState();
+    return true;
+  }
+
+  /**
+   * The page can change while the user is deciding. Re-locate the target and confirm it is still
+   * what they approved. Returns an error string if it is not.
+   */
+  async refreshApprovedTarget(approval, currentUrl) {
+    if (approval.domain && hostOfUrl(currentUrl) !== approval.domain) return `the tab moved from ${approval.domain} to another site`;
+    const act = String(approval.actionType || "").toUpperCase();
+    if (act === "KEY_PRESS" || act === "SHORTCUT") {
+      const live = await inspectLiveTarget(this.tabId, { focus: true });
+      return liveTargetKey(live) === approval.liveKey ? "" : "keyboard focus moved to something else";
+    }
+    if (act === "DRAG_AND_DROP") {
+      const from = await this.resolveTargetCoordinates(approval.targetId);
+      const to = await this.resolveTargetCoordinates(approval.secondaryTargetId);
+      if (!from?.success || !to?.success) return "an element is no longer on the page";
+      approval.coords = { x: from.x, y: from.y };
+      approval.secondaryCoords = { x: to.x, y: to.y };
+      return "";
+    }
+    if (!["CLICK", "DOUBLE_CLICK", "RIGHT_CLICK", "TYPE"].includes(act) || !approval.coords) return "";
+    if (approval.targetId) {
+      const fresh = await this.resolveTargetCoordinates(approval.targetId);
+      if (!fresh?.success) return "the element is no longer on the page";
+      if (fresh.isOccluded) return "something is now covering the element";
+      approval.coords = { x: fresh.x, y: fresh.y, localX: fresh.localX, localY: fresh.localY };
+      approval.frameOffset = fresh.frameOffset || approval.frameOffset;
+    }
+    const live = await inspectLiveTarget(this.tabId, {
+      x: approval.coords.localX ?? approval.coords.x,
+      y: approval.coords.localY ?? approval.coords.y,
+      frameId: approval.frameId || 0
+    });
+    return liveTargetKey(live) === approval.liveKey ? "" : "the element changed after you were asked";
+  }
+
   async approvePendingAction() {
     if (this.isExecutingApproval) return;
     if (this.state.status !== "WAITING_APPROVAL" || !this.state.pendingApproval) return;
@@ -3701,9 +3823,47 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
       await this.persistState();
 
       const apprFrameId = approval.frameId || 0;
-      const preApprState = await this.captureTabStateSnapshot(approval.targetId || "", apprFrameId);
-
       const apprAct = String(approval.actionType || "CLICK").toUpperCase();
+
+      const staleReason = await this.refreshApprovedTarget(approval, tab?.url || "");
+      if (this.isStaleRun(myRunId)) return;
+      if (staleReason) {
+        this.addLog("warn", `Approved action was not run: ${staleReason}. Re-checking the page.`);
+        this.recordActionOutcome(approval.actionType, approval.targetId || "APPROVED", "APPROVAL_VOIDED_PAGE_CHANGED");
+        this.lastActionFailure = {
+          step: this.state.currentStep,
+          actionType: approval.actionType,
+          targetId: approval.targetId || "APPROVED",
+          reason: `Not executed because ${staleReason}. Look at the current page and choose again.`
+        };
+        this.state.currentStep++;
+        await this.persistState();
+        this.runAgentLoop(myRunId);
+        return;
+      }
+
+      // No page verification for these: a dialog freezes the page, and a closed tab has none.
+      if (apprAct === "DIALOG_RESPONSE" || apprAct === "CLOSE_TAB") {
+        if (apprAct === "DIALOG_RESPONSE") {
+          const rawVal = String(approval.actionArg || "");
+          await executeCDPActionOnTab(targetTabId, "handle_dialog", {
+            accept: /^accept/i.test(rawVal.trim()),
+            promptText: rawVal.includes(":") ? rawVal.slice(rawVal.indexOf(":") + 1) : undefined
+          });
+        } else {
+          const closeId = Number(approval.actionArg);
+          await verifyTabAllowedForOrchestration(closeId);
+          await chrome.tabs.remove(closeId);
+        }
+        this.recordActionOutcome(apprAct, String(approval.actionArg || ""), "APPROVED_DONE");
+        this.lastActionFailure = null;
+        this.state.currentStep++;
+        await this.persistState();
+        this.runAgentLoop(myRunId);
+        return;
+      }
+
+      const preApprState = await this.captureTabStateSnapshot(approval.targetId || "", apprFrameId);
       if (apprAct === "CLICK" || apprAct === "DOUBLE_CLICK" || apprAct === "RIGHT_CLICK") {
         if (apprAct === "CLICK") this.lastNavigationActionAt = Date.now();
         await executeCDPActionOnTab(targetTabId, apprAct.toLowerCase(), {
@@ -3729,7 +3889,7 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
         });
       } else if (apprAct === "SELECT" || apprAct === "SELECT_OPTION") {
         await executeCDPActionOnTab(targetTabId, "select_option", {
-          targetId: approval.targetId,
+          targetId: approval.execTargetId || approval.targetId,
           value: approval.actionArg || approval.textToType || "",
           frameId: apprFrameId
         });
@@ -3883,6 +4043,11 @@ activeAgentEngine.restoreStateFromSession().then(() => detachOrphanedDebuggers()
 // ============================================================================
 // 7. MESSAGE ROUTING DISPATCHER
 // ============================================================================
+const PRIVILEGED_MESSAGE_TYPES = new Set([
+  "START_AGENT_LOOP", "APPROVE_CONSEQUENTIAL_ACTION", "EXECUTE_CDP_ACTION", "RESPOND_TO_DIALOG", "SET_FILE_INPUT_WITH_CONFIRM",
+  "LAB_MACRO_RUN", "LAB_MACRO_APPROVE", "LAB_MACRO_HEAL_ACCEPT"
+]);
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender && sender.id && sender.id !== chrome.runtime.id) {
     sendResponse({ success: false, error: "Unauthorized sender" });
@@ -3891,6 +4056,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (!message || typeof message !== "object") {
     sendResponse({ success: false, error: "Invalid message" });
+    return false;
+  }
+
+  // Only Sidekick's own pages may start, approve or drive automation: never a content script inside a website.
+  if (PRIVILEGED_MESSAGE_TYPES.has(message.type) && !String(sender?.url || "").startsWith(chrome.runtime.getURL(""))) {
+    sendResponse({ success: false, error: "Unauthorized sender" });
     return false;
   }
 
@@ -3930,6 +4101,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === "STOP_AGENT_LOOP") {
+    clearPendingMacroRun();
     activeAgentEngine.stop("Stopped by user");
     sendResponse({ success: true, state: activeAgentEngine.state });
     return false;
@@ -4287,6 +4459,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === "LAB_MACRO_APPROVE") {
+    approveMacroStep(message.token)
+      .then((res) => sendResponse({ success: true, ...res }))
+      .catch((err) => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
+
+  if (message.type === "LAB_MACRO_CANCEL") {
+    clearPendingMacroRun();
+    sendResponse({ success: true });
+    return false;
+  }
+
   if (message.type === "LAB_MACRO_HEAL_ACCEPT") {
     acceptMacroHealPatch(message.macroId, message.stepIndex, message.newFingerprint)
       .then((macro) => sendResponse({ success: true, macro }))
@@ -4454,7 +4639,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const apiKey = String(message.apiKey || storage.gemini_sidekick_api_key || "").trim();
       const res = await fetch(`${proxyCheck.url}/api/models/verify`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getProxyAuthHeaders(proxyCheck.url)) },
         body: JSON.stringify(apiKey ? { apiKey } : {})
       });
       const data = await res.json().catch(() => ({}));
@@ -4486,7 +4671,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (apiKey && !bodyPayload.apiKey) bodyPayload.apiKey = apiKey;
       const res = await fetch(`${proxyCheck.url}${endpoint}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getProxyAuthHeaders(proxyCheck.url)) },
         body: JSON.stringify(bodyPayload)
       });
       const data = await res.json().catch(() => ({}));
@@ -4925,7 +5110,7 @@ async function handleStreamingInference(port, msg) {
       if (!proxyCheck.ok) throw new Error(proxyCheck.error || "Invalid proxy URL");
       const res = await paceAndFetchStream(`${proxyCheck.url}/api/gemini/stream`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getProxyAuthHeaders(proxyCheck.url)) },
         body: JSON.stringify({
           prompt: effectivePrompt,
           systemInstruction: msg.systemInstruction || "",
@@ -5539,6 +5724,50 @@ async function compileLastTraceToMacro(name, urlPatternOverride) {
   return macro;
 }
 
+// A macro waiting on the user. Kept in memory only, because parameter values may be secret.
+const MACRO_APPROVAL_TTL_MS = 5 * 60 * 1000;
+let pendingMacroRun = null;
+let pendingMacroTimer = null;
+
+function clearPendingMacroRun() {
+  pendingMacroRun = null;
+  if (pendingMacroTimer) clearInterval(pendingMacroTimer);
+  pendingMacroTimer = null;
+}
+
+function holdMacroForApproval(run, { index, actionType, targetLabel, host, value, risk, approvalKey }) {
+  clearPendingMacroRun();
+  const token = crypto.randomUUID();
+  pendingMacroRun = { ...run, index, token, offeredKey: approvalKey, expiresAt: Date.now() + MACRO_APPROVAL_TTL_MS };
+  // The tick keeps the service worker alive while the user decides, and expires the request.
+  pendingMacroTimer = setInterval(() => {
+    if (!pendingMacroRun || Date.now() > pendingMacroRun.expiresAt) clearPendingMacroRun();
+    else chrome.storage.session.set({ _activeLoopTick: Date.now() }).catch(() => {});
+  }, 15000);
+  return {
+    status: "approval_required",
+    token,
+    macroId: run.macro.id,
+    stepIndex: index,
+    totalSteps: run.steps.length,
+    actionType,
+    targetLabel,
+    host,
+    value: run.steps[index].sensitive ? "(hidden)" : String(value || "").slice(0, 120),
+    reason: risk.reason,
+    llmCalls: run.llmCalls
+  };
+}
+
+async function approveMacroStep(token) {
+  const run = pendingMacroRun;
+  if (!run || !token || run.token !== token || Date.now() > run.expiresAt) {
+    throw new Error("This approval has expired. Run the macro again.");
+  }
+  clearPendingMacroRun();
+  return continueMacroRun({ ...run, approvedKey: run.offeredKey });
+}
+
 async function runCompiledMacro(macroId, paramValues = {}, dryRun = false) {
   if (!Lab) throw new Error("Lab core unavailable.");
   const r = await chrome.storage.local.get(["sidekickLabMacros"]);
@@ -5546,14 +5775,47 @@ async function runCompiledMacro(macroId, paramValues = {}, dryRun = false) {
   const macro = macros.find((m) => m.id === macroId);
   if (!macro) throw new Error("Macro not found.");
 
-  const tab = await getActiveLabTab();
-  const steps = Lab.applyMacroParameters(macro, paramValues);
-  const dryRunDiffs = [];
-  let llmCalls = 0;
+  clearPendingMacroRun();
+  const startTab = await getActiveLabTab();
+  return continueMacroRun({
+    macro,
+    tabId: startTab.id,
+    hosts: Core.getMacroHosts(macro),
+    steps: Lab.applyMacroParameters(macro, paramValues),
+    dryRun,
+    dryRunDiffs: [],
+    llmCalls: 0,
+    index: 0,
+    approvedKey: ""
+  });
+}
 
-  for (let i = 0; i < steps.length; i++) {
+async function continueMacroRun(run) {
+  const { macro, steps, dryRun, dryRunDiffs } = run;
+  let { llmCalls } = run;
+  let approvedKey = run.approvedKey;
+
+  for (let i = run.index; i < steps.length; i++) {
     const step = steps[i];
     const act = String(step.action || "CLICK").toUpperCase();
+
+    // A macro may only act on the sites it was recorded on. Re-checked each step because steps can navigate.
+    const tab = await chrome.tabs.get(run.tabId);
+    const host = hostOfUrl(tab?.url || "");
+    if (run.hosts.length > 0 && !run.hosts.includes(host)) {
+      throw new Error(`"${macro.name}" was recorded on ${run.hosts.join(", ")}, but this tab is on ${host || "another page"}. Stopped before step ${i + 1}.`);
+    }
+
+    // Returns an approval request if the user must be asked about this step first, else null.
+    const gate = (risk, live, targetLabel, value = "") => {
+      const approvalKey = [i, act, host, targetLabel, liveTargetKey(live)].join("|");
+      if (!risk.requiresApproval || approvalKey === approvedKey) return null;
+      return holdMacroForApproval({ ...run, llmCalls, approvedKey: "" }, { index: i, actionType: act, targetLabel, host, value, risk, approvalKey });
+    };
+    const withUnknownSite = (risk) => (run.hosts.length === 0 && i === 0 && !risk.requiresApproval
+      ? { requiresApproval: true, category: "UNKNOWN_SITE", reason: `This macro has no recorded site. Check that ${host} is the right place to run it.` }
+      : risk);
+
     if (act === "WAIT") {
       await new Promise((res) => setTimeout(res, Math.min(3000, Number(step.resolvedValue) || 600)));
       continue;
@@ -5568,8 +5830,14 @@ async function runCompiledMacro(macroId, paramValues = {}, dryRun = false) {
     }
     if (act === "KEY_PRESS" || act === "SHORTCUT") {
       const val = String(step.resolvedValue || "");
+      const live = await inspectLiveTarget(tab.id, { focus: true });
+      const risk = withUnknownSite(assessTargetRisk({ actionType: act, actionArg: val, live }));
+      if (!dryRun) {
+        const held = gate(risk, live, live?.submitLabel || live?.text || live?.ariaLabel || `Key: ${val}`, val);
+        if (held) return held;
+      }
       if (dryRun) {
-        dryRunDiffs.push(Lab.buildDryRunDiff({ actionType: act, targetLabel: "active tab", proposedValue: val }));
+        dryRunDiffs.push(Lab.buildDryRunDiff({ actionType: act, targetLabel: "active tab", proposedValue: val, consequential: risk.requiresApproval, riskReason: risk.reason }));
       } else if (act === "KEY_PRESS") {
         await executeCDPActionOnTab(tab.id, "key_press", { key: val });
       } else {
@@ -5588,7 +5856,7 @@ async function runCompiledMacro(macroId, paramValues = {}, dryRun = false) {
       continue;
     }
 
-    const fpRes = await chrome.tabs.sendMessage(tab.id, { action: "CAPTURE_FINGERPRINTS", maxItems: 180 }).catch(() => null);
+    const fpRes = await chrome.tabs.sendMessage(tab.id, { action: "CAPTURE_FINGERPRINTS", maxItems: 180 }, { frameId: 0 }).catch(() => null);
     const candidates = Array.isArray(fpRes?.candidates) ? fpRes.candidates : [];
     const match = Lab.findBestFingerprintMatch(candidates, step.fingerprint, Lab.DEFAULT_MATCH_CONFIDENCE);
 
@@ -5624,15 +5892,36 @@ async function runCompiledMacro(macroId, paramValues = {}, dryRun = false) {
     }
 
     const target = match.candidate;
+    const targetLabel = target.fingerprint?.accessibleName || target.fingerprint?.label || target.fingerprint?.tag || "";
+    const isTextStep = ["TYPE", "SELECT", "SELECT_OPTION"].includes(act);
+    const live = await inspectLiveTarget(tab.id, { x: target.x, y: target.y });
+    const risk = withUnknownSite(assessTargetRisk({
+      actionType: act,
+      elementMeta: {
+        text: target.fingerprint?.accessibleName || "",
+        ariaLabel: target.fingerprint?.label || "",
+        name: target.fingerprint?.nameAttr || "",
+        idAttr: target.fingerprint?.idHint || "",
+        type: target.fingerprint?.type || "",
+        role: target.fingerprint?.role || ""
+      },
+      live,
+      actionArg: act === "TYPE" ? "" : String(step.resolvedValue || ""),
+      textToType: act === "TYPE" ? String(step.resolvedValue || "") : ""
+    }));
     if (dryRun) {
       dryRunDiffs.push(Lab.buildDryRunDiff({
         actionType: act,
-        targetLabel: target.fingerprint?.accessibleName || target.fingerprint?.label || target.fingerprint?.tag,
-        proposedValue: ["TYPE", "SELECT", "SELECT_OPTION"].includes(act) ? String(step.resolvedValue || "") : "",
-        consequential: Boolean(Core?.assessConsequentialAction?.(target.fingerprint?.accessibleName || "")?.consequential)
+        targetLabel,
+        proposedValue: isTextStep ? String(step.resolvedValue || "") : "",
+        consequential: risk.requiresApproval,
+        riskReason: risk.reason
       }));
       continue;
     }
+    const held = gate(risk, live, targetLabel, isTextStep ? step.resolvedValue : "");
+    if (held) return held;
+    approvedKey = "";
 
     if (act === "CLICK" || act === "HOVER" || act === "DOUBLE_CLICK" || act === "RIGHT_CLICK") {
       await executeCDPActionOnTab(tab.id, act.toLowerCase(), { x: target.x, y: target.y, targetId: target.targetId });
@@ -5664,7 +5953,8 @@ async function runCompiledMacro(macroId, paramValues = {}, dryRun = false) {
   }
 
   // Update lastRunAt without ever storing resolved parameter values
-  const updated = macros.map((m) => (m.id === macro.id ? { ...m, lastRunAt: Date.now() } : m));
+  const stored = await chrome.storage.local.get(["sidekickLabMacros"]);
+  const updated = (Array.isArray(stored.sidekickLabMacros) ? stored.sidekickLabMacros : []).map((m) => (m.id === macro.id ? { ...m, lastRunAt: Date.now() } : m));
   await chrome.storage.local.set({ sidekickLabMacros: updated });
 
   return {

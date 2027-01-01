@@ -228,7 +228,7 @@ test('server and client integration checks align Interactions API, security guar
   assert.match(serverCode, /clients\.ai\.interactions\.create/);
   assert.match(serverCode, /thinkingLevel:\s*'ADAPTIVE'/);
   assert.match(serverCode, /isAllowedOrigin/);
-  assert.match(serverCode, /isAuthorizedProxyRequest\(request\.headers\)/);
+  assert.match(serverCode, /isAuthorizedProxyRequest\(_req, proxyToken\)/);
   assert.match(serverCode, /SIDEKICK_PROXY_SECRET/);
   assert.match(serverCode, /transcript,\s*text:\s*transcript/);
   assert.match(serverCode, /req\.body\?\.voiceName/);

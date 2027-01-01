@@ -99,6 +99,13 @@
         message: `The locked model ${LOCKED_MODEL} is unavailable or not accessible for this API key.`
       };
     }
+    if (isProxy && (status === 401 || status === 403) && /proxy|unauthorized|forbidden/.test(lower)) {
+      return {
+        code: "PROXY_AUTH_REQUIRED",
+        retryable: false,
+        message: "Your Server Proxy refused this request. Enter its access token (SIDEKICK_PROXY_SECRET) in Settings → Server Access Token."
+      };
+    }
     if (status === 400 || status === 401 || status === 403 || lower.includes("api_key_invalid") || lower.includes("api key not valid")) {
       return {
         code: "INVALID_KEY",
@@ -431,7 +438,10 @@
    * Evaluate real element metadata (text, aria-label, title, name, href, type, role, nearby label)
    * rather than internal bracketed tag IDs like [button_12].
    */
-  function assessConsequentialAction({ actionType = "CLICK", elementMeta = null, actionArg = "", textToType = "" } = {}) {
+  function assessConsequentialAction(input = {}) {
+    // A bare label string is accepted so a caller can never silently get "SAFE" for the wrong argument shape.
+    const params = typeof input === "string" ? { elementMeta: { text: input } } : (input || {});
+    const { actionType = "CLICK", elementMeta = null, actionArg = "", textToType = "" } = params;
     const parts = [];
     if (elementMeta) {
       for (const field of [
@@ -493,6 +503,138 @@
       }
     }
     return { requiresApproval: false, category: "SAFE", reason: "" };
+  }
+
+  // Labels that commit something, wherever the verb appears in a short label.
+  const COMMIT_ANYWHERE_RE = /\b(?:confirm|send|transfer|authori[sz]e|publish)\b/i;
+  // Labels that commit something only when they lead the label ("Submit", not "How to submit a claim").
+  const COMMIT_LEADING_RE = /^\W*(?:submit|delete|withdraw|donate|approve|finali[sz]e|place\s+(?:my\s+)?bid|bid\s+now|book\s+(?:now|it)|reserve\s+now|sign\s+(?:and|&)\s+\w+|accept\s+(?:and|&)\s+\w+|(?:post|reply|comment)(?:\s+(?:now|reply|comment|update|all))?\W*$)/i;
+
+  function isCommitLabel(label) {
+    const text = String(label || "").replace(/\s+/g, " ").trim();
+    if (!text) return false;
+    return (text.length <= 80 && COMMIT_ANYWHERE_RE.test(text)) || COMMIT_LEADING_RE.test(text);
+  }
+
+  const POINTER_ACTIONS = new Set(["CLICK", "DOUBLE_CLICK", "RIGHT_CLICK"]);
+  const KEY_ACTIONS = new Set(["KEY_PRESS", "SHORTCUT", "PRESS_KEY", "HOTKEY"]);
+
+  function classifyActivationKey(keyArg) {
+    const raw = String(keyArg || "");
+    if (/^[\r\n]+$/.test(raw)) return "ENTER";
+    if (/^ +$/.test(raw)) return "SPACE";
+    const parts = raw.split("+").map((p) => p.trim().toLowerCase()).filter(Boolean);
+    const last = (parts[parts.length - 1] || "").replace(/[\s_-]/g, "");
+    if (last === "enter" || last === "return" || last === "numpadenter") return parts.length > 1 ? "MOD_ENTER" : "ENTER";
+    if (last === "space" || last === "spacebar") return "SPACE";
+    return "";
+  }
+
+  /**
+   * The single approval rule for every action the agent or a macro can take.
+   *
+   * elementMeta: what the DOM scan said the target is.
+   * live: what is really at the click point / has keyboard focus right now
+   *       (see describeActionTarget in content.js), or null if it could not be read.
+   * Unknown targets ask the user instead of being assumed safe.
+   */
+  function assessActionRisk({ actionType = "CLICK", elementMeta = null, live = null, actionArg = "", textToType = "", pressEnter = false, detail = "" } = {}) {
+    const act = String(actionType || "").toUpperCase();
+    const safe = { requiresApproval: false, category: "SAFE", reason: "" };
+    const ask = (category, reason) => ({ requiresApproval: true, category, reason });
+
+    if (act === "DIALOG_RESPONSE") {
+      return /^accept/i.test(String(actionArg || "").trim())
+        ? ask("DIALOG_ACCEPT", `Accepting a browser dialog${detail ? `: "${String(detail).slice(0, 160)}"` : "."}`)
+        : safe;
+    }
+    if (act === "CLOSE_TAB") {
+      return ask("CLOSE_TAB", `Closing a tab can lose unsaved work${detail ? `: "${String(detail).slice(0, 120)}"` : "."}`);
+    }
+
+    const isKey = KEY_ACTIONS.has(act);
+    const isPointer = POINTER_ACTIONS.has(act);
+    const isType = act === "TYPE";
+    if (!isKey && !isPointer && !isType && act !== "SELECT" && act !== "SELECT_OPTION" && act !== "DRAG_AND_DROP") return safe;
+
+    const assessMeta = (meta) => {
+      if (!meta) return safe;
+      const base = assessConsequentialAction({ actionType: act, elementMeta: meta, actionArg: isKey ? "" : actionArg, textToType });
+      if (base.requiresApproval) return base;
+      if (isPointer || isKey || act === "DRAG_AND_DROP" || meta.isButton) {
+        const hit = [meta.text, meta.ariaLabel, meta.title].find(isCommitLabel);
+        if (hit) return ask("COMMIT_ACTION", `"${String(hit).trim().slice(0, 60)}" looks like it commits or sends something.`);
+      }
+      return safe;
+    };
+
+    // What pressing Enter would trigger from the focused / typed-into element.
+    const assessEnter = () => {
+      if (!live || live.kind === "opaque") return ask("UNREADABLE_TARGET", "Pressing Enter here may submit something, and Sidekick cannot read what has focus.");
+      if (live.kind === "none") return safe;
+      if (live.formHasPayment) return ask("PAYMENT_OR_PURCHASE", "Pressing Enter would submit a form that contains payment fields.");
+      if (live.isComposer) return ask("COMMIT_ACTION", "Pressing Enter here may send or post a message.");
+      if (live.submitLabel) {
+        const submit = assessMeta({ text: live.submitLabel });
+        const hit = submit.requiresApproval || isCommitLabel(live.submitLabel);
+        if (hit) return ask(submit.category === "SAFE" ? "COMMIT_ACTION" : submit.category, `Pressing Enter would trigger "${String(live.submitLabel).slice(0, 60)}".`);
+      }
+      return safe;
+    };
+
+    if (isKey) {
+      const key = classifyActivationKey(actionArg);
+      if (!key) return safe;
+      if (key === "MOD_ENTER") return ask("COMMIT_ACTION", `"${actionArg}" is a common send/submit shortcut.`);
+      if (live?.isButton) {
+        const btn = assessMeta(live);
+        if (btn.requiresApproval) return btn;
+        return live.isSubmit ? assessEnter() : safe;
+      }
+      return key === "ENTER" ? assessEnter() : safe;
+    }
+
+    // Judge the scanned element AND what is really under the pointer: either one can trigger approval.
+    const scanned = assessMeta(elementMeta);
+    if (scanned.requiresApproval) return scanned;
+    const actual = assessMeta(live);
+    if (actual.requiresApproval) return actual;
+
+    if (isType) return pressEnter || /[\r\n]/.test(String(textToType || "")) ? assessEnter() : safe;
+
+    if (isPointer) {
+      if (live?.isSubmit && live.formHasPayment) {
+        return ask("PAYMENT_OR_PURCHASE", "This button submits a form that contains payment fields.");
+      }
+      const hasLabel = [elementMeta, live].some((m) => m && (m.text || m.ariaLabel || m.title));
+      const scannedLabel = elementMeta && (elementMeta.text || elementMeta.ariaLabel || elementMeta.title);
+      if ((!hasLabel && !elementMeta) || (live?.kind === "opaque" && !scannedLabel)) {
+        return ask("UNREADABLE_TARGET", "Sidekick cannot read what is at this spot, so it cannot tell what the click does.");
+      }
+    }
+    return safe;
+  }
+
+  /** Hosts a macro was recorded on. Empty = unknown (the runner must ask first). */
+  function getMacroHosts(macro) {
+    const hosts = new Set();
+    for (const step of Array.isArray(macro?.steps) ? macro.steps : []) {
+      try { if (step?.url) hosts.add(new URL(step.url).hostname.toLowerCase()); } catch {}
+    }
+    const first = String(macro?.urlPattern || "").trim().split(/[\s(]/)[0].replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
+    if (first && !first.includes("*")) hosts.add(first.split(":")[0]);
+    return Array.from(hosts);
+  }
+
+  /** Auth header for the user's own server. Only ever sent to the origin saved in Settings. */
+  function buildProxyAuthHeaders(requestUrl, savedProxyUrl, secret) {
+    const token = String(secret || "").trim();
+    if (!token || !savedProxyUrl) return {};
+    try {
+      return new URL(requestUrl).origin === new URL(savedProxyUrl).origin ? { "x-sidekick-auth": token } : {};
+    } catch {
+      return {};
+    }
   }
 
   /**
@@ -1358,6 +1500,10 @@
     validateActionInvariants,
     TokenBucketPacer,
     assessConsequentialAction,
+    assessActionRisk,
+    isCommitLabel,
+    getMacroHosts,
+    buildProxyAuthHeaders,
     computeLoopSignature,
     evaluateStuckLoop,
     buildAdaptivePageExcerpt,

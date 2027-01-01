@@ -30,3 +30,11 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
 - **School / Managed Chromebooks**: If your Chromebook is enrolled in an enterprise or school management program, administrators may disable "Developer mode" in `chrome://extensions` or block the `debugger` permission. On personal Chromebooks, this is fully unlocked.
 - **Chrome Protected Pages**: Chrome strictly prohibits all extensions from automating internal pages like `chrome://extensions`, `chrome://settings`, or the Chrome Web Store. Navigate to any regular website (e.g., Wikipedia, GitHub, news) to activate Sidekick.
 - **Chromebook Apps**: Sidekick controls Chrome browser tabs. It cannot interact with separate Android apps from Google Play or Linux Crostini desktop apps.
+
+## 🔒 Running the optional server
+
+The server spends your own `GEMINI_API_KEY`, so it only answers callers it can trust:
+
+- **On your own computer:** works with no setup, for requests from that same computer.
+- **Hosted, in Docker, or behind a tunnel:** set `SIDEKICK_PROXY_SECRET` to a long random value, then enter the same value under **Settings → Server Access Token** in the extension or web app. Until then, the server refuses to use its key.
+- **Behind your own reverse proxy:** also set `TRUST_PROXY=1` so rate limits count real visitors. Cloud Run is detected automatically.

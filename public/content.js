@@ -284,29 +284,20 @@
     // A5/A6/A12: Inspect element at specific viewport coordinates for human gate & safety checks
     if (message.action === "inspectPoint" && message.x !== undefined && message.y !== undefined) {
       try {
-        const el = document.elementFromPoint(message.x, message.y);
-        if (el) {
-          const tag = el.tagName.toLowerCase();
-          const role = el.getAttribute("role") || tag;
-          const text = (el.innerText || el.textContent || el.getAttribute("aria-label") || el.getAttribute("title") || "").trim();
-          const isInput = tag === "input" || tag === "textarea" || tag === "select";
-          const isButton = tag === "button" || role === "button" || (tag === "input" && (el.type === "submit" || el.type === "button"));
-          const isPayment = isPaymentWidgetOrSensitiveField(el);
-          sendResponse({
-            success: true,
-            element: {
-              tag,
-              role,
-              text: sanitizeString(text).slice(0, 100),
-              isInput,
-              isButton,
-              isPayment,
-              type: el.type || ""
-            }
-          });
-          return false;
-        }
-        sendResponse({ success: true, element: null });
+        sendResponse({ success: true, element: describeActionTarget(deepElementFromPoint(message.x, message.y)) });
+      } catch (e) {
+        sendResponse({ success: false, error: e.message });
+      }
+      return false;
+    }
+
+    // What would Enter / Space act on right now?
+    if (message.action === "inspectFocus") {
+      try {
+        let el = document.activeElement;
+        while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+        const nothing = !el || el === document.body || el === document.documentElement;
+        sendResponse({ success: true, element: nothing ? { kind: "none" } : describeActionTarget(el) });
       } catch (e) {
         sendResponse({ success: false, error: e.message });
       }
@@ -2569,6 +2560,85 @@
       depth++;
     }
     return false;
+  }
+
+  function deepElementFromPoint(x, y) {
+    let el = document.elementFromPoint(x, y);
+    while (el?.shadowRoot) {
+      const inner = el.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === el) break;
+      el = inner;
+    }
+    return el;
+  }
+
+  function readControlLabel(el) {
+    if (!el) return "";
+    const isInputButton = el.tagName === "INPUT" && /^(submit|button|reset|image)$/i.test(el.type || "");
+    const raw = (isInputButton ? (el.value || el.alt) : "") || el.innerText || el.textContent
+      || el.getAttribute("aria-label") || el.getAttribute("title") || "";
+    return sanitizeString(String(raw).replace(/\s+/g, " ").trim()).slice(0, 100);
+  }
+
+  const SUBMIT_LIKE_LABEL_RE = /^\W*(?:send|post|reply|comment|publish|submit|pay|buy|order|purchase|place|check\s?out|confirm|transfer|donate|subscribe)\b/i;
+
+  /**
+   * Describe what acting on this element would do, for the approval gate in background.js.
+   * Resolves icons/spans to the control that owns them, and inputs to the button Enter would press.
+   */
+  function describeActionTarget(rawEl) {
+    if (!rawEl) return null;
+    const control = rawEl.closest('button, a[href], input, textarea, select, summary, label, [role="button"], [role="link"], [role="menuitem"], [onclick], [contenteditable=""], [contenteditable="true"]');
+    const el = control || rawEl;
+    const tag = el.tagName.toLowerCase();
+    const type = String(el.type || "").toLowerCase();
+    const role = el.getAttribute("role") || tag;
+    const isInputButton = tag === "input" && /^(submit|button|reset|image)$/.test(type);
+    const isButton = tag === "button" || tag === "a" || tag === "summary" || role === "button" || role === "link" || role === "menuitem" || isInputButton;
+    const isEditable = Boolean(el.isContentEditable);
+    const isInput = tag === "input" || tag === "textarea" || tag === "select";
+    const isOpaque = ["iframe", "frame", "canvas", "embed", "object"].includes(rawEl.tagName.toLowerCase());
+
+    const form = el.form || el.closest("form");
+    const isSubmit = Boolean(form) && ((tag === "button" && type === "submit") || (tag === "input" && (type === "submit" || type === "image")));
+    let submitLabel = "";
+    if (form) {
+      const fields = Array.from(form.elements || []);
+      const submitter = isSubmit ? el : fields.find((f) => /^(submit|image)$/i.test(f.type || "") && /^(BUTTON|INPUT)$/.test(f.tagName));
+      submitLabel = readControlLabel(submitter);
+    }
+    if (!submitLabel && !isButton && (isInput || isEditable)) {
+      // Many apps have no <form>: look for a nearby Send / Post / Pay button instead.
+      let box = el.parentElement;
+      for (let depth = 0; box && box !== document.body && depth < 6 && !submitLabel; depth++, box = box.parentElement) {
+        const hit = Array.from(box.querySelectorAll('button, [role="button"], input[type="submit"], input[type="button"]')).slice(0, 40)
+          .map((b) => (SUBMIT_LIKE_LABEL_RE.test(readControlLabel(b)) ? readControlLabel(b) : String(b.getAttribute("aria-label") || "")))
+          .find((label) => SUBMIT_LIKE_LABEL_RE.test(label));
+        if (hit) submitLabel = sanitizeString(hit).slice(0, 100);
+      }
+    }
+
+    const hints = `${el.getAttribute("aria-label") || ""} ${el.getAttribute("placeholder") || ""} ${el.getAttribute("aria-placeholder") || ""} ${el.getAttribute("name") || ""} ${el.id || ""}`.replace(/[_-]/g, " ");
+    const isComposer = (isEditable || tag === "textarea" || role === "textbox" || type === "text")
+      && /\b(?:message|reply|comment|chat|tweet|compose|what'?s happening)\b/i.test(hints);
+
+    return {
+      kind: isOpaque ? "opaque" : "element",
+      tag,
+      role,
+      // Never echo back what the user typed into a field; plain containers only count if short enough to be a label.
+      text: isInput && !isInputButton ? "" : (isEditable ? "" : (control || (rawEl.textContent || "").trim().length <= 100 ? readControlLabel(el) : "")),
+      ariaLabel: sanitizeString(el.getAttribute("aria-label") || "").slice(0, 100),
+      title: sanitizeString(el.getAttribute("title") || "").slice(0, 100),
+      isInput,
+      isButton,
+      isSubmit,
+      isComposer,
+      submitLabel,
+      formHasPayment: Boolean(form && form.querySelector('[autocomplete*="cc-"], [name*="cardnumber" i], [name*="card_number" i], [name*="card-number" i], [name*="cvc" i], [name*="cvv" i], iframe[src*="stripe" i], iframe[src*="braintree" i], iframe[src*="paypal" i]')),
+      isPayment: isPaymentWidgetOrSensitiveField(el),
+      type
+    };
   }
 
   /**
