@@ -956,9 +956,9 @@
       transform: translate3d(${currentCursorX + 16}px, ${currentCursorY + 14}px, 0);
       background: rgba(15, 17, 23, 0.94);
       color: #f8fafc;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      padding: 3px 8px;
-      border-radius: 5px;
+      border: none;
+      padding: 4px 10px;
+      border-radius: 9999px;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       font-size: 11px;
       font-weight: 500;
@@ -966,7 +966,7 @@
       pointer-events: none;
       opacity: 0;
       transition: opacity 0.2s ease, transform 0.15s ease;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.16);
       white-space: nowrap;
     `;
 
@@ -3402,6 +3402,12 @@
     return elements;
   }
 
+  let _sidekickUidCounter = 0;
+  function nextSidekickDomId(prefix) {
+    _sidekickUidCounter += 1;
+    return `${prefix}-${Date.now()}-${_sidekickUidCounter}`;
+  }
+
   /**
    * Sludge Auditor (Hidden Fees & Dark Patterns)
    * B12: Word-bounded terms to eliminate evasion & false positives
@@ -3422,7 +3428,7 @@
 
         // B12: Word-bounded fee test prevents "feedback" matching "fee"
         if (feeRegex.test(textContext)) {
-          const secureId = `sk-sludge-fee-${Date.now()}-${index}`;
+          const secureId = nextSidekickDomId('sk-sludge-fee');
           input.setAttribute('data-sidekick-id', secureId);
           findings.push({
             id: `sludge-fee-${index}`,
@@ -3456,7 +3462,7 @@
 
         if (posArea > 0 && negArea > 0 && (posArea / negArea) >= 3) {
           const ratio = (posArea / negArea).toFixed(1);
-          const secureId = `sk-sludge-async-${Date.now()}`;
+          const secureId = nextSidekickDomId('sk-sludge-async');
           negatives[0].setAttribute('data-sidekick-id', secureId);
 
           findings.push({
@@ -3503,7 +3509,7 @@
             }) || radios[0];
 
             if (targetRadio && !targetRadio.checked && !isPaymentWidgetOrSensitiveField(targetRadio)) {
-              const secureId = `sk-cancel-radio-${Date.now()}`;
+              const secureId = nextSidekickDomId('sk-cancel-radio');
               targetRadio.setAttribute('data-sidekick-id', secureId);
               const label = (targetRadio.closest('label') || targetRadio.parentElement)?.innerText?.trim() || "Survey option";
               return {
@@ -3518,29 +3524,36 @@
         }
       }
 
-      // 3. Anchored cancellation target - word-bounded to NEVER match 'Send payment' or generic 'end'
+      // 3. Anchored cancellation target — score all matching candidates instead of blind first-match break
       const buttons = getPiercedElements(document, 'button, a, [role="button"]');
       const cancelRegex = /\b(cancel\s+subscription|cancel\s+membership|close\s+account|continue\s+to\s+cancel|confirm\s+cancellation|end\s+subscription|cancel\s+plan)\b/i;
       const decoyRegex = /\b(keep\s+plan|stay\s+subscribed|claim\s+discount|save\s+\d+%|never\s*mind|go\s+back|send\s+payment)\b/i;
 
-      let trueTarget = null;
-      for (let btn of buttons) {
-        const text = (btn.innerText || btn.value || btn.getAttribute('aria-label') || "").toLowerCase();
+      let bestTarget = null;
+      let bestScore = -1;
+      for (const btn of buttons) {
+        const text = (btn.innerText || btn.value || btn.getAttribute('aria-label') || "").trim().toLowerCase();
+        if (!cancelRegex.test(text) || decoyRegex.test(text)) continue;
+        if (isPaymentWidgetOrSensitiveField(btn) || !isVisible(btn)) continue;
+        const rect = btn.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
 
-        if (cancelRegex.test(text) && !decoyRegex.test(text)) {
-          if (isPaymentWidgetOrSensitiveField(btn) || !isVisible(btn)) continue;
-          const rect = btn.getBoundingClientRect();
-          if (rect.width > 0 && rect.height > 0) {
-            trueTarget = btn;
-            break;
-          }
+        let score = 10;
+        if (/^confirm\s+cancellation$/i.test(text)) score += 30;
+        else if (/^(cancel\s+subscription|cancel\s+membership|end\s+subscription)$/i.test(text)) score += 25;
+        else if (/^continue\s+to\s+cancel$/i.test(text)) score += 15;
+        if (btn.tagName === "BUTTON") score += 6;
+        if (text.length <= 32) score += 4;
+        if (score > bestScore) {
+          bestScore = score;
+          bestTarget = btn;
         }
       }
 
-      if (trueTarget) {
-        const targetName = trueTarget.innerText.trim().substring(0, 30);
-        const secureId = `sk-cancel-btn-${Date.now()}`;
-        trueTarget.setAttribute('data-sidekick-id', secureId);
+      if (bestTarget) {
+        const targetName = (bestTarget.innerText || bestTarget.value || bestTarget.getAttribute('aria-label') || "Cancel").trim().substring(0, 30);
+        const secureId = nextSidekickDomId('sk-cancel-btn');
+        bestTarget.setAttribute('data-sidekick-id', secureId);
         return {
           status: "requires_approval",
           actionType: "click",
@@ -3575,7 +3588,11 @@
       if (blocks.length >= maxBlocks) break;
       const text = (el.textContent || "").replace(/\s+/g, " ").trim();
       if (text.length < 18 || text.length > 1200) continue;
-      if (el.children.length > 4) continue;
+      const hasDominantTextChild = Array.from(el.children || []).some((ch) => {
+        const ct = (ch.textContent || "").replace(/\s+/g, " ").trim();
+        return ct.length >= Math.floor(text.length * 0.72);
+      });
+      if (hasDominantTextChild) continue;
       const key = text.slice(0, 80);
       if (seen.has(key)) continue;
 

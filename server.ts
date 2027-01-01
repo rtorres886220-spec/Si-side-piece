@@ -1,10 +1,13 @@
 import express from 'express';
 import path from 'path';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { createServer as createViteServer } from 'vite';
-import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
-import type { FunctionDeclaration, GenerateContentConfig } from '@google/genai';
+import http from 'http';
+import os from 'os';
+import { WebSocketServer } from 'ws';
+import { Type, ThinkingLevel, Modality, Behavior } from '@google/genai';
+import type { FunctionDeclaration, LiveServerMessage } from '@google/genai';
 import { setGlobalDispatcher, Agent } from 'undici';
 import {
   GROUNDING_SYSTEM_POLICY,
@@ -15,6 +18,31 @@ import { routeUserRequest } from './src/deterministicRouter.ts';
 import { resolveActionTarget, validateModelActionSelection } from './src/actionResolver.ts';
 import { retrieveAdaptiveEvidence } from './src/adaptiveEvidenceRetriever.ts';
 import { extractCriticalGroundingIssues } from './src/planVerifyEngine.ts';
+import {
+  DEFAULT_MODEL_ID,
+  FREE_TIER_MODELS,
+  SELECTABLE_TEXT_MODELS,
+  extractHttpStatus,
+  getModelSpec,
+  normalizeJsonSchemaTypes,
+  resolveThinkingLevelForRole,
+  sanitizeGenerationConfigForModel,
+  sanitizeSecret,
+  validateTextModelSelection,
+  type ThinkingRole,
+} from './src/modelRegistry.ts';
+import fs from 'fs';
+import {
+  getActiveApiKey,
+  getGeminiClients,
+  probeAllFreeTierModels,
+} from './src/geminiClients.ts';
+
+let installedGenAiVersion = 'unknown';
+try {
+  const pkgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'node_modules/@google/genai/package.json');
+  installedGenAiVersion = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version || 'unknown';
+} catch {}
 
 dotenv.config();
 
@@ -34,22 +62,82 @@ const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   const PORT = 3000;
   const isProd = process.env.NODE_ENV === 'production';
+
+  const configuredOrigins = new Set(
+    String(process.env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  if (process.env.APP_URL) {
+    try {
+      configuredOrigins.add(new URL(process.env.APP_URL).origin.toLowerCase());
+    } catch {}
+  }
+  const allowedExtensionIds = new Set(
+    String(process.env.ALLOWED_EXTENSION_IDS || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  const timingSafeSecretMatch = (provided: string, expected: string): boolean => {
+    const a = crypto.createHash('sha256').update(provided).digest();
+    const b = crypto.createHash('sha256').update(expected).digest();
+    return crypto.timingSafeEqual(a, b);
+  };
+
+  const isAllowedOrigin = (rawOrigin: string, reqHost?: string): boolean => {
+    try {
+      const parsed = new URL(rawOrigin);
+      if (configuredOrigins.has(parsed.origin.toLowerCase())) return true;
+      if (parsed.protocol === 'chrome-extension:') {
+        const extId = parsed.hostname.toLowerCase();
+        if (allowedExtensionIds.size > 0) return allowedExtensionIds.has(extId);
+        return /^[a-p]{32}$/.test(extId);
+      }
+      const host = parsed.hostname.toLowerCase();
+      if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') {
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+      }
+      if (parsed.protocol !== 'https:') return false;
+      if (reqHost) {
+        const normalizedReqHost = reqHost.split(':')[0].toLowerCase();
+        if (host === normalizedReqHost) return true;
+      }
+      return host === 'aistudio.google.com';
+    } catch {
+      return false;
+    }
+  };
+
+  const isAllowedHost = (rawHost: string): boolean => {
+    if (!rawHost) return false;
+    try {
+      const parsed = new URL(`http://${rawHost}`);
+      const host = parsed.hostname.toLowerCase();
+      return (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '::1' ||
+        host === '[::1]' ||
+        host.endsWith('.run.app')
+      );
+    } catch {
+      return false;
+    }
+  };
 
   // Security headers & strict origin validation
   app.use((req, res, next) => {
     const origin = req.headers.origin;
-    if (origin) {
-      if (
-        origin.startsWith('chrome-extension://') ||
-        origin.includes('localhost') ||
-        origin.includes('127.0.0.1') ||
-        origin.endsWith('.run.app') ||
-        origin.includes('google.com')
-      ) {
-        res.setHeader('Access-Control-Allow-Origin', origin);
-      }
+    const reqHost = typeof req.headers.host === 'string' ? req.headers.host : undefined;
+    if (origin && isAllowedOrigin(origin, reqHost)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-goog-api-key, x-sidekick-auth');
@@ -91,44 +179,49 @@ async function startServer() {
   let activeConcurrentRequests = 0;
   const MAX_CONCURRENT_REQUESTS = 5;
 
-  const rateLimiter = (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    const now = Date.now();
+  const extractClientIp = (req: http.IncomingMessage | express.Request): string => {
+    const xff = req.headers['x-forwarded-for'];
+    if (typeof xff === 'string' && xff.trim()) {
+      return xff.split(',')[0].trim();
+    }
+    return (req as express.Request).ip || req.socket?.remoteAddress || 'unknown';
+  };
 
+  const checkIpRateLimit = (ip: string): { allowed: boolean; error?: string } => {
+    const now = Date.now();
     const isLoopback = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1' || ip === 'localhost';
     const effectiveBurstLimit = isLoopback ? 300 : maxRequestsPerWindow;
     const effectiveHourlyLimit = isLoopback ? 1000 : maxRequestsPerHour;
 
-    // 1. Minute burst limit
     const timestamps = (requestHistory.get(ip) || []).filter((t) => now - t < rateLimitWindowMs);
     if (timestamps.length >= effectiveBurstLimit) {
-      return res.status(429).json({
-        error: `Rate limit exceeded: Maximum ${effectiveBurstLimit} requests per minute allowed on server proxy.`,
-        fallback: false,
-      });
+      return { allowed: false, error: `Rate limit exceeded: Maximum ${effectiveBurstLimit} requests per minute allowed on server proxy.` };
     }
 
-    // 2. Hourly quota limit
     const hourlyStamps = (hourlyHistory.get(ip) || []).filter((t) => now - t < hourlyWindowMs);
     if (hourlyStamps.length >= effectiveHourlyLimit) {
-      return res.status(429).json({
-        error: `Hourly quota limit exceeded: Maximum ${effectiveHourlyLimit} requests per hour allowed on server proxy.`,
-        fallback: false,
-      });
+      return { allowed: false, error: `Hourly quota limit exceeded: Maximum ${effectiveHourlyLimit} requests per hour allowed on server proxy.` };
     }
 
-    // 3. Concurrency limiter
     if (activeConcurrentRequests >= MAX_CONCURRENT_REQUESTS) {
-      return res.status(429).json({
-        error: 'Concurrency limit reached: Maximum 5 concurrent Gemini inference streams in progress. Please retry in a moment.',
-        fallback: false,
-      });
+      return { allowed: false, error: 'Concurrency limit reached: Maximum 5 concurrent Gemini inference streams in progress. Please retry in a moment.' };
     }
 
     timestamps.push(now);
     requestHistory.set(ip, timestamps);
     hourlyStamps.push(now);
     hourlyHistory.set(ip, hourlyStamps);
+    return { allowed: true };
+  };
+
+  const rateLimiter = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const result = checkIpRateLimit(extractClientIp(req));
+    if (!result.allowed) {
+      return res.status(429).json({
+        error: result.error,
+        fallback: false,
+      });
+    }
     next();
   };
 
@@ -164,7 +257,7 @@ async function startServer() {
     );
   };
 
-  async function retrySingleModel<T>(label: string, fn: (attempt: number) => Promise<T>, maxAttempts = 3): Promise<T> {
+  async function retrySingleModel<T>(label: string, modelName: string, fn: (attempt: number) => Promise<T>, maxAttempts = 3): Promise<T> {
     let lastError: any = null;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
@@ -177,30 +270,73 @@ async function startServer() {
         const baseMs = 600 * Math.pow(2, attempt - 1);
         const jitterMs = Math.floor(Math.random() * 250);
         const waitMs = Math.min(4000, baseMs + jitterMs);
-        console.warn(`[${label}] gemini-3.5-flash-lite transient error (attempt ${attempt}/${maxAttempts}), retrying in ${waitMs}ms...`);
+        console.warn(`[${label}] ${modelName || 'gemini'} transient error (attempt ${attempt}/${maxAttempts}), retrying in ${waitMs}ms...`);
         await new Promise((r) => setTimeout(r, waitMs));
       }
     }
     throw lastError;
   }
 
+  // Verified free-tier aliases persisted across restarts (strictly populated from real 200 OK probe results)
+  const ALIAS_CACHE_PATH = path.join(os.tmpdir(), 'sidekick-verified-aliases.json');
+  const verifiedAliases = new Set<string>();
+  try {
+    if (fs.existsSync(ALIAS_CACHE_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(ALIAS_CACHE_PATH, 'utf8'));
+      if (Array.isArray(parsed?.aliases)) {
+        for (const a of parsed.aliases) {
+          if (typeof a === 'string' && a.trim()) verifiedAliases.add(a.trim());
+        }
+      }
+    }
+  } catch {}
+  const saveVerifiedAliases = () => {
+    try {
+      fs.writeFileSync(
+        ALIAS_CACHE_PATH,
+        JSON.stringify({ aliases: Array.from(verifiedAliases), updatedAt: new Date().toISOString() }),
+        'utf8'
+      );
+    } catch {}
+  };
+
   // Status & Health endpoint
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
       hasApiKey: !!process.env.GEMINI_API_KEY,
-      defaultModel: 'gemini-3.5-flash-lite',
+      sdkVersion: installedGenAiVersion,
+      defaultModel: DEFAULT_MODEL_ID,
+      selectableModels: SELECTABLE_TEXT_MODELS.map((m) => m.id),
+      verifiedAliases: Array.from(verifiedAliases),
       thinkingLevel: 'ADAPTIVE',
+      thinkingPolicy: {
+        answers: 'max supported (xhigh on helium/hydrogen, high on flash-lite/live)',
+        clicks: 'adaptive lowest valid (minimal on flash-lite/helium, low on hydrogen)',
+      },
       thinkingProfiles: {
-        conversational: { thinkingLevel: 'LOW', temperature: 0.5, maxOutputTokens: 2048 },
-        pure_action: { thinkingLevel: 'LOW', temperature: 0.1, maxOutputTokens: 2048 },
-        informational: { thinkingLevel: 'MEDIUM', temperature: 0.1, maxOutputTokens: 4096 },
-        informational_deep: { thinkingLevel: 'HIGH', temperature: 0.1, maxOutputTokens: 6144 },
-        hybrid: { thinkingLevel: 'MEDIUM', temperature: 0.1, maxOutputTokens: 4096 },
+        conversational: { thinkingLevel: 'LOW', answerMax: 'xhigh/high', maxOutputTokens: 2048 },
+        pure_action: { thinkingLevel: 'LOW', adaptiveClick: 'minimal/low', maxOutputTokens: 2048 },
+        informational: { thinkingLevel: 'MEDIUM', answerMax: 'xhigh/high', maxOutputTokens: 4096 },
+        informational_deep: { thinkingLevel: 'HIGH', answerMax: 'xhigh/high', maxOutputTokens: 6144 },
+        hybrid: { thinkingLevel: 'MEDIUM', answerMax: 'xhigh/high', maxOutputTokens: 4096 },
       },
       jsonLimit: '10mb',
       activeConcurrent: activeConcurrentRequests,
       maxConcurrent: MAX_CONCURRENT_REQUESTS,
+    });
+  });
+
+  // Free-tier model registry endpoint
+  app.get('/api/models', (_req, res) => {
+    res.json({
+      sdkVersion: installedGenAiVersion,
+      defaultModel: DEFAULT_MODEL_ID,
+      verifiedAliases: Array.from(verifiedAliases),
+      models: FREE_TIER_MODELS.map((m) => ({
+        ...m,
+        selectable: m.selectable || (m.probeOnlyAlias ? verifiedAliases.has(m.id) : false),
+      })),
     });
   });
 
@@ -219,27 +355,68 @@ async function startServer() {
     res.sendFile(path.resolve(__dirname, isProd ? 'dist/manual.html' : 'public/manual.html'));
   });
 
-  // Diagnostic Chatbot endpoint powered exclusively by gemini-3.5-flash-lite
+  // Shared origin/auth check for server-owned Gemini key requests
+  const isAuthorizedProxyRequest = (headers: http.IncomingHttpHeaders): { ok: boolean; status?: number; error?: string } => {
+    const authHeader = headers['authorization'] || headers['x-sidekick-auth'];
+    const expectedSecret = process.env.SIDEKICK_PROXY_SECRET;
+    const origin = typeof headers.origin === 'string' ? headers.origin.trim() : '';
+    const host = typeof headers.host === 'string' ? headers.host.trim() : '';
+
+    if (expectedSecret) {
+      const token = String(authHeader || '').replace(/^Bearer\s+/i, '').trim();
+      if (!token || !timingSafeSecretMatch(token, expectedSecret)) {
+        return { ok: false, status: 401, error: 'Unauthorized: Missing or invalid proxy authorization token.' };
+      }
+      if (origin && !isAllowedOrigin(origin, host)) {
+        return { ok: false, status: 403, error: 'Forbidden: Disallowed origin.' };
+      }
+      return { ok: true };
+    }
+    // When Origin is present (browser/webview/extension), it MUST be strictly allowed regardless of Host header
+    if (origin) {
+      if (!isAllowedOrigin(origin, host)) {
+        return { ok: false, status: 403, error: 'Forbidden: Proxy access restricted to authorized Sidekick extension and local origins.' };
+      }
+      return { ok: true };
+    }
+    if (!isAllowedHost(host)) {
+      return { ok: false, status: 403, error: 'Forbidden: Proxy access restricted to authorized Sidekick hosts.' };
+    }
+    return { ok: true };
+  };
+
+  // Shared origin/auth check for server-owned Gemini key endpoints
+  const checkServerKeyAuth = (req: express.Request, res: express.Response, clientApiKey?: string): boolean => {
+    const isUsingServerKey = !clientApiKey && !!process.env.GEMINI_API_KEY;
+    if (!isUsingServerKey) return true;
+    const auth = isAuthorizedProxyRequest(req.headers);
+    if (!auth.ok) {
+      res.status(auth.status || 403).json({ error: auth.error });
+      return false;
+    }
+    return true;
+  };
+
+  // Diagnostic Chatbot endpoint using shared Gemini client + model registry via Interactions API
   app.post('/api/diagnostic-chat', rateLimiter, async (req, res) => {
+    const clientApiKey = req.body?.apiKey ? String(req.body.apiKey).replace(/['"\s]/g, '').trim() : undefined;
+    if (!checkServerKeyAuth(req, res, clientApiKey)) return;
+
+    const clients = getGeminiClients(clientApiKey);
+    if (!clients) {
+      return res.status(503).json({ error: 'GEMINI_API_KEY not configured on server' });
+    }
+
+    const { message, history, context, model: requestedModel } = req.body || {};
+    if (!message || typeof message !== 'string') {
+      return res.status(400).json({ error: 'Missing diagnostic query message' });
+    }
+
+    const modelCheck = validateTextModelSelection(requestedModel, verifiedAliases);
+    const diagModel = modelCheck.ok ? modelCheck.model : DEFAULT_MODEL_ID;
+
+    activeConcurrentRequests++;
     try {
-      const { message, history, context } = req.body || {};
-      if (!message || typeof message !== 'string') {
-        return res.status(400).json({ error: 'Missing diagnostic query message' });
-      }
-
-      const apiKey = process.env.GEMINI_API_KEY ? String(process.env.GEMINI_API_KEY).replace(/['"\s]/g, '').trim() : undefined;
-      if (!apiKey) {
-        return res.status(503).json({ error: 'GEMINI_API_KEY not configured on server' });
-      }
-
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          timeout: 30000,
-          headers: { 'User-Agent': 'aistudio-build' },
-        },
-      });
-
       const diagnosticSystemInstruction = `You are the Sidekick Chrome Extension System Diagnostic Engineer.
 You have complete, comprehensive, architectural understanding of the Gemini Sidekick Chrome Extension (Manifest V3) and its full ecosystem.
 
@@ -252,66 +429,32 @@ ARCHITECTURE & SYSTEM SPECIFICATION:
    - Permissions: 'sidePanel', 'tabs', 'tabGroups', 'activeTab', 'webNavigation', 'scripting', 'storage', 'debugger'.
    - Host Permissions: '<all_urls>', 'https://generativelanguage.googleapis.com/*'.
    - Background Worker ('background.js'): Manages the extension lifecycle, listens for runtime messages ('EXECUTE_CDP_ACTION', 'CAPTURE_VISION_SCREENSHOT'), and performs JIT CDP debugging.
-   - Sidepanel ('sidepanel.html', 'sidepanel.js', 'sidepanel.css'): Dumb UI client for background autonomous browser agents, handles chat turns, human-in-the-loop gates, settings drawers.
+   - Sidepanel ('sidepanel.html', 'sidepanel.js', 'sidepanel.css'): Client for background autonomous browser agents, handles chat turns, human-in-the-loop gates, settings drawers, and model verification.
    - Content Script ('content.js'): Injected on document_idle across all frames. Traverses the live DOM, redacts PII (SSN, credit card, tokens), purges injected hidden payloads (zero-width characters, hidden tags), gathers interactive elements and structured tables, and communicates with background.js.
 
 2. Chrome DevTools Protocol (CDP) Engine:
    - Session-Persistent Attachment: 'chrome.debugger.attach({ tabId }, "1.3")' stays attached during an active task session (so the debug bar doesn't bounce mid-run and shift click targets) and detaches cleanly in 'finally' blocks on stop, completion, error, or navigation away.
-   - Action Dispatch: Dispatches native trusted hardware events:
-     * 'click': Input.dispatchMouseEvent ('mouseMoved', 'mousePressed', 'mouseReleased').
-     * 'type': Input.dispatchMouseEvent to focus, followed by Input.dispatchKeyEvent for each character and optional Enter.
-     * 'scroll': Input.dispatchMouseEvent ('mouseWheel').
-     * 'navigate': Page.navigate with Page.enable.
-     * File inputs ('<input type="file">') pause safely for manual user file selection.
-   - Hard Denylist: Automation is strictly prohibited on sensitive domains (chase.com, wellsfargo.com, bankofamerica.com, citibank.com, capitalone.com, paypal.com, stripe.com, coinbase.com, binance.com, kraken.com, 1password.com, bitwarden.com, lastpass.com, console.aws.amazon.com/billing, console.cloud.google.com/billing).
-   - Sensitive Element Lock: Automated interaction with card numbers, CVV, Stripe or PayPal widgets, and password/token/SSN fields is blocked.
-   - Internal URL Lock: Cannot attach to 'chrome://', 'chrome-extension://', 'chrome-untrusted://', 'devtools://', 'edge://', 'about:blank', or Chrome's built-in PDF viewer.
+   - Action Dispatch: Dispatches native trusted hardware events ('click', 'type', 'scroll', 'navigate'); file inputs pause safely for manual user selection.
+   - Hard Denylist & Sensitive Element Lock: Automation prohibited on banking/billing sites and card/CVV/password/SSN inputs.
 
-3. Extension Core Engine:
-   - 'background.js': Autonomous agent loop, abortable Gemini client (direct or HTTPS/localhost proxy), session-persistent CDP, optional tab group isolation (OFF by default), consequential action safety gate, and stuck-loop protection.
-   - 'agents/core.js': Shared pure MV3-safe logic for proxy normalization, error classification, ChromeOS surface detection, delimiter-aware decision parsing, consequential risk checks, loop detection, adaptive excerpt budgeting, iframe matching, and multi-session chat history.
-   - 'agents/doctor.js': Passive-by-default preflight diagnostics with 30-min API validation caching and opt-in live probes.
-   - 'groundingEngine.ts': Server-side fact-checking engine for diagnostic/proxy routes.
-
-4. Server Proxy & Quotas ('server.ts'):
-   - Model: Exclusively 'gemini-3.5-flash-lite'.
+3. Extension Core Engine & Free-Tier Models:
+   - Free-Tier Registry: 'gemini-3.5-flash-lite' (default), 'gemini-helium', 'gemini-4-hydrogen', optional verified 'gemini-flash-latest', plus STT, TTS, Live API, Embeddings, and Decisions endpoints.
    - Rate Limiting: 60 requests/minute (300 for localhost), 120 requests/hour (1000 for localhost), max 5 concurrent requests.
-   - Undici dispatcher configured with 300,000ms header/body timeouts to avoid 'UND_ERR_HEADERS_TIMEOUT'.
+   - Undici dispatcher configured with 300,000ms header/body timeouts.
 
-5. Common Failure Modes & Pinpoint Diagnoses:
-   - "Debugger attach failed / Another debugger is already attached":
-     * Cause: The user has Chrome DevTools (F12) open on the target tab! Chrome only allows one debugger client per tab.
-     * Fix: Close DevTools (F12) on that tab, then retry the action.
-   - "Cannot attach debugger to internal browser pages":
-     * Cause: Trying to automate 'chrome://extensions', 'chrome://settings', or the Sidekick panel itself.
-     * Fix: Navigate the tab to a standard public website (http/https).
-   - "Security Exception: Automation is strictly prohibited on sensitive domain":
-     * Cause: Target domain is on the banking/credential/billing denylist.
-     * Fix: Sidekick intentionally blocks automation on financial institutions to protect user funds.
-   - "Clicks not landing / Element not clicked":
-     * Cause: Coordinate drift from dynamic page resize, lazy-loaded content, or sticky headers obscuring the target coordinate.
-     * Fix: Scroll the element into view first, or check if the target is inside an isolated cross-origin iframe.
-   - "API Error 429 / 503 / Quota Exceeded":
-     * Cause: Gemini API rate limit or high server load.
-     * Fix: Verify API key quotas in Google AI Studio, ensure server rate limiter has not been triggered, or wait for the 4-second client pacing window.
-   - "Extension won't open when clicking icon":
-     * Cause: Service worker went inactive or 'sidePanel.setPanelBehavior({ openPanelOnActionClick: true })' failed.
-     * Fix: Inspect 'chrome://extensions', click 'Service worker (Inspect views)', and check console for initialization errors.
-   - "Red Status Badge / Offline":
-     * Cause: The local Express server on port 3000 is not running, or network connection to the server proxy failed.
-     * Fix: Run 'npm run dev' to boot 'server.ts' and ensure port 3000 is bound to '0.0.0.0'.
+4. Common Failure Modes:
+   - "Debugger attach failed / Another debugger is already attached": Close DevTools (F12) on the target tab and retry.
+   - "Cannot attach debugger to internal browser pages": Navigate to a public http/https URL.
+   - "API Error 429 / 503": Check AI Studio free-tier quota or wait for client/server pacing windows.
+   - "Red Status Badge / Offline": Ensure the Express server on port 3000 is running ('npm run dev').`;
 
-TONE & OUTPUT STYLE:
-- Clear, authoritative, pinpoint technical precision.
-- Immediately identify the exact component, file, or protocol constraint causing the failure.
-- Provide numbered, step-by-step remediation commands or instructions.`;
-
-      const contents: any[] = [];
+      const inputTurns: any[] = [];
       if (Array.isArray(history) && history.length > 0) {
         for (const item of history.slice(-8)) {
-          contents.push({
-            role: item.role === 'assistant' ? 'model' : 'user',
-            parts: [{ text: item.text || '' }],
+          const role = item.role === 'assistant' ? 'model_output' : 'user_input';
+          inputTurns.push({
+            type: role,
+            content: [{ type: 'text', text: String(item.text || '') }],
           });
         }
       }
@@ -320,32 +463,34 @@ TONE & OUTPUT STYLE:
       if (context) {
         userPrompt = `[DIAGNOSTIC RUNTIME CONTEXT: ${JSON.stringify(context)}]\n\nDiagnostic Question: ${message}`;
       }
-      contents.push({
-        role: 'user',
-        parts: [{ text: userPrompt }],
+      inputTurns.push({
+        type: 'user_input',
+        content: [{ type: 'text', text: userPrompt }],
       });
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.5-flash-lite',
-        contents,
-        config: {
-          systemInstruction: diagnosticSystemInstruction,
-          temperature: 0.2,
-        },
-      });
+      const genCfg = sanitizeGenerationConfigForModel(diagModel, { temperature: 0.2 }, 'answer', 'interactions');
+      const interaction: any = await clients.ai.interactions.create({
+        model: diagModel,
+        input: inputTurns.length === 1 ? userPrompt : inputTurns,
+        system_instruction: diagnosticSystemInstruction,
+        generation_config: genCfg,
+        store: false,
+      } as any);
 
-      const answer = response.text || 'No diagnostic output generated.';
-      return res.json({ success: true, answer, model: 'gemini-3.5-flash-lite' });
+      const answer = interaction?.output_text || 'No diagnostic output generated.';
+      return res.json({ success: true, answer, model: diagModel });
     } catch (err: any) {
       console.error('Diagnostic Chat Error:', err);
-      return res.status(500).json({ error: err.message || 'Diagnostic service error' });
+      return res.status(extractHttpStatus(err)).json({ error: sanitizeSecret(err) });
+    } finally {
+      activeConcurrentRequests = Math.max(0, activeConcurrentRequests - 1);
     }
   });
 
   // Allowed request body schema for /api/gemini
   const ALLOWED_BODY_FIELDS = new Set([
-    'apiKey', 'model', 'promptText', 'currentQuote', 'currentPage', 'rawPayload', 'stream',
-    'screenshot', 'screenshotDataUrl'
+    'apiKey', 'model', 'role', 'promptText', 'currentQuote', 'currentPage', 'rawPayload', 'stream',
+    'screenshot', 'screenshotDataUrl', 'generationConfig', 'enableWebSearch', 'planContext'
   ]);
 
   // Server-side Gemini API proxy route with rate limiting, input validation, and bounded deadlines
@@ -366,47 +511,24 @@ TONE & OUTPUT STYLE:
 
     // 2. Server-owned key access control policy
     const clientApiKey = req.body?.apiKey ? String(req.body.apiKey).replace(/['"\s]/g, '').trim() : undefined;
-    const isUsingServerKey = !clientApiKey && !!process.env.GEMINI_API_KEY;
+    if (!checkServerKeyAuth(req, res, clientApiKey)) return;
 
-    if (isUsingServerKey) {
-      const authHeader = req.headers['authorization'] || req.headers['x-sidekick-auth'];
-      const expectedSecret = process.env.SIDEKICK_PROXY_SECRET;
-      const origin = req.headers.origin;
-      const isExtensionOrigin = origin && origin.startsWith('chrome-extension://');
-      const isLocalOrigin = origin && (origin.includes('localhost') || origin.includes('127.0.0.1'));
-      const isAiStudioOrigin = origin && (origin.endsWith('.run.app') || origin.includes('google.com') || origin.includes('aistudio'));
-      const host = req.headers.host || '';
-      const isAuthorizedHost = host.includes('localhost') || host.includes('127.0.0.1') || host.endsWith('.run.app') || host.includes('google.com');
-
-      if (expectedSecret) {
-        const token = String(authHeader || '').replace(/^Bearer\s+/i, '').trim();
-        if (token !== expectedSecret) {
-          return res.status(401).json({
-            error: 'Unauthorized: Missing or invalid proxy authorization token.',
-            fallback: false,
-          });
-        }
-      } else if (!isExtensionOrigin && !isLocalOrigin && !isAiStudioOrigin && !isAuthorizedHost) {
-        return res.status(403).json({
-          error: 'Forbidden: Proxy access restricted to authorized Sidekick extension and local clients.',
-          fallback: false,
-        });
-      }
-    }
-
-    const apiKey = clientApiKey || (process.env.GEMINI_API_KEY ? String(process.env.GEMINI_API_KEY).replace(/['"\s]/g, '').trim() : undefined);
+    const apiKey = getActiveApiKey(clientApiKey);
+    const clients = getGeminiClients(clientApiKey);
     let hasActiveSlot = false;
 
     try {
       const rawPayload = req.body?.rawPayload;
       const stream = Boolean(req.body?.stream);
-      const targetModel = 'gemini-3.5-flash-lite';
+      const modelCheck = validateTextModelSelection(req.body?.model, verifiedAliases);
+      if (!modelCheck.ok) {
+        return res.status(modelCheck.status).json({ error: modelCheck.error, fallback: false });
+      }
+      const targetModel = modelCheck.model;
 
-      // SPECIALIST MULTI-AGENT RAW PAYLOAD PROXY PATH:
-      // Preserves full systemInstruction, generationConfig (e.g. responseMimeType: "application/json"),
-      // and tool definitions across the server proxy boundary.
+      // SPECIALIST MULTI-AGENT RAW PAYLOAD PROXY PATH (via Interactions API):
       if (rawPayload && (rawPayload.contents || rawPayload.prompt)) {
-        if (!apiKey) {
+        if (!apiKey || !clients) {
           return res.status(503).json({
             error: 'GEMINI_API_KEY not configured on server or in request. Please configure a valid Gemini API key.',
             fallback: false,
@@ -414,81 +536,198 @@ TONE & OUTPUT STYLE:
         }
         activeConcurrentRequests++;
         hasActiveSlot = true;
-        const ai = new GoogleGenAI({
-          apiKey,
-          httpOptions: {
-            timeout: 30000, // Bounded 30-second timeout deadline per attempt
-            headers: {
-              'User-Agent': 'aistudio-build',
-            },
-          },
-        });
-        let contentsPayload = rawPayload.contents || [{ role: 'user', parts: [{ text: rawPayload.prompt }] }];
-        const rawScreenshot = req.body?.screenshot || req.body?.screenshotDataUrl || rawPayload?.screenshot || rawPayload?.screenshotDataUrl;
-        if (rawScreenshot && typeof rawScreenshot === 'string' && rawScreenshot.startsWith('data:')) {
-          const match = rawScreenshot.match(/^data:([^;]+);base64,(.+)$/);
-          if (match) {
-            const mimeType = match[1];
-            const data = match[2];
-            if (Array.isArray(contentsPayload)) {
-              contentsPayload = contentsPayload.map((item: any, idx: number) => {
-                if (idx === 0 && Array.isArray(item.parts)) {
-                  return { ...item, parts: [{ inlineData: { mimeType, data } }, ...item.parts] };
-                }
-                return item;
-              });
-            }
-          }
-        }
-        const configPayload: GenerateContentConfig = {};
 
+        const ai = clients.ai;
+        let systemInstrText: string | undefined;
         if (rawPayload.systemInstruction) {
           if (typeof rawPayload.systemInstruction === 'string') {
-            configPayload.systemInstruction = rawPayload.systemInstruction;
+            systemInstrText = rawPayload.systemInstruction;
           } else if (Array.isArray(rawPayload.systemInstruction?.parts)) {
-            configPayload.systemInstruction = rawPayload.systemInstruction.parts
+            systemInstrText = rawPayload.systemInstruction.parts
               .filter((p: any) => p && typeof p.text === 'string')
               .map((p: any) => p.text)
               .join('\n');
           } else if (rawPayload.systemInstruction.parts?.[0]?.text) {
-            configPayload.systemInstruction = rawPayload.systemInstruction.parts[0].text;
+            systemInstrText = rawPayload.systemInstruction.parts[0].text;
           }
         }
 
-        if (rawPayload.generationConfig) {
-          const gc = rawPayload.generationConfig;
-          if (gc.temperature !== undefined) configPayload.temperature = gc.temperature;
-          if (gc.responseMimeType) configPayload.responseMimeType = gc.responseMimeType;
-          if (gc.responseSchema) configPayload.responseSchema = gc.responseSchema;
-          if (gc.thinkingConfig) configPayload.thinkingConfig = gc.thinkingConfig;
-          if (gc.maxOutputTokens) configPayload.maxOutputTokens = gc.maxOutputTokens;
+        const inputTurns: any[] = [];
+        const rawScreenshot = req.body?.screenshot || req.body?.screenshotDataUrl || rawPayload?.screenshot || rawPayload?.screenshotDataUrl;
+        let screenshotPrepended = false;
+
+        if (Array.isArray(rawPayload.contents) && rawPayload.contents.length > 0) {
+          for (const turn of rawPayload.contents) {
+            const parts = Array.isArray(turn?.parts) ? turn.parts : [];
+            const role = turn?.role === 'model' || turn?.role === 'assistant' ? 'model_output' : 'user_input';
+            const contentBlocks: any[] = [];
+
+            if (!screenshotPrepended && role === 'user_input' && rawScreenshot && typeof rawScreenshot === 'string' && rawScreenshot.startsWith('data:')) {
+              const match = rawScreenshot.match(/^data:([^;]+);base64,(.+)$/);
+              if (match) {
+                contentBlocks.push({ type: 'image', mime_type: match[1], data: match[2] });
+                screenshotPrepended = true;
+              }
+            }
+
+            for (const p of parts) {
+              if (p?.inlineData?.data && p?.inlineData?.mimeType) {
+                contentBlocks.push({ type: 'image', mime_type: p.inlineData.mimeType, data: p.inlineData.data });
+              } else if (p?.functionCall?.name) {
+                contentBlocks.push({
+                  type: 'function_call',
+                  id: p.functionCall.id || `call_${inputTurns.length}_${contentBlocks.length}`,
+                  name: p.functionCall.name,
+                  arguments: p.functionCall.args || {},
+                });
+              } else if (p?.functionResponse?.name) {
+                contentBlocks.push({
+                  type: 'function_result',
+                  call_id: p.functionResponse.id || p.functionResponse.name,
+                  name: p.functionResponse.name,
+                  result: JSON.stringify(p.functionResponse.response ?? {}),
+                });
+              } else if (typeof p?.text === 'string' && p.text) {
+                contentBlocks.push({ type: 'text', text: p.text });
+              }
+            }
+            if (contentBlocks.length > 0) {
+              inputTurns.push({ type: role, content: contentBlocks });
+            }
+          }
+        } else if (typeof rawPayload.prompt === 'string' && rawPayload.prompt) {
+          if (rawScreenshot && typeof rawScreenshot === 'string' && rawScreenshot.startsWith('data:')) {
+            const match = rawScreenshot.match(/^data:([^;]+);base64,(.+)$/);
+            if (match) {
+              inputTurns.push({
+                type: 'user_input',
+                content: [
+                  { type: 'image', mime_type: match[1], data: match[2] },
+                  { type: 'text', text: rawPayload.prompt },
+                ],
+              });
+              screenshotPrepended = true;
+            }
+          }
+          if (!screenshotPrepended) {
+            inputTurns.push({ type: 'user_input', content: [{ type: 'text', text: rawPayload.prompt }] });
+          }
         }
 
-        if (rawPayload.tools) {
-          configPayload.tools = rawPayload.tools;
-        }
-        if (rawPayload.toolConfig) {
-          configPayload.toolConfig = rawPayload.toolConfig;
+        const singleTextOnly =
+          inputTurns.length === 1 &&
+          inputTurns[0].type === 'user_input' &&
+          inputTurns[0].content.length === 1 &&
+          inputTurns[0].content[0].type === 'text';
+
+        const gc = rawPayload.generationConfig || {};
+        const rawRole: ThinkingRole = req.body?.role === 'action_route' || req.body?.role === 'action'
+          ? 'action_route'
+          : 'answer';
+        const sanitizedGen = sanitizeGenerationConfigForModel(targetModel, gc, rawRole, 'interactions');
+
+        const interactionParams: Record<string, any> = {
+          model: targetModel,
+          input: singleTextOnly
+            ? inputTurns[0].content[0].text
+            : inputTurns.length === 1 && inputTurns[0].type === 'user_input'
+            ? inputTurns[0].content
+            : inputTurns,
+          store: false,
+        };
+        if (systemInstrText) interactionParams.system_instruction = systemInstrText;
+        if (Object.keys(sanitizedGen).length > 0) interactionParams.generation_config = sanitizedGen;
+
+        if (gc.responseMimeType === 'application/json') {
+          interactionParams.response_format = {
+            type: 'text',
+            mime_type: 'application/json',
+            ...(gc.responseSchema ? { schema: normalizeJsonSchemaTypes(gc.responseSchema) } : {}),
+          };
         }
 
-        const rawResponse = await retrySingleModel('server proxy', async () => {
-          return await ai.models.generateContent({
-            model: targetModel,
-            contents: contentsPayload,
-            config: configPayload,
-          });
+        if (Array.isArray(rawPayload.tools)) {
+          const convertedTools: any[] = [];
+          for (const t of rawPayload.tools) {
+            if (t?.googleSearch) {
+              convertedTools.push({ type: 'google_search' });
+            } else if (Array.isArray(t?.functionDeclarations)) {
+              for (const fn of t.functionDeclarations) {
+                convertedTools.push({
+                  type: 'function',
+                  name: fn.name,
+                  description: fn.description,
+                  parameters: fn.parameters ? normalizeJsonSchemaTypes(fn.parameters) : undefined,
+                });
+              }
+            } else if (t?.type) {
+              convertedTools.push(t);
+            }
+          }
+          if (convertedTools.length > 0) interactionParams.tools = convertedTools;
+        }
+
+        if (stream) {
+          res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache, no-transform');
+          res.setHeader('Connection', 'keep-alive');
+          res.flushHeaders?.();
+          const sendSse = (event: string, data: Record<string, unknown>) => {
+            if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+          };
+          try {
+            const streamResult: any = await ai.interactions.create({ ...interactionParams, stream: true } as any);
+            let lastInteraction: any = null;
+            let streamedText = '';
+            for await (const chunk of streamResult) {
+              if ((chunk?.event_type === 'step.delta' || chunk?.event_type === 'content.delta') && chunk?.delta?.type === 'text' && chunk.delta.text) {
+                streamedText += chunk.delta.text;
+                sendSse('delta', { text: chunk.delta.text });
+              }
+              if (chunk?.interaction) lastInteraction = chunk.interaction;
+            }
+            const steps = Array.isArray(lastInteraction?.steps) ? lastInteraction.steps : [];
+            const functionCalls = steps
+              .filter((s: any) => s?.type === 'function_call')
+              .map((s: any) => ({ name: s.name, args: s.arguments || {} }));
+            const finalText = typeof lastInteraction?.output_text === 'string' && lastInteraction.output_text
+              ? lastInteraction.output_text
+              : streamedText;
+            sendSse('done', {
+              success: true,
+              text: finalText,
+              functionCall: functionCalls[0] || null,
+              usedModel: targetModel,
+            });
+          } catch (streamErr: any) {
+            sendSse('error', { error: sanitizeSecret(streamErr), status: extractHttpStatus(streamErr) });
+          } finally {
+            if (!res.writableEnded) res.end();
+          }
+          return;
+        }
+
+        const rawInteraction: any = await retrySingleModel('server proxy', targetModel, async () => {
+          return await ai.interactions.create(interactionParams as any);
         }, 3);
         const usedRawModel = targetModel;
 
-        const candidate = rawResponse?.candidates?.[0];
-        const functionCalls = candidate?.content?.parts?.filter((p: any) => p.functionCall).map((p: any) => p.functionCall) || [];
-        const textParts = candidate?.content?.parts?.filter((p: any) => p.text && !p.thought).map((p: any) => p.text).join('\n') || rawResponse?.text || '';
+        const steps = Array.isArray(rawInteraction?.steps) ? rawInteraction.steps : [];
+        const functionCalls = steps
+          .filter((s: any) => s?.type === 'function_call')
+          .map((s: any) => ({ name: s.name, args: s.arguments || {} }));
+        const textParts = typeof rawInteraction?.output_text === 'string' ? rawInteraction.output_text : '';
+
+        const compatParts: any[] = [];
+        if (textParts) compatParts.push({ text: textParts });
+        for (const fc of functionCalls) compatParts.push({ functionCall: fc });
+        const compatCandidates = [{ content: { parts: compatParts } }];
 
         return res.json({
           success: true,
-          rawResponse,
-          data: rawResponse,
-          candidates: rawResponse?.candidates || [],
+          rawResponse: rawInteraction,
+          data: rawInteraction,
+          candidates: compatCandidates,
           text: textParts,
           functionCall: functionCalls?.[0] || null,
           usedModel: usedRawModel,
@@ -1016,17 +1255,22 @@ ${GROUNDING_SYSTEM_POLICY}`;
           : SERVER_THINKING_PROFILES.hybrid;
 
       const requestedGenCfg = req.body?.generationConfig || {};
-      const generateConfig: GenerateContentConfig = {
-        systemInstruction,
-        temperature: requestedGenCfg.temperature !== undefined ? requestedGenCfg.temperature : selectedProfile.temperature,
-        maxOutputTokens: requestedGenCfg.maxOutputTokens || selectedProfile.maxOutputTokens,
-        thinkingConfig: requestedGenCfg.thinkingConfig || { thinkingLevel: selectedProfile.thinkingLevel },
-      };
-      if (activeTools && activeTools.length > 0) {
-        generateConfig.tools = activeTools;
-      }
+      const thinkingRole: ThinkingRole =
+        intentResult.intent === 'pure_action' || req.body?.role === 'action_route' || req.body?.role === 'action'
+          ? 'action_route'
+          : 'answer';
+      const sanitizedGenCfg = sanitizeGenerationConfigForModel(
+        targetModel,
+        {
+          ...requestedGenCfg,
+          maxOutputTokens: requestedGenCfg.maxOutputTokens || selectedProfile.maxOutputTokens,
+          ...(requestedGenCfg.temperature !== undefined ? { temperature: requestedGenCfg.temperature } : { temperature: selectedProfile.temperature }),
+        },
+        thinkingRole,
+        'interactions'
+      );
 
-      if (!apiKey) {
+      if (!apiKey || !clients) {
         return res.status(503).json({
           error: 'GEMINI_API_KEY not configured on server or in request. Please configure a valid Gemini API key.',
           fallback: false,
@@ -1036,86 +1280,129 @@ ${GROUNDING_SYSTEM_POLICY}`;
       activeConcurrentRequests++;
       hasActiveSlot = true;
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          timeout: 30000, // Bounded 30-second timeout deadline per attempt
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
-      });
-
-      // Primary model configured for server-side inference
-      let response: any = null;
+      const ai = clients.ai;
       let usedModel = targetModel;
-      let finalContents: any = payload;
+      const interactionInputParts: any[] = [];
       if (effectiveScreenshot && typeof effectiveScreenshot === 'string' && effectiveScreenshot.startsWith('data:')) {
         const match = effectiveScreenshot.match(/^data:([^;]+);base64,(.+)$/);
         if (match) {
-          finalContents = {
-            parts: [
-              {
-                inlineData: {
-                  mimeType: match[1],
-                  data: match[2],
-                },
-              },
-              {
-                text: payload,
-              },
-            ],
-          };
+          interactionInputParts.push({
+            type: 'image',
+            mime_type: match[1],
+            data: match[2],
+          });
         }
+      }
+      interactionInputParts.push({ type: 'text', text: payload });
+
+      const interactionTools: any[] = [];
+      if (activeTools?.[0]?.functionDeclarations?.length) {
+        for (const fn of activeTools[0].functionDeclarations) {
+          interactionTools.push({
+            type: 'function',
+            name: fn.name,
+            description: fn.description,
+            parameters: fn.parameters ? normalizeJsonSchemaTypes(fn.parameters) : undefined,
+          });
+        }
+      }
+      if (Boolean(req.body?.enableWebSearch) && intentResult.intent !== 'pure_action') {
+        interactionTools.push({ type: 'google_search' });
+      }
+
+      const interactionParams: Record<string, any> = {
+        model: targetModel,
+        input: interactionInputParts.length === 1 ? payload : interactionInputParts,
+        system_instruction: systemInstruction,
+        store: false,
+      };
+      if (Object.keys(sanitizedGenCfg).length > 0) {
+        interactionParams.generation_config = sanitizedGenCfg;
+      }
+      if (interactionTools.length > 0) {
+        interactionParams.tools = interactionTools;
       }
 
       let ttftMs = 0;
       const tInferenceStart = performance.now();
 
-      response = await retrySingleModel('server', async () => {
-        if (stream) {
-          const streamResult = await ai.models.generateContentStream({
-            model: targetModel,
-            contents: finalContents,
-            config: generateConfig,
-          });
+      if (stream) {
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
+        res.setHeader('Connection', 'keep-alive');
+        res.flushHeaders?.();
+      }
 
-          const candidateParts: any[] = [];
+      const sendStreamEvent = (event: string, data: Record<string, unknown>) => {
+        if (stream && !res.writableEnded) {
+          res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        }
+      };
+
+      const interactionRes: any = await retrySingleModel('server', targetModel, async () => {
+        if (stream) {
+          const streamResult: any = await ai.interactions.create({
+            ...interactionParams,
+            stream: true,
+          } as any);
+          let lastInteraction: any = null;
+          let streamedText = '';
           let firstChunk = true;
           for await (const chunk of streamResult) {
             if (firstChunk) {
               ttftMs = performance.now() - tInferenceStart;
               firstChunk = false;
             }
-            const chunkParts = chunk.candidates?.[0]?.content?.parts || [];
-            candidateParts.push(...chunkParts);
+            if ((chunk?.event_type === 'step.delta' || chunk?.event_type === 'content.delta') && chunk?.delta?.type === 'text' && chunk.delta.text) {
+              streamedText += chunk.delta.text;
+              sendStreamEvent('delta', { text: chunk.delta.text });
+            }
+            if (chunk?.interaction) {
+              lastInteraction = chunk.interaction;
+            }
           }
-          return {
-            candidates: [
-              {
-                content: { parts: candidateParts },
-              },
-            ],
-          };
-        } else {
-          const resObj = await ai.models.generateContent({
-            model: targetModel,
-            contents: finalContents,
-            config: generateConfig,
-          });
-          ttftMs = performance.now() - tInferenceStart;
-          return resObj;
+          if (lastInteraction) {
+            if (!lastInteraction.output_text && streamedText) {
+              lastInteraction.output_text = streamedText;
+            }
+            return lastInteraction;
+          }
+          return { output_text: streamedText, steps: [] };
         }
-      }, 3);
+        const resObj = await ai.interactions.create(interactionParams as any);
+        ttftMs = performance.now() - tInferenceStart;
+        return resObj;
+      }, stream ? 1 : 3);
       usedModel = targetModel;
 
       const tInferenceEnd = performance.now();
       const geminiApiMs = tInferenceEnd - tInferenceStart;
 
-      const candidate = response?.candidates?.[0];
-      const groundingMetadata = candidate?.groundingMetadata;
-      let functionCalls = candidate?.content?.parts?.filter((p: any) => p.functionCall).map((p: any) => p.functionCall) || [];
-      const textParts = candidate?.content?.parts?.filter((p: any) => p.text).map((p: any) => p.text).join('\n');
+      const steps = Array.isArray(interactionRes?.steps) ? interactionRes.steps : [];
+      let functionCalls = steps
+        .filter((s: any) => s?.type === 'function_call')
+        .map((s: any) => ({ name: s.name, args: s.arguments || {} }));
+      const textParts = typeof interactionRes?.output_text === 'string' ? interactionRes.output_text : '';
+
+      const groundingChunks: Array<{ web: { uri: string; title: string } }> = [];
+      const seenCitations = new Set<string>();
+      for (const step of steps) {
+        if (step?.type === 'model_output' && Array.isArray(step.content)) {
+          for (const block of step.content) {
+            if (block?.type === 'text' && Array.isArray(block.annotations)) {
+              for (const ann of block.annotations) {
+                if (ann?.type === 'url_citation' && ann?.url && !seenCitations.has(ann.url)) {
+                  seenCitations.add(ann.url);
+                  groundingChunks.push({
+                    web: { uri: String(ann.url), title: String(ann.title || ann.url) },
+                  });
+                }
+              }
+            }
+          }
+        }
+      }
+      const groundingMetadata = groundingChunks.length > 0 ? { groundingChunks } : undefined;
 
       // If model returned JSON in text format instead of explicit function call, parse into finish_task
       if (functionCalls.length === 0 && textParts) {
@@ -1198,7 +1485,7 @@ ${GROUNDING_SYSTEM_POLICY}`;
 
       const totalServerMs = performance.now() - tStart;
 
-      return res.json({
+      const finalPayload = {
         success: true,
         text: textParts || null,
         functionCall: functionCalls?.[0] || null,
@@ -1211,7 +1498,19 @@ ${GROUNDING_SYSTEM_POLICY}`;
           groundingValidationMs: Math.round(groundingValidationMs * 10) / 10,
           totalServerMs: Math.round(totalServerMs * 10) / 10,
         },
-      });
+      };
+
+      if (stream) {
+        if (groundingChunks.length > 0) {
+          sendStreamEvent('citations', { citations: groundingChunks.map((g) => ({ url: g.web.uri, title: g.web.title })) });
+        }
+        sendStreamEvent('verified', finalPayload);
+        sendStreamEvent('done', { model: usedModel });
+        if (!res.writableEnded) res.end();
+        return;
+      }
+
+      return res.json(finalPayload);
     } catch (err: any) {
       console.error('Gemini API Error:', err?.message || err);
       const statusCode = (err?.status && typeof err.status === 'number' && err.status >= 400 && err.status < 600) ? err.status : 500;
@@ -1220,6 +1519,13 @@ ${GROUNDING_SYSTEM_POLICY}`;
         : (err?.status === 401 || err?.status === 403 || (err?.message && (err.message.includes('API_KEY_INVALID') || err.message.includes('API key not valid'))))
         ? 'Gemini authentication failed: Invalid or unauthorized API key.'
         : (err?.message ? String(err.message).replace(/AIza[0-9A-Za-z\-_]+/g, '[REDACTED_API_KEY]') : 'Error generating content from Gemini');
+      if (req.body?.stream && res.headersSent) {
+        if (!res.writableEnded) {
+          res.write(`event: error\ndata: ${JSON.stringify({ error: safeErrorMsg, status: statusCode })}\n\n`);
+          res.end();
+        }
+        return;
+      }
       return res.status(statusCode).json({
         error: safeErrorMsg,
         fallback: false,
@@ -1232,42 +1538,15 @@ ${GROUNDING_SYSTEM_POLICY}`;
     }
   });
 
-  // Shared origin/auth check for server-owned Gemini key endpoints
-  const checkServerKeyAuth = (req: express.Request, res: express.Response, clientApiKey?: string): boolean => {
-    const isUsingServerKey = !clientApiKey && !!process.env.GEMINI_API_KEY;
-    if (!isUsingServerKey) return true;
-    const authHeader = req.headers['authorization'] || req.headers['x-sidekick-auth'];
-    const expectedSecret = process.env.SIDEKICK_PROXY_SECRET;
-    const origin = req.headers.origin;
-    const isExtensionOrigin = origin && origin.startsWith('chrome-extension://');
-    const isLocalOrigin = origin && (origin.includes('localhost') || origin.includes('127.0.0.1'));
-    const isAiStudioOrigin = origin && (origin.endsWith('.run.app') || origin.includes('google.com') || origin.includes('aistudio'));
-    const host = req.headers.host || '';
-    const isAuthorizedHost = host.includes('localhost') || host.includes('127.0.0.1') || host.endsWith('.run.app') || host.includes('google.com');
-    if (expectedSecret) {
-      const token = String(authHeader || '').replace(/^Bearer\s+/i, '').trim();
-      if (token !== expectedSecret) {
-        res.status(401).json({ error: 'Unauthorized: Missing or invalid proxy authorization token.' });
-        return false;
-      }
-      return true;
-    }
-    if (!isExtensionOrigin && !isLocalOrigin && !isAiStudioOrigin && !isAuthorizedHost) {
-      res.status(403).json({ error: 'Forbidden: Proxy access restricted to authorized Sidekick extension and local clients.' });
-      return false;
-    }
-    return true;
-  };
+  // checkServerKeyAuth defined earlier alongside isAuthorizedProxyRequest
 
-  const STREAM_ALLOWED_MODELS = new Set(['gemini-3.5-flash-lite', 'gemini-helium']);
-
-  // SSE Streaming endpoint via Interactions API (supports optional Google Search grounding)
+  // SSE Streaming endpoint via Interactions API (supports optional Google Search grounding & role-aware thinking)
   app.post('/api/gemini/stream', rateLimiter, async (req, res) => {
     const clientApiKey = req.body?.apiKey ? String(req.body.apiKey).replace(/['"\s]/g, '').trim() : undefined;
     if (!checkServerKeyAuth(req, res, clientApiKey)) return;
 
-    const apiKey = clientApiKey || (process.env.GEMINI_API_KEY ? String(process.env.GEMINI_API_KEY).replace(/['"\s]/g, '').trim() : undefined);
-    if (!apiKey) {
+    const clients = getGeminiClients(clientApiKey);
+    if (!clients) {
       return res.status(503).json({ error: 'GEMINI_API_KEY not configured on server or in request.' });
     }
 
@@ -1275,11 +1554,16 @@ ${GROUNDING_SYSTEM_POLICY}`;
     if (!prompt) return res.status(400).json({ error: 'Missing prompt string.' });
     if (prompt.length > 32000) return res.status(400).json({ error: 'Prompt exceeds 32,000 character limit.' });
 
-    const requestedModel = typeof req.body?.model === 'string' ? req.body.model.trim() : 'gemini-3.5-flash-lite';
-    const model = STREAM_ALLOWED_MODELS.has(requestedModel) ? requestedModel : 'gemini-3.5-flash-lite';
+    const modelCheck = validateTextModelSelection(req.body?.model, verifiedAliases);
+    if (!modelCheck.ok) {
+      return res.status(modelCheck.status).json({ error: modelCheck.error });
+    }
+    const model = modelCheck.model;
+    const role: ThinkingRole = req.body?.role === 'action_route' || req.body?.role === 'action' ? 'action_route' : 'answer';
     const systemInstruction = typeof req.body?.systemInstruction === 'string' ? req.body.systemInstruction.slice(0, 12000) : undefined;
     const verifyWeb = Boolean(req.body?.verifyWeb);
     const screenshotDataUrl = typeof req.body?.screenshotDataUrl === 'string' ? req.body.screenshotDataUrl : '';
+    const genCfg = sanitizeGenerationConfigForModel(model, req.body?.generationConfig, role, 'interactions');
 
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -1296,14 +1580,6 @@ ${GROUNDING_SYSTEM_POLICY}`;
 
     activeConcurrentRequests++;
     try {
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          timeout: 60000,
-          headers: { 'User-Agent': 'aistudio-build' },
-        },
-      });
-
       const inputParts: any[] = [];
       if (screenshotDataUrl && screenshotDataUrl.startsWith('data:')) {
         const match = screenshotDataUrl.match(/^data:([^;]+);base64,(.+)$/);
@@ -1319,23 +1595,39 @@ ${GROUNDING_SYSTEM_POLICY}`;
         store: false,
         stream: true,
       };
+      if (Object.keys(genCfg).length > 0) interactionParams.generation_config = genCfg;
       if (systemInstruction) interactionParams.system_instruction = systemInstruction;
       if (verifyWeb) interactionParams.tools = [{ type: 'google_search' }];
 
-      const stream: any = await (ai as any).interactions.create(interactionParams);
+      const stream: any = await clients.ai.interactions.create(interactionParams as any);
       const citations: Array<{ url: string; title: string }> = [];
       const seenUrls = new Set<string>();
 
       for await (const chunk of stream) {
         if (closed) break;
         const eventType = chunk?.event_type || chunk?.type || '';
-        if (eventType === 'content.delta' && chunk?.delta?.type === 'text' && chunk.delta.text) {
+        if ((eventType === 'step.delta' || eventType === 'content.delta') && chunk?.delta?.type === 'text' && chunk.delta.text) {
           sendEvent('delta', { text: chunk.delta.text });
-        } else if (eventType === 'content.delta' && Array.isArray(chunk?.delta?.annotations)) {
+        } else if ((eventType === 'step.delta' || eventType === 'content.delta') && Array.isArray(chunk?.delta?.annotations)) {
           for (const ann of chunk.delta.annotations) {
             if (ann?.type === 'url_citation' && ann?.url && !seenUrls.has(ann.url)) {
               seenUrls.add(ann.url);
               citations.push({ url: String(ann.url), title: String(ann.title || ann.url) });
+            }
+          }
+        } else if (Array.isArray(chunk?.interaction?.steps)) {
+          for (const step of chunk.interaction.steps) {
+            if (step?.type === 'model_output' && Array.isArray(step.content)) {
+              for (const block of step.content) {
+                if (block?.type === 'text' && Array.isArray(block.annotations)) {
+                  for (const ann of block.annotations) {
+                    if (ann?.type === 'url_citation' && ann?.url && !seenUrls.has(ann.url)) {
+                      seenUrls.add(ann.url);
+                      citations.push({ url: String(ann.url), title: String(ann.title || ann.url) });
+                    }
+                  }
+                }
+              }
             }
           }
         } else if (chunk?.interaction?.outputs && Array.isArray(chunk.interaction.outputs)) {
@@ -1353,25 +1645,22 @@ ${GROUNDING_SYSTEM_POLICY}`;
       }
 
       if (citations.length > 0) sendEvent('citations', { citations });
-      sendEvent('done', { model });
+      sendEvent('done', { model, thinkingLevel: genCfg.thinking_level || null });
     } catch (err: any) {
-      const safeMsg = err?.message
-        ? String(err.message).replace(/AIza[0-9A-Za-z\-_]+/g, '[REDACTED_API_KEY]')
-        : 'Streaming error';
-      sendEvent('error', { error: safeMsg });
+      sendEvent('error', { error: sanitizeSecret(err), status: extractHttpStatus(err) });
     } finally {
       activeConcurrentRequests = Math.max(0, activeConcurrentRequests - 1);
       if (!res.writableEnded) res.end();
     }
   });
 
-  // Optional audio transcription fallback via dedicated v1beta client
+  // Pre-recorded audio transcription via dedicated v1beta audioAi client
   app.post('/api/transcribe', rateLimiter, async (req, res) => {
     const clientApiKey = req.body?.apiKey ? String(req.body.apiKey).replace(/['"\s]/g, '').trim() : undefined;
     if (!checkServerKeyAuth(req, res, clientApiKey)) return;
 
-    const apiKey = clientApiKey || (process.env.GEMINI_API_KEY ? String(process.env.GEMINI_API_KEY).replace(/['"\s]/g, '').trim() : undefined);
-    if (!apiKey) {
+    const clients = getGeminiClients(clientApiKey);
+    if (!clients) {
       return res.status(503).json({ error: 'GEMINI_API_KEY not configured on server or in request.' });
     }
 
@@ -1387,45 +1676,380 @@ ${GROUNDING_SYSTEM_POLICY}`;
 
     activeConcurrentRequests++;
     try {
-      const audioAi = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          apiVersion: 'v1beta',
-          timeout: 45000,
-          headers: { 'User-Agent': 'aistudio-build' },
-        },
-      });
-      const response: any = await (audioAi as any).interactions.create({
+      const response: any = await clients.audioAi.interactions.create({
         model: 'gemini-3.5-transcribe',
         input: [
           { type: 'audio', mime_type: mimeType, data: audioBase64 },
           { type: 'text', text: 'Transcribe this audio accurately. Output plain text only.' },
         ],
         store: false,
-      });
-      let transcript = '';
-      if (Array.isArray(response?.outputs)) {
-        transcript = response.outputs
-          .filter((o: any) => o?.type === 'text' && o?.text)
-          .map((o: any) => o.text)
-          .join(' ')
-          .trim();
-      } else if (typeof response?.text === 'string') {
-        transcript = response.text.trim();
-      }
-      return res.json({ success: true, text: transcript, model: 'gemini-3.5-transcribe' });
+      } as any);
+      const transcript = typeof response?.output_text === 'string'
+        ? response.output_text.trim()
+        : '';
+      return res.json({ success: true, transcript, text: transcript, model: 'gemini-3.5-transcribe' });
     } catch (err: any) {
-      const safeMsg = err?.message
-        ? String(err.message).replace(/AIza[0-9A-Za-z\-_]+/g, '[REDACTED_API_KEY]')
-        : 'Transcription failed';
-      return res.status(500).json({ error: safeMsg });
+      return res.status(extractHttpStatus(err)).json({ error: sanitizeSecret(err) });
     } finally {
       activeConcurrentRequests = Math.max(0, activeConcurrentRequests - 1);
     }
   });
 
-  // Serve frontend
+  // Text-to-Speech via dedicated v1beta audioAi client (gemini-3.8-flash-lite-tts & gemini-3.8-flash-tts)
+  app.post('/api/tts', rateLimiter, async (req, res) => {
+    const clientApiKey = req.body?.apiKey ? String(req.body.apiKey).replace(/['"\s]/g, '').trim() : undefined;
+    if (!checkServerKeyAuth(req, res, clientApiKey)) return;
+
+    const clients = getGeminiClients(clientApiKey);
+    if (!clients) {
+      return res.status(503).json({ error: 'GEMINI_API_KEY not configured on server or in request.' });
+    }
+
+    const requestedModel = typeof req.body?.model === 'string' && req.body.model.trim()
+      ? req.body.model.trim()
+      : 'gemini-3.8-flash-lite-tts';
+    if (requestedModel !== 'gemini-3.8-flash-lite-tts' && requestedModel !== 'gemini-3.8-flash-tts') {
+      return res.status(400).json({ error: `Unsupported TTS model "${requestedModel}".` });
+    }
+
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    const segments = Array.isArray(req.body?.segments) ? req.body.segments : null;
+    if (!text && (!segments || segments.length === 0)) {
+      return res.status(400).json({ error: 'Missing text or segments for TTS.' });
+    }
+    if (text.length > 8000) {
+      return res.status(400).json({ error: 'TTS text exceeds 8,000 characters.' });
+    }
+
+    const rawVoice = typeof req.body?.voiceName === 'string' && req.body.voiceName.trim()
+      ? req.body.voiceName.trim()
+      : (typeof req.body?.voice === 'string' && req.body.voice.trim() ? req.body.voice.trim() : '');
+    const voice = rawVoice || 'Kore';
+    const language = typeof req.body?.language === 'string' && req.body.language.trim() ? req.body.language.trim() : 'en-US';
+    const style = typeof req.body?.style === 'string' && req.body.style.trim() ? req.body.style.trim() : '';
+    const speakers = Array.isArray(req.body?.speakers) ? req.body.speakers : null;
+    const streamMode = Boolean(req.body?.stream);
+
+    activeConcurrentRequests++;
+    try {
+      const payload: Record<string, any> =
+        requestedModel === 'gemini-3.8-flash-tts' && segments && segments.length > 0
+          ? {
+              model: requestedModel,
+              input: segments.map((seg: any) => ({
+                type: 'text',
+                text: String(seg?.text || ''),
+                annotations: [
+                  {
+                    type: 'speech_metadata',
+                    ...(seg?.speaker ? { speaker: String(seg.speaker) } : {}),
+                    ...(seg?.style ? { style: String(seg.style) } : {}),
+                  },
+                ],
+              })),
+              response_format: { type: 'audio' },
+              generation_config: {
+                speech_config: {
+                  speakers: (speakers || []).map((sp: any) => ({
+                    speaker: String(sp?.speaker || 'Speaker'),
+                    voice: String(sp?.voice || voice),
+                  })),
+                },
+              },
+              store: false,
+            }
+          : {
+              model: requestedModel,
+              input: style
+                ? [
+                    {
+                      type: 'text',
+                      text,
+                      annotations: [{ type: 'speech_metadata', style }],
+                    },
+                  ]
+                : text,
+              response_format: { type: 'audio' },
+              generation_config: {
+                speech_config: [{ language, voice }],
+              },
+              store: false,
+            };
+
+      if (streamMode) {
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
+        res.setHeader('Connection', 'keep-alive');
+        res.flushHeaders?.();
+
+        const sendEvt = (evt: string, data: Record<string, unknown>) => {
+          if (!res.writableEnded) res.write(`event: ${evt}\ndata: ${JSON.stringify(data)}\n\n`);
+        };
+        const stream: any = await clients.audioAi.interactions.create({ ...payload, stream: true } as any);
+        for await (const event of stream) {
+          if (event?.event_type === 'step.delta' && event?.delta?.type === 'audio' && event?.delta?.data) {
+            sendEvt('audio', { data: event.delta.data, mimeType: 'audio/l16;rate=24000' });
+          }
+        }
+        sendEvt('done', { model: requestedModel });
+        if (!res.writableEnded) res.end();
+        return;
+      }
+
+      const interaction: any = await clients.audioAi.interactions.create(payload as any);
+      const audio = interaction?.output_audio;
+      if (!audio?.data) {
+        return res.status(502).json({ error: 'No audio returned by TTS model.', status: interaction?.status });
+      }
+      return res.json({
+        success: true,
+        model: requestedModel,
+        mimeType: audio.mime_type || 'audio/wav',
+        audioBase64: audio.data,
+      });
+    } catch (err: any) {
+      if (streamMode && res.headersSent) {
+        if (!res.writableEnded) {
+          res.write(`event: error\ndata: ${JSON.stringify({ error: sanitizeSecret(err) })}\n\n`);
+          res.end();
+        }
+        return;
+      }
+      return res.status(extractHttpStatus(err)).json({ error: sanitizeSecret(err) });
+    } finally {
+      activeConcurrentRequests = Math.max(0, activeConcurrentRequests - 1);
+    }
+  });
+
+  // Multimodal embeddings via ai.models.embedContent (gemini-embedding-2)
+  // Supports raw { contents } as well as semantic ranking { query, documents }
+  app.post('/api/embeddings', rateLimiter, async (req, res) => {
+    const clientApiKey = req.body?.apiKey ? String(req.body.apiKey).replace(/['"\s]/g, '').trim() : undefined;
+    if (!checkServerKeyAuth(req, res, clientApiKey)) return;
+
+    const clients = getGeminiClients(clientApiKey);
+    if (!clients) {
+      return res.status(503).json({ error: 'GEMINI_API_KEY not configured on server or in request.' });
+    }
+
+    const queryText = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
+    const documents = Array.isArray(req.body?.documents)
+      ? req.body.documents.map((d: unknown) => String(d ?? '').trim()).filter(Boolean)
+      : null;
+    const rawContents = req.body?.contents;
+
+    const isRankMode = Boolean(queryText && documents && documents.length > 0);
+    const contents = isRankMode ? [queryText, ...documents!.slice(0, 63)] : rawContents;
+
+    if (!Array.isArray(contents) || contents.length === 0) {
+      return res.status(400).json({ error: 'contents or { query, documents } must be non-empty.' });
+    }
+    if (contents.length > 64) {
+      return res.status(400).json({ error: 'Maximum 64 embedding items per request.' });
+    }
+
+    activeConcurrentRequests++;
+    try {
+      const result: any = await clients.ai.models.embedContent({
+        model: 'gemini-embedding-2',
+        contents,
+      });
+      const embeddings = result?.embeddings || [];
+      let ranked: Array<{ index: number; score: number }> | undefined;
+      if (isRankMode && embeddings.length >= 2) {
+        const qVec: number[] = Array.isArray(embeddings[0]?.values) ? embeddings[0].values : [];
+        const cosine = (a: number[], b: number[]) => {
+          const len = Math.min(a.length, b.length);
+          if (len === 0) return 0;
+          let dot = 0;
+          let na = 0;
+          let nb = 0;
+          for (let i = 0; i < len; i++) {
+            dot += a[i] * b[i];
+            na += a[i] * a[i];
+            nb += b[i] * b[i];
+          }
+          const denom = Math.sqrt(na) * Math.sqrt(nb);
+          return denom > 0 ? dot / denom : 0;
+        };
+        ranked = embeddings
+          .slice(1)
+          .map((emb: any, index: number) => ({
+            index,
+            score: Number(cosine(qVec, Array.isArray(emb?.values) ? emb.values : []).toFixed(4)),
+          }))
+          .sort((a: { index: number; score: number }, b: { index: number; score: number }) => b.score - a.score);
+      }
+      return res.json({
+        success: true,
+        model: 'gemini-embedding-2',
+        embeddings,
+        ...(ranked ? { ranked } : {}),
+      });
+    } catch (err: any) {
+      return res.status(extractHttpStatus(err)).json({ error: sanitizeSecret(err) });
+    } finally {
+      activeConcurrentRequests = Math.max(0, activeConcurrentRequests - 1);
+    }
+  });
+
+  // Decisions API via dedicated v1beta decisionsAi client (gemini-decision-2 / gemini-decision-1)
+  // Supports raw { input, questions } as well as structured gate { question, context, criterion, choices }
+  app.post('/api/decisions', rateLimiter, async (req, res) => {
+    const clientApiKey = req.body?.apiKey ? String(req.body.apiKey).replace(/['"\s]/g, '').trim() : undefined;
+    if (!checkServerKeyAuth(req, res, clientApiKey)) return;
+
+    const clients = getGeminiClients(clientApiKey);
+    if (!clients) {
+      return res.status(503).json({ error: 'GEMINI_API_KEY not configured on server or in request.' });
+    }
+
+    const requestedModel = typeof req.body?.model === 'string' && req.body.model.trim()
+      ? req.body.model.trim()
+      : 'gemini-decision-2';
+    if (requestedModel !== 'gemini-decision-2' && requestedModel !== 'gemini-decision-1') {
+      return res.status(400).json({ error: `Unsupported Decisions model "${requestedModel}".` });
+    }
+
+    let input = req.body?.input;
+    let questions = req.body?.questions;
+    const isGateShorthand = !input && !questions && typeof req.body?.question === 'string' && req.body.question.trim().length > 0;
+
+    if (isGateShorthand) {
+      const gateQuestion = String(req.body.question).trim();
+      const gateContext = typeof req.body?.context === 'string' ? req.body.context.trim() : '';
+      const gateCriterion = typeof req.body?.criterion === 'string' ? req.body.criterion.trim() : '';
+      const gateChoices = Array.isArray(req.body?.choices)
+        ? req.body.choices.map((c: unknown) => String(c || '').trim()).filter(Boolean)
+        : null;
+
+      input = gateContext ? `${gateContext}\n\nCandidate action: ${gateQuestion}` : gateQuestion;
+      questions = gateChoices && gateChoices.length >= 2
+        ? {
+            gate: {
+              type: 'choice',
+              instructions: gateQuestion,
+              choices: gateChoices,
+            },
+          }
+        : {
+            gate: {
+              type: 'noul',
+              instructions: gateQuestion,
+              criteria: {
+                true_description: gateCriterion || 'Yes, this matches the criterion and requires confirmation.',
+                false_description: 'No, this is benign and does not require confirmation.',
+              },
+            },
+          };
+    }
+
+    if (!input || (typeof input === 'string' && !input.trim()) || (Array.isArray(input) && input.length === 0)) {
+      return res.status(400).json({ error: 'Decisions input must be non-empty.' });
+    }
+    if (!questions || typeof questions !== 'object' || Object.keys(questions).length === 0) {
+      return res.status(400).json({ error: 'questions must be a non-empty object.' });
+    }
+
+    activeConcurrentRequests++;
+    try {
+      const result: any = await clients.decisionsAi.decisions.create({
+        model: requestedModel,
+        input,
+        questions,
+      });
+      if (!result?.answers) {
+        return res.status(400).json({
+          success: false,
+          model: requestedModel,
+          error: 'Decisions API omitted answers.',
+          prompt_feedback: result?.prompt_feedback || null,
+        });
+      }
+      const firstKey = Object.keys(result.answers)[0];
+      const gateAns = result.answers.gate || (firstKey ? result.answers[firstKey] : null);
+      const noulVal = gateAns?.noul;
+      const choiceVal = gateAns?.choice;
+      const isConsequential =
+        typeof noulVal === 'number'
+          ? noulVal >= 0.5
+          : typeof noulVal === 'boolean'
+          ? noulVal
+          : typeof choiceVal === 'string'
+          ? /^(yes|true|high|block|confirm)/i.test(choiceVal)
+          : false;
+
+      return res.json({
+        success: true,
+        model: requestedModel,
+        answers: result.answers,
+        decision: gateAns
+          ? {
+              isConsequential,
+              choice: choiceVal ?? (isConsequential ? 'yes' : 'no'),
+              noul: noulVal ?? null,
+              confidence: gateAns?.confidence ?? null,
+              reason: gateAns?.explanation || gateAns?.reason || null,
+            }
+          : null,
+        prompt_feedback: result?.prompt_feedback || null,
+        usage: result?.usage || null,
+      });
+    } catch (err: any) {
+      return res.status(extractHttpStatus(err)).json({ error: sanitizeSecret(err) });
+    } finally {
+      activeConcurrentRequests = Math.max(0, activeConcurrentRequests - 1);
+    }
+  });
+
+  // On-demand live verification probe across all free-tier Gemini models (rate-limited)
+  app.post('/api/models/verify', rateLimiter, async (req, res) => {
+    const clientApiKey = req.body?.apiKey ? String(req.body.apiKey).replace(/['"\s]/g, '').trim() : undefined;
+    if (!checkServerKeyAuth(req, res, clientApiKey)) return;
+
+    const clients = getGeminiClients(clientApiKey);
+    if (!clients) {
+      return res.status(503).json({
+        error: 'GEMINI_API_KEY not configured on server. Attach a free-tier key in Settings > Secrets to run live probes.',
+        sdkVersion: installedGenAiVersion,
+      });
+    }
+
+    const filterModels = Array.isArray(req.body?.models)
+      ? req.body.models.filter((m: unknown): m is string => typeof m === 'string')
+      : undefined;
+
+    activeConcurrentRequests++;
+    try {
+      const { results, summary } = await probeAllFreeTierModels(clients, filterModels);
+      // Update persisted verified alias set strictly from real 200 OK probe results
+      for (const r of results) {
+        if (r.probeOnlyAlias) {
+          if (r.ok) verifiedAliases.add(r.model);
+          else verifiedAliases.delete(r.model);
+        }
+      }
+      saveVerifiedAliases();
+      return res.json({
+        success: true,
+        sdkVersion: installedGenAiVersion,
+        verifiedAt: new Date().toISOString(),
+        summary,
+        results,
+      });
+    } catch (err: any) {
+      return res.status(extractHttpStatus(err)).json({
+        error: sanitizeSecret(err),
+        sdkVersion: installedGenAiVersion,
+      });
+    } finally {
+      activeConcurrentRequests = Math.max(0, activeConcurrentRequests - 1);
+    }
+  });
+
+  // Serve frontend (dynamic import keeps vite dev tooling out of production runtime)
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -1438,8 +2062,239 @@ ${GROUNDING_SYSTEM_POLICY}`;
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server listening on http://0.0.0.0:${PORT}`);
+  const server = http.createServer(app);
+
+  // Live API WebSocket Bridge (/ws/live) using dedicated v1beta liveAi client
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
+
+  server.on('upgrade', (request, socket, head) => {
+    const urlObj = new URL(request.url || '/', 'http://localhost');
+    if (urlObj.pathname !== '/ws/live') return;
+
+    const auth = isAuthorizedProxyRequest(request.headers);
+    if (!auth.ok) {
+      const statusCode = auth.status || 403;
+      socket.write(`HTTP/1.1 ${statusCode} Unauthorized\r\nConnection: close\r\n\r\n`);
+      socket.destroy();
+      return;
+    }
+    const rateCheck = checkIpRateLimit(extractClientIp(request));
+    if (!rateCheck.allowed) {
+      socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      wss.emit('connection', ws, request);
+    });
+  });
+
+  wss.on('connection', async (clientWs, _req) => {
+    const urlObj = new URL(_req.url || '/', 'http://localhost');
+    const requestedModel = (urlObj.searchParams.get('model') || 'gemini-4-live').trim();
+    const spec = getModelSpec(requestedModel);
+    if (!spec || (spec.category !== 'live' && spec.category !== 'live_stt' && spec.category !== 'live_translate')) {
+      clientWs.send(JSON.stringify({ error: `Unsupported Live API model: ${requestedModel}` }));
+      clientWs.close(1008, 'Unsupported Live model');
+      return;
+    }
+
+    let slotReleased = false;
+    const releaseSlot = () => {
+      if (slotReleased) return;
+      slotReleased = true;
+      activeConcurrentRequests = Math.max(0, activeConcurrentRequests - 1);
+    };
+    activeConcurrentRequests++;
+
+    const targetLang = (urlObj.searchParams.get('targetLang') || 'es').trim();
+    const voiceName = (urlObj.searchParams.get('voice') || 'Zephyr').trim();
+    const liveRole: ThinkingRole = urlObj.searchParams.get('role') === 'action_route' ? 'action_route' : 'live';
+    const liveThinking = resolveThinkingLevelForRole(spec.id, liveRole);
+
+    const config: Record<string, any> =
+      spec.category === 'live_stt'
+        ? {
+            responseModalities: [Modality.TEXT],
+            inputAudioTranscription: { languageCodes: [] },
+          }
+        : spec.category === 'live_translate'
+        ? {
+            responseModalities: [Modality.AUDIO],
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+            translationConfig: {
+              targetLanguageCode: targetLang,
+              echoTargetLanguage: false,
+            },
+          }
+        : {
+            responseModalities: [Modality.AUDIO],
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+            speechConfig: {
+              voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+            },
+            thinkingConfig: {
+              thinkingLevel: liveThinking === 'minimal' ? ThinkingLevel.MINIMAL : ThinkingLevel.HIGH,
+            },
+            systemInstruction: 'You are Sidekick, a concise real-time voice assistant.',
+          };
+
+    let session: any = null;
+    let connectStarted = false;
+
+    const connectLive = async (overrideApiKey?: string) => {
+      if (connectStarted || clientWs.readyState !== 1) return;
+      connectStarted = true;
+      const clients = getGeminiClients(overrideApiKey);
+      if (!clients) {
+        releaseSlot();
+        clientWs.send(JSON.stringify({ error: 'GEMINI_API_KEY not configured on server.' }));
+        clientWs.close(1011, 'Missing API key');
+        return;
+      }
+      try {
+        session = await clients.liveAi.live.connect({
+          model: spec.id,
+          config,
+          callbacks: {
+            onmessage: (message: LiveServerMessage) => {
+              if (clientWs.readyState !== 1) return;
+              const content = message.serverContent;
+              if (content?.interimInputTranscription?.text) {
+                clientWs.send(JSON.stringify({ interimTranscript: content.interimInputTranscription.text }));
+              }
+              if (content?.inputTranscription?.text) {
+                clientWs.send(JSON.stringify({ inputTranscript: content.inputTranscription.text }));
+              }
+              if (content?.outputTranscription?.text) {
+                clientWs.send(JSON.stringify({ outputTranscript: content.outputTranscription.text }));
+              }
+              if (content?.interactionStatus) {
+                clientWs.send(JSON.stringify({ interactionStatus: content.interactionStatus }));
+              }
+              if (content?.interrupted) {
+                clientWs.send(JSON.stringify({ interrupted: true }));
+              }
+              for (const part of content?.modelTurn?.parts ?? []) {
+                if (part.inlineData?.data) {
+                  clientWs.send(JSON.stringify({ audio: part.inlineData.data }));
+                }
+              }
+              if (message.toolCall?.functionCalls?.length) {
+                clientWs.send(JSON.stringify({ toolCalls: message.toolCall.functionCalls }));
+              }
+            },
+            onerror: (err: any) => {
+              if (clientWs.readyState === 1) {
+                clientWs.send(JSON.stringify({ error: sanitizeSecret(err) }));
+              }
+            },
+            onclose: (evt: any) => {
+              releaseSlot();
+              if (clientWs.readyState === 1) {
+                clientWs.close(evt?.code || 1000, evt?.reason || 'Live session closed');
+              }
+            },
+          },
+        });
+        if (clientWs.readyState === 1) {
+          clientWs.send(JSON.stringify({
+            ready: true,
+            model: spec.id,
+            thinkingLevel: spec.category === 'live' ? (liveThinking === 'minimal' ? 'MINIMAL' : 'HIGH') : null,
+          }));
+        }
+      } catch (err: any) {
+        releaseSlot();
+        if (clientWs.readyState === 1) {
+          clientWs.send(JSON.stringify({ error: sanitizeSecret(err) }));
+          clientWs.close(1011, 'Failed to connect live session');
+        }
+      }
+    };
+
+    // Never accept apiKey in WS URL query strings (prevents reverse-proxy log leaks).
+    // Extension supplies key safely via first WS auth frame; web app uses server GEMINI_API_KEY.
+    let authWaitTimer: ReturnType<typeof setTimeout> | null = null;
+    if (process.env.GEMINI_API_KEY) {
+      await connectLive(undefined);
+    } else {
+      authWaitTimer = setTimeout(() => {
+        if (!connectStarted && clientWs.readyState === 1) {
+          releaseSlot();
+          clientWs.send(JSON.stringify({ error: 'GEMINI_API_KEY not configured on server.' }));
+          clientWs.close(1011, 'Missing API key');
+        }
+      }, 3000);
+    }
+
+    clientWs.on('message', (data) => {
+      try {
+        const msg = JSON.parse(data.toString());
+        if (!connectStarted && msg?.type === 'auth' && typeof msg.apiKey === 'string' && msg.apiKey.trim()) {
+          if (authWaitTimer) clearTimeout(authWaitTimer);
+          void connectLive(msg.apiKey.replace(/['"\s]/g, '').trim());
+          return;
+        }
+        if (!session) return;
+        const pcmAudio = msg.audio || msg.audioBase64;
+        if (pcmAudio) {
+          session.sendRealtimeInput({
+            audio: { data: pcmAudio, mimeType: 'audio/pcm;rate=16000' },
+          });
+        } else if (msg.video && spec.category === 'live') {
+          session.sendRealtimeInput({
+            video: { data: msg.video, mimeType: msg.mimeType || 'image/jpeg' },
+          });
+        } else if (msg.text && spec.category === 'live') {
+          session.sendRealtimeInput({ text: String(msg.text) });
+        } else if (Array.isArray(msg.functionResponses) && spec.category === 'live') {
+          // Never set `scheduling` when thinkingLevel is LOW/MEDIUM/HIGH
+          session.sendToolResponse({
+            functionResponses: msg.functionResponses.map((fr: any) => ({
+              id: fr.id,
+              name: fr.name,
+              response: fr.response,
+            })),
+          });
+        } else if (msg.contextUpdate && spec.category === 'live' && typeof session.sendContextUpdate === 'function') {
+          const update: Record<string, any> = {};
+          if (typeof msg.contextUpdate.systemInstruction === 'string') {
+            update.systemInstruction = msg.contextUpdate.systemInstruction;
+          }
+          if (msg.contextUpdate.tools?.functionDeclarations) {
+            update.tools = {
+              tools: [
+                {
+                  functionDeclarations: msg.contextUpdate.tools.functionDeclarations.map((fn: any) => ({
+                    ...fn,
+                    behavior: Behavior.NON_BLOCKING,
+                  })),
+                },
+              ],
+            };
+          }
+          session.sendContextUpdate(update);
+        }
+      } catch {}
+    });
+
+    clientWs.on('close', () => {
+      if (authWaitTimer) clearTimeout(authWaitTimer);
+      releaseSlot();
+      if (session) {
+        try {
+          session.close();
+        } catch {}
+      }
+    });
+  });
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Server listening on http://0.0.0.0:${PORT} (@google/genai ${installedGenAiVersion})`);
   });
 }
 

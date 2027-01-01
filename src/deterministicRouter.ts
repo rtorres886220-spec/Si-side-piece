@@ -15,7 +15,7 @@ export interface RouterResult {
   scope: "on_screen" | "off_screen" | "hybrid";
   isDeicticOrShorthand: boolean;
   isGeneralKnowledge: boolean;
-  actionTypes: Set<"click" | "type" | "scroll" | "navigate" | "upload">;
+  actionTypes: Set<"click" | "type" | "scroll" | "navigate" | "upload" | "select">;
   targetTerms: string[];
   typeTextPayload?: { text: string; fieldDesc?: string; pressEnter?: boolean };
   scrollPayload?: { direction: "down" | "up" | "top" | "bottom"; pixels?: number };
@@ -67,7 +67,7 @@ const PAGE_SPECIFIC_PATTERNS = [
 ];
 
 const SHORTHAND_PAGE_PATTERNS = [
-  /^(?:how\s+much(?:\s+is\s+it|\s+is\s+this)?|what\s+does\s+it\s+cost|price\??|cost\??)[\s,!.?]*$/i,
+  /^(?:how\s+much(?:\s+is\s+it|\s+is\s+this)?|what\s+does\s+it\s+cost|what(?:'s|\s+is)\s+the\s+(?:price|cost)|price\??|cost\??)[\s,!.?]*$/i,
   /^(?:how\s+many|is\s+it\s+(?:legit|worth\s+it|good|safe|real|fake|reliable|secure))[\s,!.?]*$/i,
   /^(?:good\s+deal\??|bad\s+deal\??|specs\??|pros\s+and\s+cons|pros\s*\/\s*cons)[\s,!.?]*$/i,
   /^(?:what\s+does\s+this\s+mean|summarize|explain\s+this|who\s+made\s+(?:this|it))[\s,!.?]*$/i,
@@ -196,7 +196,7 @@ export function routeUserRequest(prompt: string): RouterResult {
   const hasGreeting = GREETING_PATTERNS.some((pat) => pat.test(pLower));
 
   // 2. Detect Action Intents
-  const actionTypes = new Set<"click" | "type" | "scroll" | "navigate" | "upload">();
+  const actionTypes = new Set<"click" | "type" | "scroll" | "navigate" | "upload" | "select">();
   const targetTerms: string[] = [];
   let typeTextPayload: { text: string; fieldDesc?: string; pressEnter?: boolean } | undefined;
   let scrollPayload: { direction: "down" | "up" | "top" | "bottom"; pixels?: number } | undefined;
@@ -253,15 +253,30 @@ export function routeUserRequest(prompt: string): RouterResult {
     }
   }
 
-  // Navigate actions
+  // Select / Dropdown actions
+  if (!isAskingAboutAction) {
+    const selectMatch = p.match(
+      /(?:\b)(?:select|choose|pick)\s+(?:["']([^"']+)["']|[a-z0-9_\-\s]{1,30})\s+(?:from|in|under|on)\s+(?:the\s+)?([a-z0-9_\-\s]{1,35}?)(?=(?:\s+dropdown|\s+menu|\s+select|\s+and\b|[.,!?]|$))/i
+    );
+    if (selectMatch) {
+      actionTypes.add("select");
+      if (selectMatch[1]) targetTerms.push(selectMatch[1].trim());
+      if (selectMatch[2]) targetTerms.push(selectMatch[2].trim());
+    } else if (/\b(?:dropdown|combobox|select\s+(?:option|item|menu))\b/i.test(pLower) && /\b(?:select|choose|pick|set)\b/i.test(pLower)) {
+      actionTypes.add("select");
+    }
+  }
+
+  // Navigate actions (strictly web navigation or explicit external search engines, NOT on-page find queries)
+  const isOnPageFind = /\b(?:on\s+this\s+page|in\s+this\s+(?:page|document|article|table|tab)|from\s+this\s+page|find\s+out|find\s+(?:the\s+)?(?:price|cost|author|date|section|table|quote|citations?|fee|terms|cheapest|best|lowest))\b/i.test(pLower);
   const navMatch = p.match(/(?:\b)(?:navigate\s+to|go\s+to|open|visit|browse\s+to)\s+([a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s]*)?|https?:\/\/[^\s]+)/i);
   if (navMatch) {
     let dest = navMatch[1].trim();
     if (!/^https?:\/\//i.test(dest)) dest = `https://${dest}`;
     actionTypes.add("navigate");
     navigatePayload = { url: dest };
-  } else if (!isAskingAboutAction) {
-    const searchMatch = p.match(/(?:\b)(?:search(?:\s+(?:the\s+)?(?:internet|web|google))?(?:\s+for)?|google|look\s*up|find(?:\s+me)?)\s+(.+)$/i);
+  } else if (!isAskingAboutAction && !isOnPageFind) {
+    const searchMatch = p.match(/(?:\b)(?:search\s+(?:the\s+)?(?:internet|web|google)(?:\s+for)?|google|look\s*up)\s+(.+)$/i);
     if (searchMatch) {
       const q = searchMatch[1].trim();
       if (q) {

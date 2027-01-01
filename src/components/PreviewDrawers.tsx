@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { X } from "lucide-react";
 
 export type WorkflowTabId = "recipes" | "watchers" | "profile" | "memory" | "diff" | "lab";
 
@@ -195,6 +196,8 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
   const [recipes, setRecipes] = useState<PreviewRecipe[]>(() => loadJson("sidekick_preview_recipes", []));
   const [recipeName, setRecipeName] = useState("");
   const [recipePrompt, setRecipePrompt] = useState("");
+  const [recipeRunVars, setRecipeRunVars] = useState<Record<string, Record<string, string>>>({});
+  const [promptingRecipeId, setPromptingRecipeId] = useState<string | null>(null);
 
   // Watchers
   const [watchers, setWatchers] = useState<PreviewWatcher[]>(() => loadJson("sidekick_preview_watchers", []));
@@ -292,6 +295,16 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
     return { list, activeTotal };
   }, [chatMessages, pageContent, pageElementsCount, selectedQuote, contextPrefs]);
 
+  const extractPlaceholders = (tmpl: string): string[] => {
+    const vars: string[] = [];
+    const matches = tmpl.match(/\{\{([^}]+)\}\}/g) || [];
+    for (const m of matches) {
+      const key = m.replace(/[{}]/g, "").trim();
+      if (key && !vars.includes(key)) vars.push(key);
+    }
+    return vars;
+  };
+
   const handleSaveRecipe = () => {
     const name = recipeName.trim();
     const prompt = recipePrompt.trim();
@@ -305,6 +318,27 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
     setRecipeName("");
     setRecipePrompt("");
     onToast(`Saved recipe "${name}".`);
+  };
+
+  const handleDispatchRecipe = (r: PreviewRecipe) => {
+    const vars = extractPlaceholders(r.prompt);
+    if (vars.length > 0 && promptingRecipeId !== r.id) {
+      setPromptingRecipeId(r.id);
+      return;
+    }
+    let resolved = r.prompt;
+    const vals = recipeRunVars[r.id] || {};
+    for (const v of vars) {
+      const safeVar = v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const val = (vals[v] || "").trim();
+      if (!val) {
+        onToast(`Enter a value for {{${v}}}`);
+        return;
+      }
+      resolved = resolved.replace(new RegExp(`\\{\\{\\s*${safeVar}\\s*\\}\\}`, "g"), val);
+    }
+    setPromptingRecipeId(null);
+    onRunPrompt(resolved);
   };
 
   const handleSaveWatcher = () => {
@@ -409,11 +443,11 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
     const renderedSteps = m.steps.map((s) => {
       let val = s.value || "";
       m.params.forEach((p) => {
-        val = val.replace(new RegExp(`\\{\\{${p}\\}\\}`, "g"), vals[p] || `{{${p}}}`);
+        const safeP = p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        val = val.replace(new RegExp(`\\{\\{${safeP}\\}\\}`, "g"), vals[p] || `{{${p}}}`);
       });
       return `${s.action} → ${s.target}${val ? ` (${s.sensitive ? "••••" : val})` : ""}`;
     });
-    // Immediately clear ephemeral parameter values after dispatch
     setMacroParamValues((prev) => ({ ...prev, [m.id]: {} }));
 
     if (dryRun) {
@@ -567,30 +601,30 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
   };
 
   return (
-    <div className="relative z-20 bg-[#14161a] border-b border-[#e2e5ea]/15 shrink-0 max-h-[68%] flex flex-col">
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/[0.06] shrink-0">
-        <span className="text-[13px] font-normal text-[#e2e5ea]">Workflows</span>
+    <div className="relative z-30 mx-3 mb-2 rounded-xl bg-[#14161a]/95 backdrop-blur-md border border-white/[0.14] shadow-2xl shrink-0 max-h-[70%] flex flex-col overflow-hidden">
+      <div className="flex items-center justify-between px-3.5 py-2 border-b border-white/[0.08] shrink-0">
+        <span className="text-[13px] font-medium text-[#eef0f4]">Workflows</span>
         <button
           type="button"
           onClick={onClose}
-          className="text-[#767f8e] hover:text-[#e2e5ea] text-[16px] font-light leading-none cursor-pointer"
+          className="w-6 h-6 rounded-md flex items-center justify-center text-[#9ca6b8] hover:text-[#eef0f4] hover:bg-white/[0.08] transition-colors cursor-pointer"
           aria-label="Close workflows"
         >
-          &times;
+          <X className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      {/* Horizontally scrollable tab strip matching public/sidepanel.css */}
-      <div className="flex gap-1 px-3 py-1.5 border-b border-white/[0.06] overflow-x-auto shrink-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {/* Compact workflow tabs */}
+      <div className="flex gap-1 px-3 py-1.5 border-b border-white/[0.08] overflow-x-auto shrink-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {WF_TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => onTabChange(t.id)}
-            className={`shrink-0 whitespace-nowrap bg-transparent border-0 border-b px-1.5 py-1 text-[11px] font-sans transition-colors cursor-pointer ${
+            className={`shrink-0 whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-medium font-sans transition-colors cursor-pointer ${
               activeTab === t.id
-                ? "text-[#e2e5ea] border-[#e2e5ea]"
-                : "text-[#767f8e] border-transparent hover:text-[#e2e5ea]"
+                ? "bg-white/[0.12] text-[#eef0f4]"
+                : "text-[#9ca6b8] hover:text-[#eef0f4] hover:bg-white/[0.05]"
             }`}
           >
             {t.label}
@@ -598,82 +632,105 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
         ))}
       </div>
 
-      <div className="overflow-y-auto px-4 py-3 space-y-2.5 text-[11px] font-sans text-[#e2e5ea]">
+      <div className="overflow-y-auto px-3.5 py-3 space-y-2.5 text-[12px] font-sans text-[#eef0f4] scrollbar-thin">
         {activeTab === "recipes" && (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <input
               type="text"
               value={recipeName}
               onChange={(e) => setRecipeName(e.target.value)}
               placeholder="Recipe name (e.g. Price Audit)"
-              className="w-full bg-transparent border border-white/[0.08] rounded px-2.5 py-1.5 text-[11px] text-[#e2e5ea] placeholder-[#767f8e] outline-none"
+              className="w-full h-8 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 py-1 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none focus:border-white/[0.34]"
             />
             <textarea
               value={recipePrompt}
               onChange={(e) => setRecipePrompt(e.target.value)}
               placeholder="Prompt template with optional {{target}} variable…"
               rows={2}
-              className="w-full bg-transparent border border-white/[0.08] rounded px-2.5 py-1.5 text-[11px] text-[#e2e5ea] placeholder-[#767f8e] outline-none resize-none"
+              className="w-full min-h-[54px] bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 py-1.5 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none resize-none focus:border-white/[0.34]"
             />
             <button
               type="button"
               onClick={handleSaveRecipe}
-              className="px-2.5 py-1 border border-white/[0.12] rounded text-[#e2e5ea] hover:bg-white/[0.06] cursor-pointer"
+              className="px-3 py-1.5 border border-white/[0.15] bg-white/[0.05] rounded-md text-[11px] font-medium text-[#eef0f4] hover:bg-white/[0.1] cursor-pointer"
             >
               Save Recipe
             </button>
-            <div className="space-y-1.5 pt-1">
+            <div className="space-y-2 pt-1">
               {recipes.length === 0 ? (
-                <div className="text-[#767f8e]">No saved recipes yet.</div>
+                <div className="text-[#9ca6b8] py-1">No saved recipes yet.</div>
               ) : (
-                recipes.map((r) => (
-                  <div key={r.id} className="border border-white/[0.06] rounded p-2 bg-white/[0.02] space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[#e2e5ea] truncate">{r.name}</span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onRunPrompt(r.prompt)}
-                          className="text-[#e2e5ea] hover:underline cursor-pointer"
-                        >
-                          Run
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = recipes.filter((x) => x.id !== r.id);
-                            setRecipes(next);
-                            saveJson("sidekick_preview_recipes", next);
-                          }}
-                          className="text-[#767f8e] hover:text-[#d99696] cursor-pointer"
-                        >
-                          Delete
-                        </button>
+                recipes.map((r) => {
+                  const vars = extractPlaceholders(r.prompt);
+                  const isPrompting = promptingRecipeId === r.id;
+                  return (
+                    <div key={r.id} className="rounded-lg bg-white/[0.03] border border-white/[0.09] p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#eef0f4] font-medium truncate">{r.name}</span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleDispatchRecipe(r)}
+                            className="px-2 py-0.5 rounded bg-white/[0.08] text-[#eef0f4] hover:bg-white/[0.14] text-[11px] font-medium cursor-pointer"
+                          >
+                            {isPrompting ? "Submit" : "Run"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = recipes.filter((x) => x.id !== r.id);
+                              setRecipes(next);
+                              saveJson("sidekick_preview_recipes", next);
+                            }}
+                            className="px-2 py-0.5 rounded text-[#9ca6b8] hover:text-[#e49b9b] text-[11px] cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </div>
                       </div>
+                      <div className="text-[#b4bcc9] text-[11px] line-clamp-2">{r.prompt}</div>
+                      {isPrompting && vars.length > 0 && (
+                        <div className="space-y-1.5 pt-1">
+                          {vars.map((v) => (
+                            <input
+                              key={v}
+                              type="text"
+                              placeholder={`Value for {{${v}}}`}
+                              value={recipeRunVars[r.id]?.[v] || ""}
+                              onChange={(e) =>
+                                setRecipeRunVars((prev) => ({
+                                  ...prev,
+                                  [r.id]: { ...(prev[r.id] || {}), [v]: e.target.value },
+                                }))
+                              }
+                              className="w-full h-7 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
+                            />
+                          ))}
+                        </div>
+                      )}
                     </div>
-                    <div className="text-[#767f8e] line-clamp-2">{r.prompt}</div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
         )}
 
         {activeTab === "watchers" && (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <input
               type="text"
               value={watcherLabel}
               onChange={(e) => setWatcherLabel(e.target.value)}
               placeholder="Label (optional)"
-              className="w-full bg-transparent border border-white/[0.08] rounded px-2.5 py-1.5 text-[11px] text-[#e2e5ea] placeholder-[#767f8e] outline-none"
+              className="w-full h-8 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
             />
             <input
               type="text"
               value={watcherUrl}
               onChange={(e) => setWatcherUrl(e.target.value)}
               placeholder="https://... (blank uses current tab)"
-              className="w-full bg-transparent border border-white/[0.08] rounded px-2.5 py-1.5 text-[11px] text-[#e2e5ea] placeholder-[#767f8e] outline-none"
+              className="w-full h-8 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
             />
             <div className="flex items-center gap-2">
               <input
@@ -682,26 +739,27 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                 max={1440}
                 value={watcherInterval}
                 onChange={(e) => setWatcherInterval(Number(e.target.value))}
-                className="w-20 bg-transparent border border-white/[0.08] rounded px-2 py-1 text-[11px] text-[#e2e5ea] outline-none"
+                aria-label="Check interval in minutes"
+                className="w-20 h-8 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 text-[12px] text-[#eef0f4] outline-none tabular-nums"
               />
-              <span className="text-[#767f8e]">min</span>
+              <span className="text-[#9ca6b8] text-[11px]">min</span>
               <button
                 type="button"
                 onClick={handleSaveWatcher}
-                className="px-2.5 py-1 border border-white/[0.12] rounded text-[#e2e5ea] hover:bg-white/[0.06] cursor-pointer"
+                className="px-3 py-1.5 border border-white/[0.15] bg-white/[0.05] rounded-md text-[11px] text-[#eef0f4] font-medium hover:bg-white/[0.1] cursor-pointer"
               >
                 Watch
               </button>
             </div>
-            <div className="space-y-1.5 pt-1">
+            <div className="space-y-2 pt-1">
               {watchers.length === 0 ? (
-                <div className="text-[#767f8e]">No page watchers configured.</div>
+                <div className="text-[#9ca6b8] py-1">No page watchers configured.</div>
               ) : (
                 watchers.map((w) => (
-                  <div key={w.id} className="border border-white/[0.06] rounded p-2 bg-white/[0.02] space-y-1">
+                  <div key={w.id} className="rounded-lg bg-white/[0.03] border border-white/[0.09] p-2.5 space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate">{w.label}</span>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <span className="truncate font-medium">{w.label}</span>
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
                           onClick={() => {
@@ -714,7 +772,7 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                             saveJson("sidekick_preview_watchers", next);
                             onToast(changed ? `Change detected for "${w.label}".` : `No change on "${w.label}".`);
                           }}
-                          className="text-[#e2e5ea] hover:underline cursor-pointer"
+                          className="px-2 py-0.5 rounded bg-white/[0.08] text-[#eef0f4] hover:bg-white/[0.14] text-[11px] cursor-pointer"
                         >
                           Check
                         </button>
@@ -725,13 +783,13 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                             setWatchers(next);
                             saveJson("sidekick_preview_watchers", next);
                           }}
-                          className="text-[#767f8e] hover:text-[#d99696] cursor-pointer"
+                          className="px-2 py-0.5 rounded text-[#9ca6b8] hover:text-[#e49b9b] text-[11px] cursor-pointer"
                         >
                           Delete
                         </button>
                       </div>
                     </div>
-                    <div className="text-[#767f8e] truncate">
+                    <div className="text-[#9ca6b8] text-[11px] truncate tabular-nums">
                       Every {w.intervalMin}m · {w.changed ? "Changed" : "Unchanged"}
                     </div>
                   </div>
@@ -742,8 +800,8 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
         )}
 
         {activeTab === "profile" && (
-          <div className="space-y-2">
-            <div className="text-[#767f8e]">
+          <div className="space-y-2.5">
+            <div className="text-[#b4bcc9] text-[11px]">
               Non-sensitive preferences &amp; context only. Cards, SSNs, passwords, and API keys are rejected automatically.
             </div>
             {(
@@ -760,37 +818,37 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                 value={profile[field]}
                 onChange={(e) => setProfile((prev) => ({ ...prev, [field]: e.target.value }))}
                 placeholder={placeholder}
-                className="w-full bg-transparent border border-white/[0.08] rounded px-2.5 py-1.5 text-[11px] text-[#e2e5ea] placeholder-[#767f8e] outline-none"
+                className="w-full h-8 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
               />
             ))}
             <button
               type="button"
               onClick={handleSaveProfile}
-              className="px-2.5 py-1 border border-white/[0.12] rounded text-[#e2e5ea] hover:bg-white/[0.06] cursor-pointer"
+              className="px-3 py-1.5 border border-white/[0.15] bg-white/[0.05] rounded-md text-[11px] text-[#eef0f4] font-medium hover:bg-white/[0.1] cursor-pointer"
             >
               Save Profile
             </button>
-            {profileStatus && <div className="text-[#98a0ac]">{profileStatus}</div>}
+            {profileStatus && <div className="text-[#b4bcc9] text-[11px]">{profileStatus}</div>}
           </div>
         )}
 
         {activeTab === "memory" && (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <input
               type="text"
               value={memoryQuery}
               onChange={(e) => setMemoryQuery(e.target.value)}
               placeholder="Search past chats & saved recipes…"
-              className="w-full bg-transparent border border-white/[0.08] rounded px-2.5 py-1.5 text-[11px] text-[#e2e5ea] placeholder-[#767f8e] outline-none"
+              className="w-full h-8 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
             />
             <div className="space-y-1.5">
               {memoryResults.length === 0 ? (
-                <div className="text-[#767f8e]">No matching entries found.</div>
+                <div className="text-[#9ca6b8] py-1">No matching entries found.</div>
               ) : (
                 memoryResults.map((row, idx) => (
-                  <div key={idx} className="border border-white/[0.06] rounded p-2 bg-white/[0.02]">
-                    <div className="text-[#98a0ac] mb-0.5">{row.source}</div>
-                    <div className="text-[#e2e5ea]/90 line-clamp-2">{row.text}</div>
+                  <div key={idx} className="rounded-lg bg-white/[0.03] border border-white/[0.09] p-2.5">
+                    <div className="text-[#9ca6b8] mb-0.5 text-[10px]">{row.source}</div>
+                    <div className="text-[#eef0f4]/95 text-[11px] line-clamp-2">{row.text}</div>
                   </div>
                 ))
               )}
@@ -799,42 +857,42 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
         )}
 
         {activeTab === "diff" && (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={handleSaveBaseline}
-                className="px-2.5 py-1 border border-white/[0.15] rounded text-[#e2e5ea] hover:bg-white/[0.06] cursor-pointer"
+                className="px-2.5 py-1 border border-white/[0.15] bg-white/[0.06] rounded-md text-[11px] text-[#eef0f4] font-medium hover:bg-white/[0.1] cursor-pointer"
               >
                 Save Baseline
               </button>
               <button
                 type="button"
                 onClick={handleCompareDiff}
-                className="px-2.5 py-1 border border-white/[0.08] rounded text-[#98a0ac] hover:text-[#e2e5ea] cursor-pointer"
+                className="px-2.5 py-1 border border-white/[0.12] rounded-md text-[11px] text-[#b4bcc9] hover:text-[#eef0f4] hover:bg-white/[0.06] cursor-pointer"
               >
                 Compare Now
               </button>
             </div>
-            <pre className="border border-white/[0.06] rounded p-2.5 bg-white/[0.02] whitespace-pre-wrap font-mono text-[11px] text-[#98a0ac] max-h-40 overflow-y-auto">
+            <pre className="rounded-lg border border-white/[0.08] p-2.5 bg-[#0e0f12] whitespace-pre-wrap font-mono text-[11px] text-[#b4bcc9] max-h-40 overflow-y-auto scrollbar-thin">
               {diffOutput}
             </pre>
           </div>
         )}
 
         {activeTab === "lab" && (
-          <div className="space-y-1">
+          <div className="space-y-2">
             {/* 1. Macros */}
-            <details className="border-t border-white/[0.06] first:border-t-0 py-1.5 group">
-              <summary className="list-none cursor-pointer flex items-center justify-between text-[12px] text-[#e2e5ea] py-0.5">
+            <details className="rounded-lg border border-white/[0.09] bg-white/[0.02] group">
+              <summary className="list-none cursor-pointer flex items-center justify-between px-3 py-2 text-[12px] font-medium text-[#eef0f4]">
                 <span>
-                  Macros <span className="text-[11px] text-[#767f8e] ml-1">{macros.length}</span>
+                  Macros <span className="text-[11px] text-[#9ca6b8] ml-1.5 tabular-nums">{macros.length}</span>
                 </span>
-                <span className="font-mono text-[#767f8e] group-open:hidden">+</span>
-                <span className="font-mono text-[#98a0ac] hidden group-open:inline">−</span>
+                <span className="font-mono text-[#9ca6b8] group-open:hidden">+</span>
+                <span className="font-mono text-[#b4bcc9] hidden group-open:inline">−</span>
               </summary>
-              <div className="pt-2 space-y-2">
-                <div className="text-[#767f8e]">
+              <div className="px-3 pb-3 pt-1 space-y-2 border-t border-white/[0.06]">
+                <div className="text-[#9ca6b8] text-[11px]">
                   Compile successful runs into 0-token replay macros with single-step drift healing.
                 </div>
                 <div className="flex items-center gap-2">
@@ -843,34 +901,34 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                     value={macroName}
                     onChange={(e) => setMacroName(e.target.value)}
                     placeholder="Macro name (optional)"
-                    className="flex-1 min-w-0 bg-transparent border border-white/[0.08] rounded px-2 py-1 text-[11px] text-[#e2e5ea] placeholder-[#767f8e] outline-none"
+                    className="flex-1 min-w-0 h-7 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
                   />
                   <button
                     type="button"
                     onClick={handleCompileMacro}
-                    className="px-2.5 py-1 border border-white/[0.15] rounded text-[#e2e5ea] hover:bg-white/[0.06] cursor-pointer shrink-0"
+                    className="px-2.5 h-7 border border-white/[0.15] bg-white/[0.06] rounded-md text-[11px] text-[#eef0f4] font-medium hover:bg-white/[0.1] cursor-pointer shrink-0"
                   >
                     Compile
                   </button>
                 </div>
                 {macroPatchPreview && (
-                  <pre className="border border-white/[0.06] rounded p-2 bg-white/[0.02] font-mono text-[11px] text-[#98a0ac] whitespace-pre-wrap">
+                  <pre className="rounded-md border border-white/[0.08] p-2.5 bg-[#0e0f12] font-mono text-[11px] text-[#b4bcc9] whitespace-pre-wrap">
                     {macroPatchPreview}
                   </pre>
                 )}
                 <div className="space-y-1.5">
                   {macros.length === 0 ? (
-                    <div className="text-[#767f8e]">No compiled macros yet.</div>
+                    <div className="text-[#9ca6b8] text-[11px] py-0.5">No compiled macros yet.</div>
                   ) : (
                     macros.map((m) => (
-                      <div key={m.id} className="border border-white/[0.06] rounded p-2 bg-white/[0.02] space-y-1.5">
+                      <div key={m.id} className="rounded-md bg-white/[0.03] border border-white/[0.08] p-2 space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="truncate">{m.name}</span>
-                          <div className="flex items-center gap-2 shrink-0">
+                          <span className="truncate font-medium text-[11px]">{m.name}</span>
+                          <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
                               onClick={() => handleRunMacro(m)}
-                              className="text-[#e2e5ea] hover:underline cursor-pointer"
+                              className="px-2 py-0.5 rounded bg-white/[0.08] text-[#eef0f4] hover:bg-white/[0.14] text-[11px] cursor-pointer"
                             >
                               {dryRun ? "Dry Run" : "Run"}
                             </button>
@@ -881,14 +939,14 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                                 setMacros(next);
                                 saveJson("sidekick_preview_macros", next);
                               }}
-                              className="text-[#767f8e] hover:text-[#d99696] cursor-pointer"
+                              className="px-2 py-0.5 rounded text-[#9ca6b8] hover:text-[#e49b9b] text-[11px] cursor-pointer"
                             >
                               Delete
                             </button>
                           </div>
                         </div>
                         {m.params.length > 0 && (
-                          <div className="pt-1.5 border-t border-white/[0.06] space-y-1">
+                          <div className="space-y-1">
                             {m.params.map((p) => (
                               <input
                                 key={p}
@@ -901,7 +959,7 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                                     [m.id]: { ...(prev[m.id] || {}), [p]: e.target.value },
                                   }))
                                 }
-                                className="w-full bg-transparent border border-white/[0.08] rounded px-2 py-1 text-[11px] text-[#e2e5ea] placeholder-[#767f8e] outline-none"
+                                className="w-full h-7 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
                               />
                             ))}
                           </div>
@@ -914,21 +972,21 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
             </details>
 
             {/* 2. Grounding */}
-            <details className="border-t border-white/[0.06] py-1.5 group">
-              <summary className="list-none cursor-pointer flex items-center justify-between text-[12px] text-[#e2e5ea] py-0.5">
+            <details className="rounded-lg border border-white/[0.09] bg-white/[0.02] group">
+              <summary className="list-none cursor-pointer flex items-center justify-between px-3 py-2 text-[12px] font-medium text-[#eef0f4]">
                 <span>
-                  Grounding <span className="text-[11px] text-[#767f8e] ml-1">{groundingClaims.length || ""}</span>
+                  Grounding <span className="text-[11px] text-[#9ca6b8] ml-1.5 tabular-nums">{groundingClaims.length || ""}</span>
                 </span>
-                <span className="font-mono text-[#767f8e] group-open:hidden">+</span>
-                <span className="font-mono text-[#98a0ac] hidden group-open:inline">−</span>
+                <span className="font-mono text-[#9ca6b8] group-open:hidden">+</span>
+                <span className="font-mono text-[#b4bcc9] hidden group-open:inline">−</span>
               </summary>
-              <div className="pt-2 space-y-2">
-                <label className="flex items-center gap-2 text-[#98a0ac] cursor-pointer">
+              <div className="px-3 pb-3 pt-1.5 space-y-2 border-t border-white/[0.06]">
+                <label className="flex items-center gap-2 text-[11px] text-[#b4bcc9] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={autoGround}
                     onChange={(e) => setAutoGround(e.target.checked)}
-                    className="accent-[#98a0ac]"
+                    className="w-3.5 h-3.5 accent-[#9ca6b8]"
                   />
                   <span>Auto-verify claims on new replies</span>
                 </label>
@@ -936,14 +994,14 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                   <button
                     type="button"
                     onClick={handleVerifyLatest}
-                    className="px-2.5 py-1 border border-white/[0.15] rounded text-[#e2e5ea] hover:bg-white/[0.06] cursor-pointer"
+                    className="px-2.5 py-1 border border-white/[0.15] bg-white/[0.06] rounded-md text-[11px] text-[#eef0f4] font-medium hover:bg-white/[0.1] cursor-pointer"
                   >
                     Verify Latest
                   </button>
                   <button
                     type="button"
                     onClick={() => setGroundingClaims([])}
-                    className="px-2.5 py-1 border border-white/[0.08] rounded text-[#98a0ac] hover:text-[#e2e5ea] cursor-pointer"
+                    className="px-2.5 py-1 border border-white/[0.12] rounded-md text-[11px] text-[#b4bcc9] hover:text-[#eef0f4] cursor-pointer"
                   >
                     Clear
                   </button>
@@ -951,22 +1009,22 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                 {groundingClaims.length > 0 && (
                   <div className="space-y-1.5">
                     {groundingClaims.map((g, i) => (
-                      <div key={i} className="border border-white/[0.06] rounded p-2 bg-white/[0.02]">
-                        <div className="flex items-center justify-between gap-2 mb-0.5">
+                      <div key={i} className="rounded-md bg-white/[0.03] border border-white/[0.08] p-2">
+                        <div className="flex items-center justify-between gap-2 mb-0.5 text-[11px]">
                           <span
                             className={
                               g.status === "verified"
-                                ? "text-[#96c4a6]"
+                                ? "text-[#96c4a6] font-medium"
                                 : g.status === "conflict"
-                                ? "text-[#e0b878]"
-                                : "text-[#767f8e]"
+                                ? "text-[#e6bf7a] font-medium"
+                                : "text-[#9ca6b8]"
                             }
                           >
                             {g.status.toUpperCase()}
                           </span>
-                          <span className="text-[#767f8e]">{g.detail}</span>
+                          <span className="text-[#9ca6b8]">{g.detail}</span>
                         </div>
-                        <div className="text-[#e2e5ea]/85">{g.claim}</div>
+                        <div className="text-[#eef0f4]/90 text-[11px]">{g.claim}</div>
                       </div>
                     ))}
                   </div>
@@ -975,65 +1033,66 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
             </details>
 
             {/* 3. Context X-Ray */}
-            <details className="border-t border-white/[0.06] py-1.5 group">
-              <summary className="list-none cursor-pointer flex items-center justify-between text-[12px] text-[#e2e5ea] py-0.5">
+            <details className="rounded-lg border border-white/[0.09] bg-white/[0.02] group">
+              <summary className="list-none cursor-pointer flex items-center justify-between px-3 py-2 text-[12px] font-medium text-[#eef0f4]">
                 <span>
                   Context X-Ray{" "}
-                  <span className="text-[11px] font-mono text-[#767f8e] ml-1">
+                  <span className="text-[11px] font-mono text-[#9ca6b8] ml-1.5 tabular-nums">
                     {contextMeasured ? `${contextBuckets.activeTotal}t` : ""}
                   </span>
                 </span>
-                <span className="font-mono text-[#767f8e] group-open:hidden">+</span>
-                <span className="font-mono text-[#98a0ac] hidden group-open:inline">−</span>
+                <span className="font-mono text-[#9ca6b8] group-open:hidden">+</span>
+                <span className="font-mono text-[#b4bcc9] hidden group-open:inline">−</span>
               </summary>
-              <div className="pt-2 space-y-2">
+              <div className="px-3 pb-3 pt-1.5 space-y-2 border-t border-white/[0.06]">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setContextMeasured(true)}
-                    className="px-2.5 py-1 border border-white/[0.15] rounded text-[#e2e5ea] hover:bg-white/[0.06] cursor-pointer"
+                    className="px-2.5 py-1 border border-white/[0.15] bg-white/[0.06] rounded-md text-[11px] text-[#eef0f4] font-medium hover:bg-white/[0.1] cursor-pointer"
                   >
                     Measure
                   </button>
                   <button
                     type="button"
                     onClick={handlePinSelection}
-                    className="px-2.5 py-1 border border-white/[0.08] rounded text-[#98a0ac] hover:text-[#e2e5ea] cursor-pointer"
+                    className="px-2.5 py-1 border border-white/[0.12] rounded-md text-[11px] text-[#b4bcc9] hover:text-[#eef0f4] cursor-pointer"
                   >
                     Pin Selection
                   </button>
                 </div>
-                <div className="text-[#767f8e]">
+                <div className="text-[#9ca6b8] text-[11px]">
                   {contextMeasured
                     ? `Estimated active prompt budget: ${contextBuckets.activeTotal.toLocaleString()} tokens`
                     : "Measure estimated token share per prompt bucket."}
                 </div>
-                <div className="space-y-1">
+                <div className="divide-y divide-white/[0.06]">
                   {contextBuckets.list.map((b) => {
                     const excluded = contextPrefs.excludedBuckets.includes(b.id);
                     return (
-                      <div key={b.id} className="flex items-center gap-2 border border-white/[0.06] rounded px-2 py-1 bg-white/[0.02]">
+                      <div key={b.id} className="flex items-center gap-2.5 py-1.5 text-[11px]">
                         {b.toggleable ? (
                           <input
                             type="checkbox"
                             checked={!excluded}
                             onChange={() => handleToggleBucket(b.id)}
-                            className="accent-[#98a0ac]"
+                            className="w-3.5 h-3.5 accent-[#9ca6b8]"
+                            aria-label={`Toggle ${b.label}`}
                           />
                         ) : (
-                          <span className="w-3 text-center text-[#767f8e]">·</span>
+                          <span className="w-3.5 text-center text-[#9ca6b8]">·</span>
                         )}
-                        <span className={excluded ? "text-[#767f8e] line-through" : "text-[#e2e5ea]"}>{b.label}</span>
-                        <span className="ml-auto font-mono text-[#98a0ac]">{b.tokens}</span>
+                        <span className={excluded ? "text-[#9ca6b8] line-through" : "text-[#eef0f4]"}>{b.label}</span>
+                        <span className="ml-auto font-mono text-[#b4bcc9] tabular-nums">{b.tokens}</span>
                       </div>
                     );
                   })}
                 </div>
                 {contextPrefs.pinnedExcerpts.length > 0 && (
-                  <div className="space-y-1 pt-1">
+                  <div className="space-y-1.5 pt-1">
                     {contextPrefs.pinnedExcerpts.map((pin) => (
-                      <div key={pin.id} className="border border-white/[0.06] rounded p-2 bg-white/[0.02]">
-                        <div className="flex items-center justify-between gap-2 text-[#767f8e] mb-0.5">
+                      <div key={pin.id} className="rounded-md bg-white/[0.03] border border-white/[0.08] p-2">
+                        <div className="flex items-center justify-between gap-2 text-[10px] text-[#9ca6b8]">
                           <span className="truncate">Pinned · {pin.source}</span>
                           <button
                             type="button"
@@ -1043,12 +1102,12 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                                 pinnedExcerpts: contextPrefs.pinnedExcerpts.filter((x) => x.id !== pin.id),
                               })
                             }
-                            className="hover:text-[#d99696] cursor-pointer"
+                            className="px-1.5 py-0.5 rounded hover:text-[#e49b9b] cursor-pointer"
                           >
                             Remove
                           </button>
                         </div>
-                        <div className="text-[#e2e5ea]/85 line-clamp-2">{pin.text}</div>
+                        <div className="text-[#eef0f4]/90 text-[11px] line-clamp-2">{pin.text}</div>
                       </div>
                     ))}
                   </div>
@@ -1057,57 +1116,57 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
             </details>
 
             {/* 4. Evals */}
-            <details className="border-t border-white/[0.06] py-1.5 group">
-              <summary className="list-none cursor-pointer flex items-center justify-between text-[12px] text-[#e2e5ea] py-0.5">
+            <details className="rounded-lg border border-white/[0.09] bg-white/[0.02] group">
+              <summary className="list-none cursor-pointer flex items-center justify-between px-3 py-2 text-[12px] font-medium text-[#eef0f4]">
                 <span>
-                  Evals <span className="text-[11px] text-[#767f8e] ml-1">{evalCases.length || ""}</span>
+                  Evals <span className="text-[11px] text-[#9ca6b8] ml-1.5 tabular-nums">{evalCases.length || ""}</span>
                 </span>
-                <span className="font-mono text-[#767f8e] group-open:hidden">+</span>
-                <span className="font-mono text-[#98a0ac] hidden group-open:inline">−</span>
+                <span className="font-mono text-[#9ca6b8] group-open:hidden">+</span>
+                <span className="font-mono text-[#b4bcc9] hidden group-open:inline">−</span>
               </summary>
-              <div className="pt-2 space-y-2">
+              <div className="px-3 pb-3 pt-1.5 space-y-2 border-t border-white/[0.06]">
                 <input
                   type="text"
                   value={evalName}
                   onChange={(e) => setEvalName(e.target.value)}
                   placeholder="Case name"
-                  className="w-full bg-transparent border border-white/[0.08] rounded px-2 py-1 text-[11px] text-[#e2e5ea] placeholder-[#767f8e] outline-none"
+                  className="w-full h-7 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
                 />
                 <textarea
                   value={evalPrompt}
                   onChange={(e) => setEvalPrompt(e.target.value)}
                   placeholder="Prompt to test…"
                   rows={2}
-                  className="w-full bg-transparent border border-white/[0.08] rounded px-2 py-1 text-[11px] text-[#e2e5ea] placeholder-[#767f8e] outline-none resize-none"
+                  className="w-full min-h-[48px] bg-[#0e0f12] border border-white/[0.14] rounded-md px-2 py-1.5 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none resize-none"
                 />
                 <input
                   type="text"
                   value={evalAssert}
                   onChange={(e) => setEvalAssert(e.target.value)}
                   placeholder="Must contain (comma-separated, optional)"
-                  className="w-full bg-transparent border border-white/[0.08] rounded px-2 py-1 text-[11px] text-[#e2e5ea] placeholder-[#767f8e] outline-none"
+                  className="w-full h-7 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
                 />
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={handleSaveEvalCase}
-                    className="px-2.5 py-1 border border-white/[0.08] rounded text-[#98a0ac] hover:text-[#e2e5ea] cursor-pointer"
+                    className="px-2.5 py-1 border border-white/[0.12] rounded-md text-[11px] text-[#b4bcc9] hover:text-[#eef0f4] cursor-pointer"
                   >
                     Save Case
                   </button>
                   <button
                     type="button"
                     onClick={handleRunEvalBatch}
-                    className="px-2.5 py-1 border border-white/[0.15] rounded text-[#e2e5ea] hover:bg-white/[0.06] cursor-pointer"
+                    className="px-2.5 py-1 border border-white/[0.15] bg-white/[0.06] rounded-md text-[11px] text-[#eef0f4] font-medium hover:bg-white/[0.1] cursor-pointer"
                   >
                     Run Batch
                   </button>
                 </div>
-                {evalStatus && <div className="text-[#98a0ac]">{evalStatus}</div>}
+                {evalStatus && <div className="text-[#b4bcc9] text-[11px]">{evalStatus}</div>}
                 {evalCases.length > 0 && (
                   <div className="space-y-1">
                     {evalCases.map((ev) => (
-                      <div key={ev.id} className="flex items-center justify-between gap-2 border border-white/[0.06] rounded px-2 py-1 bg-white/[0.02]">
+                      <div key={ev.id} className="flex items-center justify-between gap-2 py-1 px-2 rounded bg-white/[0.03] border border-white/[0.07] text-[11px]">
                         <span className="truncate">{ev.name}</span>
                         <button
                           type="button"
@@ -1116,7 +1175,7 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                             setEvalCases(next);
                             saveJson("sidekick_preview_evals", next);
                           }}
-                          className="text-[#767f8e] hover:text-[#d99696] cursor-pointer"
+                          className="px-1.5 py-0.5 rounded text-[#9ca6b8] hover:text-[#e49b9b] cursor-pointer"
                         >
                           Delete
                         </button>
@@ -1125,7 +1184,7 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                   </div>
                 )}
                 {evalResults && (
-                  <pre className="border border-white/[0.06] rounded p-2 bg-white/[0.02] font-mono text-[11px] text-[#98a0ac] whitespace-pre-wrap">
+                  <pre className="rounded-md border border-white/[0.08] p-2.5 bg-[#0e0f12] font-mono text-[11px] text-[#b4bcc9] whitespace-pre-wrap">
                     {evalResults}
                   </pre>
                 )}
@@ -1133,24 +1192,24 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
             </details>
 
             {/* 5. Checkpoints */}
-            <details className="border-t border-white/[0.06] py-1.5 group">
-              <summary className="list-none cursor-pointer flex items-center justify-between text-[12px] text-[#e2e5ea] py-0.5">
+            <details className="rounded-lg border border-white/[0.09] bg-white/[0.02] group">
+              <summary className="list-none cursor-pointer flex items-center justify-between px-3 py-2 text-[12px] font-medium text-[#eef0f4]">
                 <span>
-                  Checkpoints <span className="text-[11px] text-[#767f8e] ml-1">{checkpoints.length || ""}</span>
+                  Checkpoints <span className="text-[11px] text-[#9ca6b8] ml-1.5 tabular-nums">{checkpoints.length || ""}</span>
                 </span>
-                <span className="font-mono text-[#767f8e] group-open:hidden">+</span>
-                <span className="font-mono text-[#98a0ac] hidden group-open:inline">−</span>
+                <span className="font-mono text-[#9ca6b8] group-open:hidden">+</span>
+                <span className="font-mono text-[#b4bcc9] hidden group-open:inline">−</span>
               </summary>
-              <div className="pt-2 space-y-2">
-                <div className="text-[#767f8e]">
+              <div className="px-3 pb-3 pt-1.5 space-y-2 border-t border-white/[0.06]">
+                <div className="text-[#9ca6b8] text-[11px]">
                   Restores non-sensitive form inputs and scroll offset; cannot undo submitted server requests.
                 </div>
-                <label className="flex items-center gap-2 text-[#98a0ac] cursor-pointer">
+                <label className="flex items-center gap-2 text-[11px] text-[#b4bcc9] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={dryRun}
                     onChange={(e) => onDryRunChange(e.target.checked)}
-                    className="accent-[#98a0ac]"
+                    className="w-3.5 h-3.5 accent-[#9ca6b8]"
                   />
                   <span>Dry-run preview before macro edits</span>
                 </label>
@@ -1158,7 +1217,7 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                   <button
                     type="button"
                     onClick={handleSaveCheckpoint}
-                    className="px-2.5 py-1 border border-white/[0.15] rounded text-[#e2e5ea] hover:bg-white/[0.06] cursor-pointer"
+                    className="px-2.5 py-1 border border-white/[0.15] bg-white/[0.06] rounded-md text-[11px] text-[#eef0f4] font-medium hover:bg-white/[0.1] cursor-pointer"
                   >
                     Snapshot
                   </button>
@@ -1168,7 +1227,7 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                       setCheckpoints([]);
                       saveJson("sidekick_preview_checkpoints", []);
                     }}
-                    className="px-2.5 py-1 border border-white/[0.08] rounded text-[#98a0ac] hover:text-[#e2e5ea] cursor-pointer"
+                    className="px-2.5 py-1 border border-white/[0.12] rounded-md text-[11px] text-[#b4bcc9] hover:text-[#eef0f4] cursor-pointer"
                   >
                     Clear
                   </button>
@@ -1176,17 +1235,17 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                 {checkpoints.length > 0 && (
                   <div className="space-y-1.5">
                     {checkpoints.map((cp) => (
-                      <div key={cp.id} className="border border-white/[0.06] rounded p-2 bg-white/[0.02] flex items-center justify-between gap-2">
+                      <div key={cp.id} className="rounded-md bg-white/[0.03] border border-white/[0.08] p-2 flex items-center justify-between gap-2 text-[11px]">
                         <div className="min-w-0">
-                          <div className="truncate">{cp.label}</div>
-                          <div className="text-[#767f8e]">
+                          <div className="truncate font-medium">{cp.label}</div>
+                          <div className="text-[#9ca6b8] text-[10px] tabular-nums">
                             Cart {cp.cartCount} · Scroll {Math.round(cp.scrollTop)}px
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => onRestoreCheckpoint(cp)}
-                          className="text-[#e2e5ea] hover:underline cursor-pointer shrink-0"
+                          className="px-2 py-0.5 rounded bg-white/[0.08] text-[#eef0f4] hover:bg-white/[0.14] cursor-pointer shrink-0"
                         >
                           Restore
                         </button>
@@ -1198,19 +1257,20 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
             </details>
 
             {/* 6. Firewall */}
-            <details className="border-t border-white/[0.06] py-1.5 group">
-              <summary className="list-none cursor-pointer flex items-center justify-between text-[12px] text-[#e2e5ea] py-0.5">
+            <details className="rounded-lg border border-white/[0.09] bg-white/[0.02] group">
+              <summary className="list-none cursor-pointer flex items-center justify-between px-3 py-2 text-[12px] font-medium text-[#eef0f4]">
                 <span>
-                  Firewall <span className="text-[11px] text-[#767f8e] ml-1">{firewallHits.length || ""}</span>
+                  Firewall <span className="text-[11px] text-[#9ca6b8] ml-1.5 tabular-nums">{firewallHits.length || ""}</span>
                 </span>
-                <span className="font-mono text-[#767f8e] group-open:hidden">+</span>
-                <span className="font-mono text-[#98a0ac] hidden group-open:inline">−</span>
+                <span className="font-mono text-[#9ca6b8] group-open:hidden">+</span>
+                <span className="font-mono text-[#b4bcc9] hidden group-open:inline">−</span>
               </summary>
-              <div className="pt-2 space-y-2">
+              <div className="px-3 pb-3 pt-1.5 space-y-2 border-t border-white/[0.06]">
                 <select
                   value={firewallMode}
                   onChange={(e) => onFirewallModeChange(e.target.value as "quarantine" | "block_approve")}
-                  className="w-full bg-[#14161a] border border-white/[0.08] rounded px-2 py-1 text-[11px] text-[#e2e5ea] outline-none"
+                  aria-label="Firewall response policy"
+                  className="w-full h-7 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2 text-[11px] text-[#eef0f4] outline-none"
                 >
                   <option value="quarantine">Quarantine &amp; strip</option>
                   <option value="block_approve">Block &amp; require approval</option>
@@ -1219,7 +1279,7 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                   <button
                     type="button"
                     onClick={handleFirewallScan}
-                    className="px-2.5 py-1 border border-white/[0.15] rounded text-[#e2e5ea] hover:bg-white/[0.06] cursor-pointer"
+                    className="px-2.5 py-1 border border-white/[0.15] bg-white/[0.06] rounded-md text-[11px] text-[#eef0f4] font-medium hover:bg-white/[0.1] cursor-pointer"
                   >
                     Scan Tab
                   </button>
@@ -1230,23 +1290,23 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                       saveJson("sidekick_preview_firewall_log", []);
                       setFirewallStatus("");
                     }}
-                    className="px-2.5 py-1 border border-white/[0.08] rounded text-[#98a0ac] hover:text-[#e2e5ea] cursor-pointer"
+                    className="px-2.5 py-1 border border-white/[0.12] rounded-md text-[11px] text-[#b4bcc9] hover:text-[#eef0f4] cursor-pointer"
                   >
                     Clear Log
                   </button>
                 </div>
-                {firewallStatus && <div className="text-[#98a0ac]">{firewallStatus}</div>}
+                {firewallStatus && <div className="text-[#b4bcc9] text-[11px]">{firewallStatus}</div>}
                 {firewallHits.length > 0 && (
                   <div className="space-y-1.5">
                     {firewallHits.map((h) => (
-                      <div key={h.id} className="border border-white/[0.06] rounded p-2 bg-white/[0.02]">
+                      <div key={h.id} className="rounded-md bg-white/[0.03] border border-white/[0.08] p-2 text-[11px]">
                         <div className="flex items-center justify-between gap-2 mb-0.5">
-                          <span className={h.severity === "high" ? "text-[#d99696]" : "text-[#e0b878]"}>
+                          <span className={h.severity === "high" ? "text-[#e49b9b] font-medium" : "text-[#e6bf7a] font-medium"}>
                             {h.pattern}
                           </span>
-                          <span className="text-[#767f8e]">{h.action}</span>
+                          <span className="text-[#9ca6b8] text-[10px]">{h.action}</span>
                         </div>
-                        <div className="text-[#767f8e] truncate">{h.excerpt}</div>
+                        <div className="text-[#9ca6b8] truncate text-[10px]">{h.excerpt}</div>
                       </div>
                     ))}
                   </div>
@@ -1294,8 +1354,12 @@ export function DoctorDrawer({
     },
     {
       name: "Model & Thinking",
-      ok: selectedModel === "gemini-3.5-flash-lite" || selectedModel === "gemini-helium",
-      detail: `${selectedModel} · Adaptive thinking`,
+      ok:
+        selectedModel === "gemini-3.5-flash-lite" ||
+        selectedModel === "gemini-helium" ||
+        selectedModel === "gemini-4-hydrogen" ||
+        selectedModel === "gemini-flash-latest",
+      detail: `${selectedModel} · Max answers / adaptive clicks`,
     },
     {
       name: "Security Enclave & Firewall",
@@ -1305,48 +1369,48 @@ export function DoctorDrawer({
     {
       name: "Extension Package",
       ok: true,
-      detail: "Sidekick v1.3.0 ready (core, docparser, lab, doctor, pipeline)",
+      detail: "Sidekick v1.3.0 ready (core, docparser, lab, doctor, pipeline, pcm-worklet)",
     },
   ];
   const allOk = checks.every((c) => c.ok);
 
   return (
-    <div className="relative z-20 px-4 py-3 bg-[#14161a] border-b border-[#e2e5ea]/15 space-y-3 shrink-0">
-      <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
-        <div className="flex items-center gap-2 text-[12px]">
-          <span className="text-[#e2e5ea]">System Doctor</span>
-          <span className="text-[#767f8e]">·</span>
-          <span className={allOk ? "text-[#96c4a6]" : "text-[#e0b878]"}>{allOk ? "Healthy" : "Check"}</span>
+    <div className="relative z-30 mx-3 mb-2 rounded-xl px-3.5 py-3 bg-[#14161a]/95 backdrop-blur-md border border-white/[0.14] shadow-2xl space-y-2.5 shrink-0 font-sans">
+      <div className="flex items-center justify-between pb-2 border-b border-white/[0.08]">
+        <div className="flex items-center gap-2 text-[13px] font-medium">
+          <span className="text-[#eef0f4]">System Doctor</span>
+          <span className="text-[#9ca6b8]" aria-hidden="true">·</span>
+          <span className={allOk ? "text-[#96c4a6]" : "text-[#e6bf7a]"}>{allOk ? "Healthy" : "Check"}</span>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="text-[#767f8e] hover:text-[#e2e5ea] text-[16px] font-light leading-none cursor-pointer"
+          className="w-6 h-6 rounded-md flex items-center justify-center text-[#9ca6b8] hover:text-[#eef0f4] hover:bg-white/[0.08] cursor-pointer"
           aria-label="Close Doctor"
         >
-          &times;
+          <X className="w-3.5 h-3.5" />
         </button>
       </div>
 
       <div className="space-y-1.5">
         {checks.map((c) => (
-          <div key={c.name} className="border border-white/[0.06] rounded px-2.5 py-2 bg-white/[0.02] flex items-start justify-between gap-2">
+          <div key={c.name} className="rounded-lg bg-white/[0.03] border border-white/[0.08] px-2.5 py-2 flex items-start justify-between gap-2.5">
             <div>
-              <div className="text-[12px] text-[#e2e5ea]">{c.name}</div>
-              <div className="text-[11px] text-[#767f8e]">{c.detail}</div>
+              <div className="text-[12px] font-medium text-[#eef0f4]">{c.name}</div>
+              <div className="text-[11px] text-[#9ca6b8]">{c.detail}</div>
             </div>
-            <span className={`text-[11px] shrink-0 ${c.ok ? "text-[#96c4a6]" : "text-[#e0b878]"}`}>
+            <span className={`text-[11px] font-medium shrink-0 ${c.ok ? "text-[#96c4a6]" : "text-[#e6bf7a]"}`}>
               {c.ok ? "OK" : "Warn"}
             </span>
           </div>
         ))}
       </div>
 
-      <div className="flex items-center justify-end gap-2 pt-1">
+      <div className="flex items-center justify-end gap-2 pt-0.5">
         <button
           type="button"
           onClick={onRetest}
-          className="px-2.5 py-1 border border-white/[0.12] rounded text-[11px] text-[#e2e5ea] hover:bg-white/[0.06] cursor-pointer"
+          className="px-3 py-1.5 border border-white/[0.15] bg-white/[0.05] rounded-md text-[11px] font-medium text-[#eef0f4] hover:bg-white/[0.1] cursor-pointer"
         >
           Retest System
         </button>

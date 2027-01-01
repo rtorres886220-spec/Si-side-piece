@@ -187,9 +187,13 @@ test("matchSubframeToIframe matches strictly without falling back to visibleTopI
   assert.equal(unmatched.matched, null);
   assert.equal(unmatched.reason, "IFRAME_NOT_MATCHED");
 
-  const single = core.matchSubframeToIframe("https://unknown.example.org/embed", [frames[1]]);
-  assert.equal(single.matched?.id, "form_frame");
-  assert.equal(single.reason, "SINGLE_VISIBLE_IFRAME");
+  const singleCrossOrigin = core.matchSubframeToIframe("https://unknown.example.org/embed", [frames[1]]);
+  assert.equal(singleCrossOrigin.matched, null);
+  assert.equal(singleCrossOrigin.reason, "IFRAME_ORIGIN_MISMATCH");
+
+  const singleDynamic = core.matchSubframeToIframe("https://forms.example.com/step2", [{ id: "form_frame", src: "" }]);
+  assert.equal(singleDynamic.matched?.id, "form_frame");
+  assert.equal(singleDynamic.reason, "SINGLE_VISIBLE_IFRAME");
 });
 
 test("multi-session chat history migrates legacy flat arrays cleanly", () => {

@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
-  <div id="sidekickPanel" class="sidekick-panel">
+  <div id="sidekickPanel" class="sidekick-panel" data-busy="false">
     <!-- Seamless Cropped City Diorama Backdrop -->
     <div class="diorama-backdrop" aria-hidden="true">
       <img src="assets/city-diorama.webp" alt="" class="diorama-image" draggable="false" />
@@ -66,14 +66,6 @@
         <button id="resumePausedBtn" class="header-text-action hidden" title="Resume paused task" type="button">Resume</button>
 
         <button id="emergencyStopBtn" class="emergency-stop-header-btn hidden" title="Emergency Stop Loop [Esc]" type="button">Stop · Esc</button>
-
-        <button id="helpBtn" class="icon-btn" title="Slash commands cheat sheet (/help)" aria-label="Slash commands">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"></circle>
-            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
-            <line x1="12" y1="17" x2="12.01" y2="17"></line>
-          </svg>
-        </button>
       </div>
     </header>
 
@@ -86,9 +78,18 @@
           <span id="groupTabCount" class="group-count">0 tabs</span>
         </button>
       </div>
-      <button type="button" id="newGroupTabBtn" class="flat-action-link" title="Open new tab in this group">
-        + New Tab
-      </button>
+      <div class="tab-group-actions">
+        <button type="button" id="newGroupTabBtn" class="flat-action-link" title="Open new tab in this group">
+          + New Tab
+        </button>
+        <button id="helpBtn" class="icon-btn" title="Slash commands cheat sheet (/help)" aria-label="Slash commands">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+        </button>
+      </div>
     </div>
 
 
@@ -213,9 +214,15 @@
           <label for="modelSelect" class="field-label">Model &amp; Escalation</label>
           <select id="modelSelect" class="flat-select">
             <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite (Default · Fast)</option>
-            <option value="gemini-helium">gemini-helium (Higher Reasoning · No paid prompt)</option>
+            <option value="gemini-helium">gemini-helium (Gemini 4 Flash · xhigh thinking)</option>
+            <option value="gemini-4-hydrogen">gemini-4-hydrogen (Hydrogen · xhigh thinking)</option>
           </select>
-          <span class="field-caption">Thinking Level: <strong>Adaptive</strong> (<code>LOW</code> actions · <code>MEDIUM–HIGH</code> reasoning &amp; audits)</span>
+          <span class="field-caption">Thinking Level: <strong>Max on answers</strong> (<code>xhigh</code> / <code>high</code>) · <strong>Adaptive on clicks</strong> (<code>minimal</code> / <code>low</code>)</span>
+          <div class="verify-models-row">
+            <button type="button" id="verifyModelsBtn" class="verify-models-btn">Verify free-tier models</button>
+            <span id="verifyModelsSummary" class="field-caption"></span>
+          </div>
+          <div id="verifyModelsResults" class="verify-models-results hidden" aria-live="polite"></div>
         </div>
 
         <div class="field-group toggle-setting-row">
@@ -528,6 +535,19 @@
         <button id="stopSpeechBtn" type="button" class="speech-stop-btn">Stop</button>
       </div>
 
+      <!-- Hairline Live Voice Session Strip -->
+      <div id="liveVoiceStrip" class="live-voice-strip hidden" role="status" aria-live="polite">
+        <div class="live-voice-meta">
+          <select id="liveModeSelect" class="flat-select live-mode-select" aria-label="Live voice mode">
+            <option value="live">Live Voice (gemini-4-live)</option>
+            <option value="live_stt">Live Transcribe (gemini-3.5-transcribe-live)</option>
+            <option value="live_translate">Live Translate (gemini-4-live-translate)</option>
+          </select>
+          <span id="liveVoiceStatus" class="field-caption">Ready</span>
+        </div>
+        <button id="stopLiveVoiceBtn" type="button" class="speech-stop-btn">End</button>
+      </div>
+
       <!-- Autocomplete Floating Slash Menu -->
       <div id="slashMenu" class="slash-menu hidden">
         <div id="slashList" class="slash-list"></div>
@@ -549,7 +569,7 @@
       <!-- Rounded Composer Box with Choreographic Conic Border -->
       <div class="composer-box-wrapper">
         <div class="composer-backlight" aria-hidden="true"></div>
-        <div id="composerBox" class="composer-box">
+        <div id="composerBox" class="composer-box" data-active="false">
           <!-- Ultra-thin choreographic conic gradient - midnight with cyan blue hint, no off glow -->
           <div class="choreo-conic-border" aria-hidden="true">
             <div class="choreo-conic-inner"></div>
@@ -581,11 +601,21 @@
                     <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
                   </svg>
                 </button>
-                <button type="button" id="micBtn" class="composer-tool-btn" title="Voice dictation" aria-label="Voice dictation">
+                <button type="button" id="micBtn" class="composer-tool-btn" title="Voice dictation (Gemini STT)" aria-label="Voice dictation">
                   <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
                     <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
                     <line x1="12" y1="19" x2="12" y2="23"></line>
+                  </svg>
+                </button>
+                <button type="button" id="liveVoiceBtn" class="composer-tool-btn" title="Start bidirectional Gemini Live voice" aria-label="Live voice session">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M2 12h2"></path>
+                    <path d="M6 8v8"></path>
+                    <path d="M10 5v14"></path>
+                    <path d="M14 9v6"></path>
+                    <path d="M18 7v10"></path>
+                    <path d="M22 12h-2"></path>
                   </svg>
                 </button>
               </div>
@@ -609,7 +639,7 @@
 
       <!-- Reserved slot for future small subtext below input box -->
       <div id="composerSubtextSlot" class="composer-subtext-slot">
-        <span class="subtext-tip">Engineered for Agentic Intelligence by PROMPTWORKS</span>
+        <span class="subtext-tip">Engineered for Agentic Intelligence by PromptWorks Studio</span>
       </div>
     </footer>
 

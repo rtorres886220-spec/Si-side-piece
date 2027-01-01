@@ -197,7 +197,8 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     return { valid: false, category: VERIFY_ERROR_CATEGORIES.AUTH_INVALID, error: "API key cannot be empty" };
   }
 
-  const models = [DEFAULT_MODEL];
+  const targetModel = String(modelName || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+  const models = targetModel === DEFAULT_MODEL ? [DEFAULT_MODEL] : [targetModel, DEFAULT_MODEL];
   let lastError = null;
   let lastCategory = VERIFY_ERROR_CATEGORIES.UNKNOWN;
 
@@ -430,9 +431,16 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
 
   function setSendBusy(active) {
     const busy = Boolean(active);
-    if (panel) panel.classList.toggle("busy", busy);
+    if (panel) {
+      panel.classList.toggle("busy", busy);
+      panel.dataset.busy = busy ? "true" : "false";
+    }
+    if (composerBox) {
+      composerBox.dataset.active = busy ? "true" : "false";
+    }
     if (sendBtn) {
       sendBtn.classList.toggle("busy-pulse", busy);
+      sendBtn.dataset.busy = busy ? "true" : "false";
       sendBtn.setAttribute("aria-label", busy ? "Processing (click to stop)" : "Send");
       sendBtn.title = busy ? "Processing… (Click to stop)" : "Send";
     }
@@ -1175,18 +1183,17 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     const ctx = extracted.context;
     const bodyExcerpt = String(ctx.bodyText || "").slice(0, 28000);
     const prompt = `Summarize this webpage concisely with verbatim citations copied exactly from the text.\n\nTITLE: ${ctx.title || ""}\nURL: ${ctx.url || ""}\nCONTENT:\n${bodyExcerpt}\n\nRespond ONLY with valid JSON:\n{"summary":"2-3 sentence overview","bullets":[{"text":"key takeaway","quote":"short verbatim quote from CONTENT"}]}`;
-    const sys = `You are Sidekick running strictly on ${DEFAULT_MODEL}. Ground every bullet in the provided CONTENT and copy each quote verbatim.`;
+    const activeSummarizeModel = state.model || DEFAULT_MODEL;
+    const sys = `You are Sidekick running on ${activeSummarizeModel}. Ground every bullet in the provided CONTENT and copy each quote verbatim.`;
 
     isLocalRequestBusy = true;
     setSendBusy(true);
     chrome.runtime.sendMessage({
       type: "DIRECT_GEMINI_REQUEST",
       role: "summarize",
-      thinkingLevel: "MEDIUM",
       prompt,
       systemInstruction: sys,
       responseMimeType: "application/json",
-      temperature: 0.1,
       maxOutputTokens: 4096
     }, (res) => {
       isLocalRequestBusy = false;
@@ -1360,6 +1367,133 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     }
   }
 
+  const verifyModelsBtn = document.getElementById("verifyModelsBtn");
+  const verifyModelsSummary = document.getElementById("verifyModelsSummary");
+  const verifyModelsResults = document.getElementById("verifyModelsResults");
+
+  function syncFlashLatestOption(isVerified, desiredSelection = "") {
+    if (!modelSelect) return;
+    let aliasOpt = modelSelect.querySelector('option[value="gemini-flash-latest"]');
+    if (isVerified) {
+      if (!aliasOpt) {
+        aliasOpt = document.createElement("option");
+        aliasOpt.value = "gemini-flash-latest";
+        aliasOpt.textContent = "gemini-flash-latest (Verified Alias · high thinking)";
+        modelSelect.appendChild(aliasOpt);
+      }
+      if (desiredSelection === "gemini-flash-latest") {
+        modelSelect.value = "gemini-flash-latest";
+      }
+    } else if (aliasOpt) {
+      if (modelSelect.value === "gemini-flash-latest") {
+        modelSelect.value = DEFAULT_MODEL;
+        state.model = DEFAULT_MODEL;
+      }
+      aliasOpt.remove();
+    }
+  }
+
+  function hasVerifiedAlias(verifiedAliases, aliasId) {
+    if (!verifiedAliases) return false;
+    if (Array.isArray(verifiedAliases)) return verifiedAliases.includes(aliasId);
+    return Boolean(verifiedAliases[aliasId]);
+  }
+
+  function renderModelVerificationReport(report) {
+    if (!report) return;
+    const list = Array.isArray(report.results) ? report.results : [];
+    const summary = report.summary || {};
+    const passedCount = typeof summary.passed === "number" ? summary.passed : summary.verified;
+    if (verifyModelsSummary && typeof passedCount === "number") {
+      verifyModelsSummary.textContent = `${passedCount}/${summary.total || list.length} verified`;
+    }
+    if (verifyModelsResults) {
+      verifyModelsResults.innerHTML = "";
+      if (list.length > 0) {
+        verifyModelsResults.classList.remove("hidden");
+        list.forEach((item) => {
+          const modelLabel = item.model || item.id || "unknown";
+          const httpStatus = item.httpStatus ?? item.status;
+          const row = document.createElement("div");
+          row.className = "verify-model-row";
+          const idSpan = document.createElement("span");
+          idSpan.className = "verify-model-id";
+          idSpan.textContent = `${modelLabel}${item.latencyMs ? ` (${item.latencyMs}ms)` : ""}`;
+          const stSpan = document.createElement("span");
+          stSpan.className = `verify-model-status ${item.ok ? "ok" : "fail"}`;
+          stSpan.textContent = item.ok ? "verified" : (httpStatus ? `err ${httpStatus}` : "failed");
+          stSpan.title = item.errorMessage || item.detail || "";
+          row.appendChild(idSpan);
+          row.appendChild(stSpan);
+          verifyModelsResults.appendChild(row);
+        });
+      }
+    }
+    const aliasVerified = hasVerifiedAlias(report?.summary?.verifiedAliases ?? report?.verifiedAliases, "gemini-flash-latest");
+    syncFlashLatestOption(aliasVerified, state.model);
+  }
+
+  async function syncServerModelsCatalog(proxyUrlOverride = "") {
+    try {
+      const proxyUrl = proxyUrlOverride || await resolveDiagnosticProxyUrl();
+      let data = null;
+      if (chrome?.runtime?.id && chrome.runtime.id !== "mock-sidekick-id") {
+        data = await new Promise((resolve) => {
+          chrome.runtime.sendMessage({ type: "GET_SERVER_MODELS", proxyUrl }, (res) => {
+            if (chrome.runtime.lastError) return resolve(null);
+            resolve(res || null);
+          });
+        });
+      } else {
+        const r = await fetchWithTimeout(`${proxyUrl}/api/models`, {}, 5000);
+        if (r.ok) data = await r.json();
+      }
+      if (data?.verifiedAliases) {
+        syncFlashLatestOption(hasVerifiedAlias(data.verifiedAliases, "gemini-flash-latest"), state.model);
+      }
+    } catch {}
+  }
+
+  if (verifyModelsBtn) {
+    verifyModelsBtn.addEventListener("click", async () => {
+      verifyModelsBtn.disabled = true;
+      if (verifyModelsSummary) verifyModelsSummary.textContent = "Probing all free-tier models…";
+      try {
+        const proxyUrl = await resolveDiagnosticProxyUrl();
+        const apiKey = (apiKeyInput?.value || state.apiKey || "").trim();
+        let res = null;
+        if (chrome?.runtime?.id && chrome.runtime.id !== "mock-sidekick-id") {
+          res = await new Promise((resolve) => {
+            chrome.runtime.sendMessage({ type: "VERIFY_FREE_TIER_MODELS", proxyUrl, apiKey }, (r) => {
+              if (chrome.runtime.lastError) return resolve({ success: false, error: chrome.runtime.lastError.message });
+              resolve(r || { success: false, error: "No response from worker" });
+            });
+          });
+        } else {
+          const r = await fetchWithTimeout(`${proxyUrl}/api/models/verify`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(apiKey ? { apiKey } : {})
+          }, 45000);
+          const payload = await r.json().catch(() => ({}));
+          res = r.ok ? { success: true, ...payload } : { success: false, error: payload.error || `HTTP ${r.status}` };
+        }
+        if (!res?.success) {
+          if (verifyModelsSummary) verifyModelsSummary.textContent = res?.error || "Probe failed";
+          showToast(res?.error || "Free-tier verification failed");
+          return;
+        }
+        renderModelVerificationReport(res);
+        const passed = typeof res.summary?.passed === "number" ? res.summary.passed : (res.summary?.verified || 0);
+        showToast(`Verified ${passed}/${res.summary?.total || 0} free-tier models`);
+      } catch (err) {
+        if (verifyModelsSummary) verifyModelsSummary.textContent = sanitizeKeyFromError(err?.message || "Verification error");
+      } finally {
+        verifyModelsBtn.disabled = false;
+      }
+    });
+  }
+
   async function loadSettings() {
     const storage = await chrome.storage.local.get([
       STORAGE_KEY_API_KEY,
@@ -1367,31 +1501,43 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       STORAGE_KEY_PROXY_URL,
       STORAGE_KEY_CUSTOM_TITLE,
       "gemini_sidekick_escalation_model",
-      "gemini_sidekick_verify_web"
+      "gemini_sidekick_verify_web",
+      "sidekickVerifiedAliases",
+      "sidekickModelVerifyReport"
     ]);
     const savedKey = (storage[STORAGE_KEY_API_KEY] || "").trim();
     const rawProxy = (storage[STORAGE_KEY_PROXY_URL] || "").trim();
     const norm = normalizeProxy(rawProxy);
     savedProxyUrl = norm.ok ? norm.url : rawProxy;
     state.apiKey = savedKey;
-    const selectedModel = storage.gemini_sidekick_escalation_model === "gemini-helium" ? "gemini-helium" : DEFAULT_MODEL;
+    const aliasVerifiedLocal = hasVerifiedAlias(storage?.sidekickVerifiedAliases, "gemini-flash-latest");
+    const allowedModels = new Set(["gemini-3.5-flash-lite", "gemini-helium", "gemini-4-hydrogen", "gemini-flash-latest"]);
+    const savedModel = String(storage.gemini_sidekick_escalation_model || "").trim();
+    const selectedModel = allowedModels.has(savedModel) ? savedModel : DEFAULT_MODEL;
     state.model = selectedModel;
+    syncFlashLatestOption(aliasVerifiedLocal || selectedModel === "gemini-flash-latest", selectedModel);
     if (apiKeyInput) apiKeyInput.value = savedKey;
     if (proxyUrlInput) proxyUrlInput.value = savedProxyUrl;
-    if (modelSelect) modelSelect.value = selectedModel;
+    if (modelSelect && allowedModels.has(selectedModel)) modelSelect.value = selectedModel;
     const verifyToggle = document.getElementById("verifyWebToggle");
     if (verifyToggle) verifyToggle.checked = Boolean(storage.gemini_sidekick_verify_web);
     if (storage[STORAGE_KEY_CUSTOM_TITLE] && wordmarkWrapper) {
       wordmarkWrapper.textContent = String(storage[STORAGE_KEY_CUSTOM_TITLE]).slice(0, 32);
     }
+    if (storage.sidekickModelVerifyReport) {
+      renderModelVerificationReport(storage.sidekickModelVerifyReport);
+    }
     syncOnboardingVisibility();
+    syncServerModelsCatalog(savedProxyUrl);
   }
 
   async function saveSettings() {
     const key = (apiKeyInput?.value || "").trim();
     const rawProxy = (proxyUrlInput?.value || "").trim();
     const normProxy = normalizeProxy(rawProxy);
-    const chosenModel = modelSelect?.value === "gemini-helium" ? "gemini-helium" : DEFAULT_MODEL;
+    const allowedModels = new Set(["gemini-3.5-flash-lite", "gemini-helium", "gemini-4-hydrogen", "gemini-flash-latest"]);
+    const pickedModel = String(modelSelect?.value || "").trim();
+    const chosenModel = allowedModels.has(pickedModel) ? pickedModel : DEFAULT_MODEL;
     const verifyWeb = Boolean(document.getElementById("verifyWebToggle")?.checked);
 
     if (!normProxy.ok) {
@@ -1412,8 +1558,8 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
 
     try {
       if (key) {
-        const verification = await verifyApiKey(key, DEFAULT_MODEL);
-        await cacheKeyValidation(key, verification.valid, verification.valid ? {} : { error: verification.error, category: verification.category });
+        const verification = await verifyApiKey(key, chosenModel);
+        await cacheKeyValidation(key, verification.valid, verification.valid ? { model: verification.model || chosenModel } : { error: verification.error, category: verification.category, model: chosenModel });
         if (!verification.valid) {
           if (saveStatus) saveStatus.textContent = `Invalid: ${verification.error}`;
           if (typeof showToast === 'function') showToast(`API key verification failed: ${verification.error}`);
@@ -1436,6 +1582,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       state.model = chosenModel;
       if (proxyUrlInput) proxyUrlInput.value = proxy;
       syncOnboardingVisibility();
+      syncServerModelsCatalog(proxy);
 
       if (saveStatus) {
         saveStatus.textContent = "Verified & Saved ✓";
@@ -1460,8 +1607,8 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       onboardingSaveBtn.disabled = true;
       if (onboardingStatus) onboardingStatus.textContent = "Verifying key…";
       try {
-        const verification = await verifyApiKey(key, DEFAULT_MODEL);
-        await cacheKeyValidation(key, verification.valid, verification.valid ? {} : { error: verification.error, category: verification.category });
+        const verification = await verifyApiKey(key, state.model || DEFAULT_MODEL);
+        await cacheKeyValidation(key, verification.valid, verification.valid ? { model: verification.model || state.model || DEFAULT_MODEL } : { error: verification.error, category: verification.category });
         if (!verification.valid) {
           if (onboardingStatus) onboardingStatus.textContent = verification.error || "Key rejected.";
           return;
@@ -1728,8 +1875,8 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       doctorSaveKeyBtn.disabled = true;
       doctorSaveKeyBtn.textContent = "Testing…";
       try {
-        const verify = await verifyApiKey(key, DEFAULT_MODEL);
-        await cacheKeyValidation(key, verify.valid, verify.valid ? {} : { error: verify.error, category: verify.category });
+        const verify = await verifyApiKey(key, state.model || DEFAULT_MODEL);
+        await cacheKeyValidation(key, verify.valid, verify.valid ? { model: verify.model || state.model || DEFAULT_MODEL } : { error: verify.error, category: verify.category });
         if (!verify.valid) {
           showToast(`Verification failed: ${verify.error || 'Invalid key'}`);
           return;
@@ -2066,15 +2213,38 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     });
   }
 
-  // Unified Slash Command Registry (synced with SidekickCore.COMMAND_REGISTRY — zero dead entries)
+  // Unified Slash Command Registry (synced with SidekickCore.COMMAND_REGISTRY — 29 live commands)
   const SLASH_COMMANDS = (typeof globalThis !== "undefined" && Array.isArray(globalThis.SidekickCore?.COMMAND_REGISTRY))
     ? globalThis.SidekickCore.COMMAND_REGISTRY
     : [
-        { id: "summarize", name: "/summarize", aliases: ["/sum", "/brief"], tier: 1, desc: "Summarize the active webpage with citations", syntax: "/summarize" },
-        { id: "help", name: "/help", aliases: ["/shortcuts"], tier: 1, desc: "Show slash commands cheat sheet", syntax: "/help" },
-        { id: "audit", name: "/audit", aliases: [], tier: 3, desc: "Audit data redaction enclave", syntax: "/audit" },
-        { id: "sludge-audit", name: "/sludge-audit", aliases: [], tier: 3, desc: "Scan and disinfect predatory web patterns", syntax: "/sludge-audit" },
-        { id: "cancel-helper", name: "/cancel-helper", aliases: [], tier: 3, desc: "Find and confirm subscription cancel steps", syntax: "/cancel-helper" },
+        { id: "summarize", name: "/summarize", aliases: ["/sum", "/brief"], tier: 1, desc: "Summarize the active webpage with verbatim citations", syntax: "/summarize [tldr|bullets|deep]" },
+        { id: "cite", name: "/cite", aliases: ["/evidence"], tier: 1, desc: "Find verbatim supporting quotes on the page", syntax: "/cite <topic>" },
+        { id: "explain", name: "/explain", aliases: ["/eli5"], tier: 1, desc: "Explain a concept or selected text in plain English", syntax: "/explain [term]" },
+        { id: "actions", name: "/actions", aliases: ["/scan"], tier: 1, desc: "List interactive elements and coordinates on the page", syntax: "/actions" },
+        { id: "copy", name: "/copy", aliases: ["/export"], tier: 1, desc: "Copy or export chat/tables (last|all|md|json|csv)", syntax: "/copy [last|all|md|json|csv]" },
+        { id: "clear", name: "/clear", aliases: ["/reset", "/new"], tier: 1, desc: "Start a fresh chat session", syntax: "/clear" },
+        { id: "help", name: "/help", aliases: ["/shortcuts"], tier: 1, desc: "Open the command cheat sheet", syntax: "/help" },
+        { id: "click", name: "/click", aliases: [], tier: 2, desc: "Click an element by label via trusted CDP mouse", syntax: "/click <label>" },
+        { id: "fill", name: "/fill", aliases: ["/type"], tier: 2, desc: "Type text into a field (field = value)", syntax: "/fill <field> = <value>" },
+        { id: "hover", name: "/hover", aliases: [], tier: 2, desc: "Hover over a menu or tooltip trigger", syntax: "/hover <label>" },
+        { id: "key", name: "/key", aliases: ["/shortcut"], tier: 2, desc: "Press a special key or shortcut (e.g. Tab, Ctrl+A)", syntax: "/key <key|Ctrl+Key>" },
+        { id: "scroll", name: "/scroll", aliases: [], tier: 2, desc: "Scroll viewport (down|up|top|bottom)", syntax: "/scroll [down|up|top|bottom]" },
+        { id: "extract", name: "/extract", aliases: ["/scrape"], tier: 2, desc: "Extract structured tables, links, or JSON", syntax: "/extract [table|links|json|csv]" },
+        { id: "compare-tabs", name: "/compare-tabs", aliases: ["/tabs"], tier: 2, desc: "Read and compare all tabs in the active scope", syntax: "/compare-tabs [focus]" },
+        { id: "paginate", name: "/paginate", aliases: [], tier: 2, desc: "Crawl Next-page listings and deduplicate rows", syntax: "/paginate [maxPages]" },
+        { id: "speak", name: "/speak", aliases: ["/tts"], tier: 2, desc: "Read the last answer aloud", syntax: "/speak [stop]" },
+        { id: "verify", name: "/verify", aliases: ["/webcheck"], tier: 3, desc: "Verify claims against the live web via Google Search", syntax: "/verify <claim or blank for page>" },
+        { id: "factcheck", name: "/factcheck", aliases: [], tier: 3, desc: "Strict on-page claim verification against DOM quotes", syntax: "/factcheck <claim>" },
+        { id: "diff", name: "/diff", aliases: [], tier: 3, desc: "Compare current page against last saved snapshot", syntax: "/diff" },
+        { id: "sludge-audit", name: "/sludge-audit", aliases: [], tier: 3, desc: "Scan and neutralize predatory web dark patterns", syntax: "/sludge-audit" },
+        { id: "cancel-helper", name: "/cancel-helper", aliases: [], tier: 3, desc: "Find and confirm subscription cancellation steps", syntax: "/cancel-helper" },
+        { id: "watch", name: "/watch", aliases: [], tier: 3, desc: "Save a scheduled change watcher for this page", syntax: "/watch [minutes]" },
+        { id: "recipes", name: "/recipes", aliases: [], tier: 3, desc: "Open saved playbooks & workflows drawer", syntax: "/recipes" },
+        { id: "recall", name: "/recall", aliases: ["/search"], tier: 3, desc: "Search past conversations & saved findings", syntax: "/recall <keywords>" },
+        { id: "bookmarks", name: "/bookmarks", aliases: [], tier: 3, desc: "Search Chrome bookmarks (opt-in permission)", syntax: "/bookmarks <query>" },
+        { id: "history", name: "/history", aliases: [], tier: 3, desc: "Search Chrome browsing history (opt-in permission)", syntax: "/history <query>" },
+        { id: "downloads", name: "/downloads", aliases: [], tier: 3, desc: "Inspect recent downloads (opt-in permission)", syntax: "/downloads" },
+        { id: "audit", name: "/audit", aliases: [], tier: 3, desc: "Inspect Security Enclave data redaction audit", syntax: "/audit" },
         { id: "stop", name: "/stop", aliases: [], tier: 3, desc: "Emergency stop autonomous agent loop", syntax: "/stop" }
       ];
 
@@ -2167,6 +2337,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
 
   if (stopSpeechBtn) {
     stopSpeechBtn.addEventListener("click", () => {
+      try { if (activeTtsAudio) { activeTtsAudio.pause(); activeTtsAudio = null; } } catch {}
       try { if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel(); } catch {}
       if (speechBar) speechBar.classList.add("hidden");
     });
@@ -2398,7 +2569,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       const res = await fetchWithTimeout(`${proxyUrl}/api/health`, {}, 8000);
       if (res.ok) {
         const data = await res.json();
-        diagnosticHealthStatus.textContent = `Server: Online • Key: ${data.hasApiKey ? 'Injected' : 'Missing'} • Model: ${DEFAULT_MODEL}`;
+        diagnosticHealthStatus.textContent = `Server: Online • Key: ${data.hasApiKey ? 'Injected' : 'Missing'} • Model: ${state.model || DEFAULT_MODEL}`;
         diagnosticHealthStatus.style.color = '#8db39b';
       } else {
         diagnosticHealthStatus.textContent = `Server: HTTP ${res.status}`;
@@ -2472,7 +2643,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
           context: {
             activeTab: activeTabContext,
             agentState: currentAgentState,
-            model: DEFAULT_MODEL,
+            model: state.model || DEFAULT_MODEL,
           },
         }),
       }, 8000);
@@ -2579,18 +2750,93 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     return msgs.map((m) => `### ${m.role}\n${m.text}`).join("\n\n");
   }
 
-  function speakTextAloud(text) {
+  let activeTtsAudio = null;
+  let activeTtsObjectUrl = null;
+  let activeMicRecorder = null;
+  let activeMicStream = null;
+  let activeLiveWs = null;
+  let activeLiveCaptureCtx = null;
+  let activeLiveWorklet = null;
+  let activeLiveStream = null;
+  let activeLivePlayCtx = null;
+  let activeLiveNextPlayTime = 0;
+  const activeLiveSources = new Set();
+
+  function arrayBufferToBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let bin = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  function base64ToUint8Array(b64) {
+    const bin = atob(b64);
+    const len = bin.length;
+    const out = new Uint8Array(len);
+    for (let i = 0; i < len; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function speakTextAloud(text) {
+    const cleanText = String(text || "").trim().slice(0, 4000);
+    if (!cleanText) return;
     try {
-      if (!window.speechSynthesis) return showToast("Speech synthesis unavailable");
-      window.speechSynthesis.cancel();
-      const utt = new SpeechSynthesisUtterance(String(text || "").slice(0, 4000));
-      utt.rate = 1.02;
-      utt.onend = () => speechBar?.classList.add("hidden");
-      utt.onerror = () => speechBar?.classList.add("hidden");
-      speechBar?.classList.remove("hidden");
-      window.speechSynthesis.speak(utt);
-    } catch {
-      showToast("Could not start speech playback");
+      if (activeTtsAudio) { activeTtsAudio.pause(); activeTtsAudio = null; }
+      if (activeTtsObjectUrl) { URL.revokeObjectURL(activeTtsObjectUrl); activeTtsObjectUrl = null; }
+      if (window.speechSynthesis) window.speechSynthesis.cancel();
+    } catch {}
+
+    speechBar?.classList.remove("hidden");
+    try {
+      const proxyUrl = await resolveDiagnosticProxyUrl();
+      const res = await fetchWithTimeout(`${proxyUrl}/api/tts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: cleanText,
+          voiceName: "Kore",
+          model: "gemini-3.8-flash-lite-tts",
+          ...(state.apiKey ? { apiKey: state.apiKey } : {})
+        })
+      }, 25000);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.audioBase64) {
+        const bytes = base64ToUint8Array(data.audioBase64);
+        const blob = new Blob([bytes], { type: data.mimeType || "audio/wav" });
+        const objUrl = URL.createObjectURL(blob);
+        activeTtsObjectUrl = objUrl;
+        const audio = new Audio(objUrl);
+        activeTtsAudio = audio;
+        audio.onended = () => {
+          speechBar?.classList.add("hidden");
+          if (activeTtsObjectUrl) { URL.revokeObjectURL(activeTtsObjectUrl); activeTtsObjectUrl = null; }
+          activeTtsAudio = null;
+        };
+        audio.onerror = () => {
+          speechBar?.classList.add("hidden");
+          if (activeTtsObjectUrl) { URL.revokeObjectURL(activeTtsObjectUrl); activeTtsObjectUrl = null; }
+          activeTtsAudio = null;
+        };
+        await audio.play();
+        return;
+      }
+      throw new Error(data?.error || `TTS HTTP ${res.status}`);
+    } catch (err) {
+      if (window.speechSynthesis) {
+        try {
+          const utt = new SpeechSynthesisUtterance(cleanText);
+          utt.rate = 1.02;
+          utt.onend = () => speechBar?.classList.add("hidden");
+          utt.onerror = () => speechBar?.classList.add("hidden");
+          window.speechSynthesis.speak(utt);
+          return;
+        } catch {}
+      }
+      speechBar?.classList.add("hidden");
+      showToast(err?.message || "Speech synthesis unavailable");
     }
   }
 
@@ -2714,19 +2960,86 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     });
   }
 
-  // Voice Dictation (Web Speech API)
+  // Voice Dictation (Gemini 3.5 Transcribe STT via server proxy + fallback)
   const micBtn = document.getElementById("micBtn");
   if (micBtn) {
-    micBtn.addEventListener("click", () => {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) {
-        return showToast("Browser dictation unavailable in this environment.");
+    micBtn.addEventListener("click", async () => {
+      if (activeMicRecorder && activeMicRecorder.state !== "inactive") {
+        try { activeMicRecorder.stop(); } catch {}
+        micBtn.classList.remove("recording");
+        return;
       }
       if (activeSpeechRecognition) {
         try { activeSpeechRecognition.stop(); } catch {}
         activeSpeechRecognition = null;
         micBtn.classList.remove("recording");
         return;
+      }
+      if (navigator?.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined") {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          activeMicStream = stream;
+          const chunks = [];
+          const rec = new MediaRecorder(stream);
+          activeMicRecorder = rec;
+          micBtn.classList.add("recording");
+          rec.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+          };
+          rec.onstop = async () => {
+            micBtn.classList.remove("recording");
+            try { stream.getTracks().forEach((t) => t.stop()); } catch {}
+            activeMicStream = null;
+            activeMicRecorder = null;
+            if (chunks.length === 0) return;
+            const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
+            showToast("Transcribing audio…");
+            try {
+              const proxyUrl = await resolveDiagnosticProxyUrl();
+              const buf = await blob.arrayBuffer();
+              const r = await fetchWithTimeout(`${proxyUrl}/api/transcribe`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  audioBase64: arrayBufferToBase64(buf),
+                  mimeType: blob.type || "audio/webm",
+                  model: "gemini-3.5-transcribe",
+                  ...(state.apiKey ? { apiKey: state.apiKey } : {})
+                })
+              }, 25000);
+              const data = await r.json().catch(() => ({}));
+              if (!r.ok) throw new Error(data?.error || `Transcribe HTTP ${r.status}`);
+              const transcript = String(data?.transcript ?? data?.text ?? "").trim();
+              if (transcript) {
+                promptInput.value = `${promptInput.value ? `${promptInput.value} ` : ""}${transcript}`;
+                promptInput.focus();
+                showToast("Transcribed via Gemini STT");
+              } else {
+                showToast("No speech detected in audio");
+              }
+            } catch (err) {
+              showToast(`Transcription error: ${err?.message || "Server unavailable"}`);
+            }
+          };
+          rec.start();
+          showToast("Recording voice… click mic again to transcribe");
+          return;
+        } catch (err) {
+          micBtn.classList.remove("recording");
+          if (activeMicStream) {
+            try { activeMicStream.getTracks().forEach((t) => t.stop()); } catch {}
+            activeMicStream = null;
+          }
+          // Fall through to Web Speech only if MediaRecorder/permission failed and SpeechRecognition exists
+          const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+          if (!SR) {
+            return showToast(`Mic error: ${err?.message || "unavailable"}`);
+          }
+        }
+      }
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        return showToast("Microphone capture unavailable in this environment.");
       }
       try {
         const rec = new SR();
@@ -2754,6 +3067,150 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       }
     });
   }
+
+  // Bidirectional Gemini Live Audio / Transcribe / Translate WebSocket (/ws/live)
+  const liveVoiceBtn = document.getElementById("liveVoiceBtn");
+  const liveVoiceStrip = document.getElementById("liveVoiceStrip");
+  const liveModeSelect = document.getElementById("liveModeSelect");
+  const liveVoiceStatus = document.getElementById("liveVoiceStatus");
+  const stopLiveVoiceBtn = document.getElementById("stopLiveVoiceBtn");
+
+  function stopQueuedLivePlayback() {
+    for (const src of Array.from(activeLiveSources)) {
+      try { src.stop(); } catch {}
+      try { src.disconnect(); } catch {}
+      activeLiveSources.delete(src);
+    }
+    if (activeLivePlayCtx) {
+      activeLiveNextPlayTime = activeLivePlayCtx.currentTime;
+    } else {
+      activeLiveNextPlayTime = 0;
+    }
+  }
+
+  function stopLiveVoiceSession() {
+    stopQueuedLivePlayback();
+    try { if (activeLiveWs) activeLiveWs.close(); } catch {}
+    activeLiveWs = null;
+    try { if (activeLiveWorklet) activeLiveWorklet.disconnect(); } catch {}
+    activeLiveWorklet = null;
+    try { if (activeLiveStream) activeLiveStream.getTracks().forEach((t) => t.stop()); } catch {}
+    activeLiveStream = null;
+    try { if (activeLiveCaptureCtx) activeLiveCaptureCtx.close(); } catch {}
+    activeLiveCaptureCtx = null;
+    try { if (activeLivePlayCtx) activeLivePlayCtx.close(); } catch {}
+    activeLivePlayCtx = null;
+    activeLiveNextPlayTime = 0;
+    liveVoiceBtn?.classList.remove("live-active");
+    liveVoiceStrip?.classList.add("hidden");
+    if (liveVoiceStatus) liveVoiceStatus.textContent = "Ended";
+  }
+
+  async function startLiveVoiceSession() {
+    if (activeLiveWs) {
+      stopLiveVoiceSession();
+      return;
+    }
+    if (!navigator?.mediaDevices?.getUserMedia || typeof AudioContext === "undefined") {
+      return showToast("Live audio streaming requires Web Audio & microphone permission.");
+    }
+    const mode = String(liveModeSelect?.value || "live");
+    const liveModel = mode === "live_stt"
+      ? "gemini-3.5-transcribe-live"
+      : (mode === "live_translate" ? "gemini-4-live-translate" : "gemini-4-live");
+    liveVoiceStrip?.classList.remove("hidden");
+    liveVoiceBtn?.classList.add("live-active");
+    if (liveVoiceStatus) liveVoiceStatus.textContent = `Connecting ${liveModel}…`;
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      activeLiveStream = stream;
+
+      const proxyUrl = await resolveDiagnosticProxyUrl();
+      const wsBase = proxyUrl.replace(/^http:/i, "ws:").replace(/^https:/i, "wss:");
+      const ws = new WebSocket(`${wsBase}/ws/live?mode=${encodeURIComponent(mode)}&model=${encodeURIComponent(liveModel)}`);
+      activeLiveWs = ws;
+
+      ws.onopen = () => {
+        if (state.apiKey) {
+          try { ws.send(JSON.stringify({ type: "auth", apiKey: state.apiKey })); } catch {}
+        }
+      };
+
+      const captureCtx = new AudioContext();
+      activeLiveCaptureCtx = captureCtx;
+      const playCtx = new AudioContext({ sampleRate: 24000 });
+      activeLivePlayCtx = playCtx;
+      activeLiveNextPlayTime = playCtx.currentTime;
+
+      const workletUrl = chrome?.runtime?.getURL ? chrome.runtime.getURL("agents/pcm-worklet.js") : "/agents/pcm-worklet.js";
+      await captureCtx.audioWorklet.addModule(workletUrl);
+      const source = captureCtx.createMediaStreamSource(stream);
+      const workletNode = new AudioWorkletNode(captureCtx, "sidekick-pcm-capture");
+      activeLiveWorklet = workletNode;
+      workletNode.port.onmessage = (ev) => {
+        if (!activeLiveWs || activeLiveWs.readyState !== WebSocket.OPEN) return;
+        const buf = ev.data;
+        if (!buf) return;
+        try {
+          activeLiveWs.send(JSON.stringify({
+            audio: arrayBufferToBase64(buf),
+            mimeType: "audio/pcm;rate=16000"
+          }));
+        } catch {}
+      };
+      source.connect(workletNode);
+
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.ready) {
+            if (liveVoiceStatus) liveVoiceStatus.textContent = `Live · ${msg.model || liveModel}`;
+          } else if (msg.error) {
+            if (liveVoiceStatus) liveVoiceStatus.textContent = msg.error || "Live error";
+            showToast(msg.error || "Live session error");
+          } else if (msg.interimTranscript && liveVoiceStatus) {
+            liveVoiceStatus.textContent = String(msg.interimTranscript).slice(0, 80);
+          } else if (msg.inputTranscript && liveVoiceStatus) {
+            liveVoiceStatus.textContent = String(msg.inputTranscript).slice(0, 80);
+          } else if (msg.outputTranscript && liveVoiceStatus) {
+            liveVoiceStatus.textContent = String(msg.outputTranscript).slice(0, 80);
+          } else if (msg.interrupted && activeLivePlayCtx) {
+            stopQueuedLivePlayback();
+          }
+          if (msg.audio && activeLivePlayCtx) {
+            const rawBytes = base64ToUint8Array(String(msg.audio));
+            const samples = new Int16Array(rawBytes.buffer, rawBytes.byteOffset, Math.floor(rawBytes.byteLength / 2));
+            const f32 = new Float32Array(samples.length);
+            for (let i = 0; i < samples.length; i++) f32[i] = samples[i] / 32768;
+            const ab = activeLivePlayCtx.createBuffer(1, f32.length, 24000);
+            ab.getChannelData(0).set(f32);
+            const src = activeLivePlayCtx.createBufferSource();
+            src.buffer = ab;
+            src.connect(activeLivePlayCtx.destination);
+            activeLiveSources.add(src);
+            src.onended = () => activeLiveSources.delete(src);
+            const startAt = Math.max(activeLivePlayCtx.currentTime, activeLiveNextPlayTime);
+            src.start(startAt);
+            activeLiveNextPlayTime = startAt + ab.duration;
+          }
+        } catch {}
+      };
+      ws.onerror = () => {
+        showToast("Live WebSocket connection error");
+        stopLiveVoiceSession();
+      };
+      ws.onclose = () => {
+        if (activeLiveWs === ws) stopLiveVoiceSession();
+      };
+    } catch (err) {
+      showToast(`Live voice failed: ${err?.message || "unavailable"}`);
+      stopLiveVoiceSession();
+    }
+  }
+
+  liveVoiceBtn?.addEventListener("click", startLiveVoiceSession);
+  stopLiveVoiceBtn?.addEventListener("click", stopLiveVoiceSession);
 
   // Optional Permissions & Sync Controls in Settings
   document.querySelectorAll("[data-perm]").forEach((btn) => {
@@ -2825,10 +3282,49 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
         el.className = "wf-item";
         el.innerHTML = `<div class="wf-item-top"><span>${escapeHtml(r.name)}</span></div><div class="wf-item-sub">${escapeHtml(r.prompt)}</div><div class="wf-item-actions"><button type="button" class="micro-action-btn run-rec">Run</button><button type="button" class="micro-action-btn del-rec">Delete</button></div>`;
         el.querySelector(".run-rec")?.addEventListener("click", () => {
-          const rendered = globalThis.SidekickCore?.renderRecipeTemplate ? globalThis.SidekickCore.renderRecipeTemplate(r.prompt, {}) : r.prompt;
-          workflowsDrawer?.classList.add("hidden");
-          promptInput.value = rendered;
-          chatForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+          const vars = globalThis.SidekickCore?.extractRecipeVariables
+            ? globalThis.SidekickCore.extractRecipeVariables(r.prompt)
+            : Array.from(new Set(Array.from(String(r.prompt || "").matchAll(/\{\{([a-zA-Z0-9_ -]+)\}\}/g)).map((m) => m[1].trim()).filter(Boolean)));
+          if (!vars.length) {
+            workflowsDrawer?.classList.add("hidden");
+            promptInput.value = r.prompt;
+            chatForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+            return;
+          }
+          const existing = el.querySelector(".wf-recipe-params");
+          if (existing) { existing.remove(); return; }
+          const form = document.createElement("div");
+          form.className = "wf-form wf-recipe-params";
+          const inputs = {};
+          vars.forEach((vKey) => {
+            const inp = document.createElement("input");
+            inp.type = /pass|token|secret|key/i.test(vKey) ? "password" : "text";
+            inp.className = "flat-input";
+            inp.placeholder = `Enter ${vKey}`;
+            inp.autocomplete = "off";
+            inputs[vKey] = inp;
+            form.appendChild(inp);
+          });
+          const goBtn = document.createElement("button");
+          goBtn.type = "button";
+          goBtn.className = "mini-btn primary";
+          goBtn.textContent = "Run Recipe";
+          goBtn.addEventListener("click", () => {
+            const vals = {};
+            for (const vKey of vars) {
+              vals[vKey] = inputs[vKey].value;
+              inputs[vKey].value = "";
+            }
+            const rendered = globalThis.SidekickCore?.renderRecipeTemplate
+              ? globalThis.SidekickCore.renderRecipeTemplate(r.prompt, vals)
+              : String(r.prompt || "").replace(/\{\{([a-zA-Z0-9_ -]+)\}\}/g, (_, k) => vals[k.trim()] ?? "");
+            form.remove();
+            workflowsDrawer?.classList.add("hidden");
+            promptInput.value = rendered;
+            chatForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+          });
+          form.appendChild(goBtn);
+          el.appendChild(form);
         });
         el.querySelector(".del-rec")?.addEventListener("click", () => {
           chrome.runtime.sendMessage({ type: "RECIPES_DELETE", id: r.id }, () => loadRecipesList());
@@ -2924,13 +3420,30 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       const box = document.getElementById("memoryResultsList");
       if (!box) return;
       const list = Array.isArray(res?.results) ? res.results : [];
-      box.innerHTML = list.length ? "" : `<span class="field-caption">No matching saved conversations.</span>`;
-      list.forEach((m) => {
-        const el = document.createElement("div");
-        el.className = "wf-item";
-        el.innerHTML = `<div class="wf-item-top"><span>${escapeHtml(m.title)}</span></div><div class="wf-item-sub">${escapeHtml(m.snippet || "")}</div>`;
-        box.appendChild(el);
-      });
+      const renderMemList = (items) => {
+        box.innerHTML = items.length ? "" : `<span class="field-caption">No matching saved conversations.</span>`;
+        items.forEach((m) => {
+          const el = document.createElement("div");
+          el.className = "wf-item";
+          el.innerHTML = `<div class="wf-item-top"><span>${escapeHtml(m.title)}</span></div><div class="wf-item-sub">${escapeHtml(m.snippet || "")}</div>`;
+          box.appendChild(el);
+        });
+      };
+      renderMemList(list);
+      const qClean = String(query || "").trim();
+      if (qClean && list.length > 1) {
+        chrome.runtime.sendMessage({
+          type: "CALL_EMBEDDINGS_RANK",
+          payload: {
+            query: qClean,
+            documents: list.slice(0, 12).map((m) => `${m.title || ""} ${m.snippet || ""}`.trim())
+          }
+        }, (embRes) => {
+          if (chrome.runtime.lastError || !embRes?.success || !Array.isArray(embRes.ranked)) return;
+          const reordered = embRes.ranked.map((r) => list[r.index]).filter(Boolean);
+          if (reordered.length > 0) renderMemList(reordered);
+        });
+      }
     });
   }
   document.getElementById("memorySearchBtn")?.addEventListener("click", () => {

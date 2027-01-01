@@ -118,7 +118,7 @@ export function retrieveAdaptiveEvidence(
           const sentenceUnits = rawBody.split(/(?<=[.!?])\s+|\r?\n/);
           for (const unit of sentenceUnits) {
             const hasEntity = nonAttrTokens.every((tok) =>
-              new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\b`, "i").test(unit)
+              new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(unit)
             );
             const hasCurrency = /[\$€£¥]|\b(?:usd|eur|gbp)\b/i.test(unit);
             if (hasEntity && hasCurrency) {

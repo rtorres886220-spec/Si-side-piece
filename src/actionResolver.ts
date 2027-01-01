@@ -459,9 +459,13 @@ export function reIdentifyTarget(
     return { found: false, candidate: null, reason: "Live element index is empty" };
   }
 
-  // 1. Selector match
-  if (targetSpec.selector) {
-    const bySel = freshElements.find((e) => e.selector === targetSpec.selector);
+  // 1. Selector / InputSelector / LabelSelector match
+  if (targetSpec.selector || targetSpec.inputSelector || targetSpec.labelSelector) {
+    const bySel = freshElements.find((e) =>
+      (targetSpec.selector && e.selector === targetSpec.selector) ||
+      (targetSpec.inputSelector && (e.inputSelector === targetSpec.inputSelector || e.selector === targetSpec.inputSelector)) ||
+      (targetSpec.labelSelector && (e.labelSelector === targetSpec.labelSelector || e.selector === targetSpec.labelSelector))
+    );
     if (bySel && !bySel.disabled) return { found: true, candidate: bySel };
   }
 

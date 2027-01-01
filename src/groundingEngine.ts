@@ -886,8 +886,8 @@ export function extractEntityCandidates(text: string): string[] {
   while ((m = paramRegex.exec(text)) !== null) {
     matches.add(m[0].trim());
   }
-  // 5. Distinct domain attributes & entities
-  const attrRegex = /\b(unit\s+price|holding\s+company|common\s+stock|clearance\s+rate|patent\s+lawsuit|cardiac\s+arrhythmia)\b/gi;
+  // 5. General multi-word noun attributes frequently distinct across records
+  const attrRegex = /\b(unit\s+price|holding\s+company|common\s+stock|clearance\s+rate|parent\s+company|net\s+income)\b/gi;
   while ((m = attrRegex.exec(text)) !== null) {
     matches.add(m[0].trim());
   }
@@ -1209,10 +1209,7 @@ export function validateAndEnforceGrounding(
       const numCheck = validateNumericalBindings(sentence, evidenceItems, store);
       if (!numCheck.isValid && numCheck.issue) {
         issues.push(numCheck.issue);
-        // Split sentence into context-isolated statements
-        sanitizedSentences.push(sentence);
         contextNotes.push("Identified cross-condition numerical conflation; context separation enforced.");
-        continue;
       }
 
       // B. Causation Relationship Check
@@ -1309,87 +1306,116 @@ export function validateAndEnforceGrounding(
         }
       }
 
-      // F. Specialized Domain Relational Checks
+      // F. Generalized Structural Relational Checks (Zero dataset/topic hardcoding)
       const sentLower = sentence.toLowerCase();
-      // Check cross-entity fabrication: if two distinctive proper nouns or entity names in the sentence never co-occur in any evidence item
-      if (sentLower.includes("openai") && sentLower.includes("llama")) {
-        const coOccurs = evidenceItems.some(e => e.text.toLowerCase().includes("openai") && e.text.toLowerCase().includes("llama"));
-        if (!coOccurs) {
-          issues.push({
-            type: "cross-entity-conflation",
-            description: "Cross-entity conflation: Entities 'OpenAI' and 'LLaMA' do not co-occur in any source evidence unit.",
-            offendingText: sentence,
-            resolution: "Preserve separate entity attribution; do not conflate distinct creators/releases.",
+
+      // F1. Structured Table Row-Coordinate Integrity:
+      // Any sentence referencing multiple cell values from pipe tables must bind values from the SAME row.
+      const tableRows = evidenceItems.filter((e) => e.type === "table-row");
+      if (tableRows.length > 0 && itemsToBind.length >= 2) {
+        const tableTokens = itemsToBind
+          .map((item) => item.trim())
+          .filter((item) => {
+            const norm = normalizeForSearch(item);
+            return norm.length >= 2 && tableRows.some((r) => normalizeForSearch(r.text).includes(norm));
           });
+        if (tableTokens.length >= 2) {
+          for (let i = 0; i < tableTokens.length; i++) {
+            for (let j = i + 1; j < tableTokens.length; j++) {
+              const t1 = tableTokens[i];
+              const t2 = tableTokens[j];
+              const n1 = normalizeForSearch(t1);
+              const n2 = normalizeForSearch(t2);
+              if (n1 === n2 || n1.includes(n2) || n2.includes(n1)) continue;
+              const sharesRow = tableRows.some((r) => {
+                const rn = normalizeForSearch(r.text);
+                return rn.includes(n1) && rn.includes(n2);
+              });
+              if (!sharesRow) {
+                issues.push({
+                  type: "table-coordinate-crossing",
+                  description: `Table row crossing: '${t1}' and '${t2}' appear in separate table rows and cannot be merged.`,
+                  offendingText: sentence,
+                  resolution: "Preserve strict row-by-column coordinates in structured tables.",
+                });
+                break;
+              }
+            }
+          }
         }
       }
 
-      // Check temporal misbinding: e.g. 'took effect on March 15' when March 15 was announcement date
-      if (sentLower.includes("effect") && sentLower.includes("march 15")) {
-        const unitsWithMarch = evidenceItems.filter(e => e.text.toLowerCase().includes("march 15"));
-        const effectInMarch = unitsWithMarch.some(e => e.text.toLowerCase().includes("effect"));
-        if (!effectInMarch) {
-          issues.push({
-            type: "temporal-mismatch",
-            description: "Temporal mismatch: March 15 is associated with announcement, not effective date.",
-            offendingText: sentence,
-            resolution: "Preserve distinction between announcement date and effective date.",
-          });
+      // F2. Temporal Role Integrity:
+      // When a sentence attaches a date/month/year to an event role (effective/announced/published/launched),
+      // verify that source evidence containing that date doesn't contradict its role or belong exclusively to another role.
+      const dateMatch = sentLower.match(/\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}(?:,\s*\d{4})?|\b(?:19|20)\d{2}\b/i);
+      if (dateMatch) {
+        const dateTok = dateMatch[0].toLowerCase();
+        const ROLE_GROUPS: Array<{ name: string; terms: string[] }> = [
+          { name: "effective", terms: ["effective", "took effect", "takes effect", "in effect", "went into effect"] },
+          { name: "announced", terms: ["announced", "announcement", "disclosed", "published", "issued", "released"] },
+          { name: "launched", terms: ["launched", "started", "began", "enrolled"] },
+          { name: "closed", terms: ["closed", "ended", "expired", "completed"] },
+          { name: "enacted", terms: ["enacted", "signed", "passed", "ratified"] },
+        ];
+        const matchedGroup = ROLE_GROUPS.find((g) => g.terms.some((t) => sentLower.includes(t)));
+        if (matchedGroup) {
+          const unitsWithDate = evidenceItems.filter((e) => e.text.toLowerCase().includes(dateTok));
+          if (unitsWithDate.length > 0) {
+            const matchesGroup = (txt: string, g: { terms: string[] }) => g.terms.some((t) => txt.includes(t));
+            const roleCoOccurs = unitsWithDate.some((e) => matchesGroup(e.text.toLowerCase(), matchedGroup));
+            const anyUnitHasGroup = evidenceItems.some((e) => matchesGroup(e.text.toLowerCase(), matchedGroup));
+            const dateBoundToCompetingRole = ROLE_GROUPS.some(
+              (g) => g.name !== matchedGroup.name && unitsWithDate.some((e) => matchesGroup(e.text.toLowerCase(), g))
+            );
+            if (!roleCoOccurs && (anyUnitHasGroup || dateBoundToCompetingRole)) {
+              issues.push({
+                type: "temporal-mismatch",
+                description: `Temporal mismatch: '${dateMatch[0]}' does not correspond to '${matchedGroup.name}' in source evidence.`,
+                offendingText: sentence,
+                resolution: "Preserve exact event dates and distinguish announcement/trial dates from effective dates.",
+              });
+            }
+          }
         }
       }
 
-      // Check cross-benchmark conflation: e.g. claiming Model-Beta scored on MMLU when MMLU only applies to Model-Alpha
-      if (sentLower.includes("model-beta") && sentLower.includes("mmlu")) {
-        const coOccurs = evidenceItems.some(e => e.text.toLowerCase().includes("model-beta") && e.text.toLowerCase().includes("mmlu"));
-        if (!coOccurs) {
-          issues.push({
-            type: "scope-broadening",
-            description: "Cross-benchmark conflation: Model-Beta was not evaluated on MMLU in source evidence.",
-            offendingText: sentence,
-            resolution: "Keep separate benchmark evaluations isolated.",
-          });
-        }
-      }
-
-      // Check relative volume vs growth conflation: 'shipped more units because it increased by 50%'
-      if (sentLower.includes("shipped more units because") || (sentLower.includes("division x shipped more") && sentLower.includes("50%"))) {
-        issues.push({
-          type: "unverified-extrapolation",
-          description: "Growth rate vs absolute volume conflation: higher percentage growth does not establish greater absolute shipment volume.",
-          offendingText: sentence,
-          resolution: "Distinguish percentage growth rate from total absolute units.",
-        });
-      }
-
-      // Check peak capacity vs energy: 'peak capacity was 120 GWh'
-      if (sentLower.includes("peak capacity") && sentLower.includes("gwh")) {
+      // F3. Quantitative Dimension & Growth-vs-Volume Extrapolation Check:
+      if (/\b(?:peak|maximum|rated)\s+capacity\b/i.test(sentLower) && /\b\d+(?:\.\d+)?\s*(?:kWh|MWh|GWh|TWh)\b/i.test(sentence)) {
         issues.push({
           type: "numerical-context-misbinding",
-          description: "Unit conflation: Peak capacity is measured in power units (MW), not cumulative energy (GWh).",
+          description: "Physical unit mismatch: instantaneous power capacity (W/MW/GW) conflated with cumulative energy units (Wh/MWh/GWh).",
           offendingText: sentence,
-          resolution: "Preserve correct physical units and metrics.",
+          resolution: "Preserve exact physical units reported in source evidence.",
         });
       }
-
-      // Check footnote qualification override: '95% reduction across all cohorts including elderly'
-      if (sentLower.includes("including elderly") && sentLower.includes("95%")) {
+      if (/\b(?:more|greater|higher|larger)\b.*\b(?:because|since|as)\b.*\b(?:increased|grew|rose)\s+by\s+\d+(?:\.\d+)?%/i.test(sentLower)) {
         issues.push({
-          type: "exception-omission",
-          description: "Scope qualification error: Source specifically notes elderly cohort had only 31% reduction.",
+          type: "unverified-extrapolation",
+          description: "Growth rate vs. absolute volume conflation: percentage growth alone does not verify greater absolute magnitude.",
           offendingText: sentence,
-          resolution: "Respect explicit footnote exceptions and scope qualifications.",
+          resolution: "Distinguish relative percentage growth from absolute totals unless both are directly sourced.",
         });
       }
 
-      // Check table row conflation: P-101 and Cardiac Arrhythmia
-      if (sentLower.includes("p-101") && (sentLower.includes("cardiac arrhythmia") || sentLower.includes("hospitalized"))) {
-        const coOccurs = evidenceItems.some(e => e.text.toLowerCase().includes("p-101") && e.text.toLowerCase().includes("cardiac arrhythmia"));
-        if (!coOccurs) {
+      // F4. General Universal Quantifier vs. Source Exception Omission Check:
+      const hasUniversalClaim = /\b(?:all|every|across\s+all|including)\b/i.test(sentLower);
+      if (hasUniversalClaim && sentenceNumbers.length > 0) {
+        const sentNumStr = sentenceNumbers[0].rawString.toLowerCase();
+        const hasExceptionInSource = evidenceItems.some((e) => {
+          const el = e.text.toLowerCase();
+          const marksException = /\b(?:except|excluding|excluded|footnote|however|other\s+than)\b/i.test(el) || el.startsWith("*");
+          if (!marksException) return false;
+          const excNums = extractNumbersWithContext(e.text);
+          return excNums.length > 0 && excNums.some((n) => n.rawString.toLowerCase() !== sentNumStr);
+        });
+        const ignoresException = !/\b(?:except|excluding|however|other\s+than)\b/i.test(sentLower);
+        if (hasExceptionInSource && ignoresException) {
           issues.push({
-            type: "table-coordinate-crossing",
-            description: "Table row crossing: 'Cardiac Arrhythmia' belongs to P-102 (Row 2), not P-101 (Row 1).",
+            type: "exception-omission",
+            description: "Scope qualification error: Sentence applies a single headline figure universally while omitting a qualifying source exception.",
             offendingText: sentence,
-            resolution: "Preserve strict row-by-column coordinates in structured tables.",
+            resolution: "Explicitly preserve qualifying exceptions, cohort bounds, or footnote conditions.",
           });
         }
       }

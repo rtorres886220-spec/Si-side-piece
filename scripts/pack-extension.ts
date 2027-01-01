@@ -157,6 +157,7 @@ export async function validateAndPackExtension(options: {
     "docparser.js",
     "lab.js",
     "doctor.js",
+    "pcm-worklet.js",
     "pipeline.bundle.js",
   ];
 

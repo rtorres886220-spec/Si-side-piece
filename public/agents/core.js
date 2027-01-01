@@ -593,7 +593,15 @@
     }
 
     if (visibleTopIframes.length === 1) {
-      return { matched: visibleTopIframes[0], reason: "SINGLE_VISIBLE_IFRAME" };
+      const single = visibleTopIframes[0];
+      if (sfUrl.startsWith("http") && single.src && single.src.startsWith("http")) {
+        try {
+          if (new URL(sfUrl).origin !== new URL(single.src).origin) {
+            return { matched: null, reason: "IFRAME_ORIGIN_MISMATCH" };
+          }
+        } catch {}
+      }
+      return { matched: single, reason: "SINGLE_VISIBLE_IFRAME" };
     }
 
     return { matched: null, reason: "IFRAME_NOT_MATCHED" };
@@ -639,8 +647,37 @@
     critic: { thinkingLevel: "MEDIUM", temperature: 0.0, maxOutputTokens: 4096 },
     transform: { thinkingLevel: "LOW", temperature: 0.5, maxOutputTokens: 4096 },
     conversational: { thinkingLevel: "LOW", temperature: 0.5, maxOutputTokens: 2048 },
-    summarize: { thinkingLevel: "MEDIUM", temperature: 0.1, maxOutputTokens: 4096 }
+    summarize: { thinkingLevel: "HIGH", temperature: 0.1, maxOutputTokens: 4096 }
   };
+
+  const MODEL_CAPABILITIES = {
+    "gemini-3.5-flash-lite": { maxThinking: "HIGH", adaptiveThinking: "MINIMAL", supportsTemperature: true, supportsMinimal: true },
+    "gemini-helium": { maxThinking: "XHIGH", adaptiveThinking: "MINIMAL", supportsTemperature: false, supportsMinimal: true },
+    "gemini-4-hydrogen": { maxThinking: "XHIGH", adaptiveThinking: "LOW", supportsTemperature: false, supportsMinimal: false },
+    "gemini-flash-latest": { maxThinking: "HIGH", adaptiveThinking: "LOW", supportsTemperature: false, supportsMinimal: false }
+  };
+
+  function getModelThinkingForRole(modelId = LOCKED_MODEL, role = "answer") {
+    const caps = MODEL_CAPABILITIES[modelId] || MODEL_CAPABILITIES[LOCKED_MODEL];
+    if (role === "action_recovery") return "MEDIUM";
+    const isAction = role === "action" || role === "action_route" || role === "router";
+    return isAction ? caps.adaptiveThinking : caps.maxThinking;
+  }
+
+  function sanitizeModelThinkingLevel(modelId = LOCKED_MODEL, level) {
+    const caps = MODEL_CAPABILITIES[modelId] || MODEL_CAPABILITIES[LOCKED_MODEL];
+    if (!level) return undefined;
+    let upper = String(level).trim().toUpperCase();
+    if (!["MINIMAL", "LOW", "MEDIUM", "HIGH", "XHIGH"].includes(upper)) return undefined;
+    if (upper === "MINIMAL" && !caps.supportsMinimal) upper = "LOW";
+    if (upper === "XHIGH" && caps.maxThinking !== "XHIGH") upper = caps.maxThinking;
+    return upper;
+  }
+
+  function supportsModelTemperature(modelId = LOCKED_MODEL) {
+    const caps = MODEL_CAPABILITIES[modelId];
+    return caps ? caps.supportsTemperature : false;
+  }
 
   function getThinkingProfile(role = "action") {
     const profile = THINKING_PROFILES[role] || THINKING_PROFILES.action;
@@ -648,19 +685,21 @@
   }
 
   const AVAILABLE_MODELS = [
-    { id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Fast Default)", tier: "default" },
-    { id: "gemini-helium", label: "gemini-helium (Enhanced Reasoning)", tier: "escalation" }
+    { id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Default · Fast)", tier: "default" },
+    { id: "gemini-helium", label: "gemini-helium (Gemini 4 Flash · xhigh thinking)", tier: "escalation" },
+    { id: "gemini-4-hydrogen", label: "gemini-4-hydrogen (Hydrogen · xhigh thinking)", tier: "escalation" }
   ];
 
-  const ESCALATION_ALLOWED_SET = new Set(["gemini-3.5-flash-lite", "gemini-helium"]);
+  const ESCALATION_ALLOWED_SET = new Set([
+    "gemini-3.5-flash-lite",
+    "gemini-helium",
+    "gemini-4-hydrogen",
+    "gemini-flash-latest"
+  ]);
 
-  function resolveEffectiveModel(requestedModel = "", role = "action") {
+  function resolveEffectiveModel(requestedModel = "", _role = "action") {
     const clean = String(requestedModel || "").trim();
     if (ESCALATION_ALLOWED_SET.has(clean)) {
-      // Reserve escalation strictly for deep/audit/vision/synthesis roles unless explicitly selected
-      if (role === "action" && clean !== LOCKED_MODEL) {
-        return LOCKED_MODEL;
-      }
       return clean;
     }
     return LOCKED_MODEL;
@@ -1251,7 +1290,7 @@
   }
 
   // =========================================================================
-  // Unified Live Slash Command Registry (26 Commands, Zero Dead Entries)
+  // Unified Live Slash Command Registry (29 Commands, Zero Dead Entries)
   // =========================================================================
   const COMMAND_REGISTRY = [
     // Tier 1: Core Essentials
@@ -1291,11 +1330,15 @@
   return {
     LOCKED_MODEL,
     AVAILABLE_MODELS,
+    MODEL_CAPABILITIES,
     THINKING_PROFILES,
     VALID_ACTION_TYPES,
     AGENT_DECISION_RESPONSE_SCHEMA,
     COMMAND_REGISTRY,
     resolveEffectiveModel,
+    getModelThinkingForRole,
+    sanitizeModelThinkingLevel,
+    supportsModelTemperature,
     isSafeHttpUrl,
     normalizeProxyUrl,
     fingerprintApiKey,
