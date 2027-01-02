@@ -44,6 +44,7 @@ export function loadWorker() {
       get: async (id: number) => ({ id, url: world.url, title: "Shop", groupId: -1, status: "complete" }),
       query: async () => [{ id: 1, url: world.url, title: "Shop" }],
       update: async (_id: number, p: any) => void (world.url = p.url || world.url),
+      captureVisibleTab: async () => world.screenshot,
       sendMessage: (_id: number, msg: any, ...rest: any[]) => {
         const cb = rest.find((r) => typeof r === "function");
         return cb ? void setTimeout(() => cb(reply(msg, _id)), 0) : Promise.resolve(reply(msg, _id));

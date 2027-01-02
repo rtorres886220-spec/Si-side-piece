@@ -18,7 +18,7 @@ Reproduce with `npx tsx --test scripts/test-security-gates.ts` (17 tests: runs t
 17 test scripts exit 0. eval-flash-lite-live was not run (needs a key). tsc and build clean.
 
 ### Answer quality
-Reproduce with `npm run test:answers` (11 tests on the real background worker). Items marked * were also compared in Chromium, old build against new, with a stand-in model server.
+Reproduce with `npm run test:answers` (12 tests on the real background worker). Items marked * were also compared in Chromium, old build against new, with a stand-in model server.
 
 - * Questions reach the answer model. Before, the page reader was called with its arguments swapped, crashed every time, and all 15 test questions fell through to the click agent. That agent ran on minimal thinking and was told each question was a step that must change the page.
 - * The model gets the conversation so far, so follow-ups work. Before, every message was sent alone.
@@ -30,6 +30,7 @@ Reproduce with `npm run test:answers` (11 tests on the real background worker). 
 - Cut-off, blocked and empty replies are shown as errors. Before, they could appear as an answer.
 - `/cite`, `/factcheck`, `/explain` and `/verify` now get the page text.
 - The hidden-text firewall, pinned notes and Lab exclusions apply to answers too.
+- * Estimates (2027-01-02, from a user's chat): "what would this site cost to build?" got "The page does not contain this answer" and a wide range three times. The cause was our own rule telling the model to say that. The rules now separate facts on the page from judgment, ask for one figure with its parts, and ask for deeper work when the user objects. The model also gets how the site is built (tools, sections, 3D, forms, linked pages) and a screenshot. Replayed in Chromium: all three messages send this, in one model call each. What real Gemini then answers is UNPROVEN.
 - Old settings asserted in 4 test files were updated to the new ones. No test was removed.
 
 ### Dead code removal

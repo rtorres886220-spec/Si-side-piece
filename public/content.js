@@ -1778,6 +1778,7 @@
       date: metadata.date || "",
       selectedText: sanitizedSelection,
       bodyText: formattedBody,
+      buildFacts: describeBuild(),
       structuredEvidence: structuredUnits,
       tables: structuredTables,
       charCount: formattedBody.length,
@@ -1791,6 +1792,61 @@
     cachedContext = result;
     cachedContextVersion = docMutationVersion;
     return result;
+  }
+
+  /**
+   * How the site is put together, for questions its words cannot answer (what it would cost to build,
+   * what it runs on, how complex it is). Counts and known tool names only, never form values or full links.
+   */
+  function describeBuild() {
+    try {
+      const count = (sel) => document.querySelectorAll(sel).length;
+      const urls = [
+        ...Array.from(document.querySelectorAll("script[src], link[href], img[src], source[src], iframe[src]"), (e) => e.src || e.href),
+        ...performance.getEntriesByType("resource").map((e) => e.name)
+      ].filter((u) => /^https?:/i.test(u));
+      const loaded = urls.join("\n").toLowerCase();
+      const made = (document.querySelector('meta[name="generator"]')?.getAttribute("content") || "").slice(0, 60);
+      const has = (sel) => Boolean(document.querySelector(sel));
+      const tools = [
+        ["Next.js", has("#__next, script#__NEXT_DATA__") || loaded.includes("/_next/")],
+        ["Nuxt", has("#__nuxt")],
+        ["Astro", has("astro-island") || loaded.includes("/_astro/")],
+        ["SvelteKit", loaded.includes("/_app/immutable/")],
+        ["Angular", has("[ng-version]")],
+        ["Webflow", has("html[data-wf-site]")],
+        ["Framer", has("[data-framer-name], [data-framer-component-type]") || loaded.includes("framerusercontent.com")],
+        ["Wix", loaded.includes("static.wixstatic.com") || loaded.includes("parastorage.com")],
+        ["Squarespace", loaded.includes("squarespace.com")],
+        ["Shopify", loaded.includes("cdn.shopify.com")],
+        ["WordPress", loaded.includes("/wp-content/")],
+        ["Three.js (3D)", has('canvas[data-engine*="three" i]') || /three(?:\.module)?(?:\.min)?\.js/.test(loaded)],
+        ["Spline (3D)", has("spline-viewer") || loaded.includes("spline.design") || loaded.includes(".splinecode")],
+        ["3D model files", has("model-viewer") || /\.(?:glb|gltf)(?:[?#\n]|$)/.test(loaded)],
+        ["GSAP animation", has(".pin-spacer") || /gsap|scrolltrigger/.test(loaded)],
+        ["Lottie animation", has("lottie-player, dotlottie-player") || loaded.includes("lottie")],
+        ["Stripe payments", loaded.includes("js.stripe.com")],
+        ["Tailwind CSS", loaded.includes("tailwind")]
+      ].filter(([, found]) => found).map(([name]) => name);
+
+      const paths = new Set();
+      for (const a of document.querySelectorAll("a[href]")) {
+        if (a.origin !== location.origin) continue;
+        const parts = a.pathname.split("/").filter(Boolean).slice(0, 2).filter((p) => p.length <= 40 && !/\d{4,}|%|@/.test(p));
+        paths.add(`/${parts.join("/")}`);
+      }
+      const canvases = Array.from(document.querySelectorAll("canvas")).filter((c) => c.clientWidth * c.clientHeight > 10000).length;
+      const screens = Math.max(1, Math.round(document.documentElement.scrollHeight / Math.max(1, window.innerHeight)));
+      const animations = typeof document.getAnimations === "function" ? document.getAnimations().length : 0;
+      return [
+        `Tools detected: ${tools.join(", ") || "none recognised (bundled code can hide them)"}${made ? `. Generator tag: ${made}` : ""}`,
+        `This page: about ${screens} screens tall, ${count("section, main > div, main > article")} sections, ${count("h1, h2, h3")} headings, ${count("img, picture")} images, ${count("video")} videos, ${count("svg")} SVG graphics`,
+        `Interactive: ${canvases} large canvases (3D or custom drawing), ${animations} animations running now, ${count("form")} forms, ${count("input, select, textarea")} fields, ${count("button, [role=button]")} buttons, ${count("iframe")} embeds`,
+        `Pages linked from here on the same site: ${paths.size}${paths.size ? ` (${Array.from(paths).slice(0, 25).join(", ")})` : ""}`
+      ].map(sanitizeString).join("\n");
+    } catch {
+      return "";
+    }
   }
 
   /**
