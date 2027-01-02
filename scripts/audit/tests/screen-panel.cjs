@@ -1,5 +1,6 @@
 // Real window: Chrome's debugging bar, Esc on the page, closing the panel during a task and during an answer, optional permissions.
 const { screen } = require("../lib/screen.cjs");
+const { savedChats } = require("../lib/rig.cjs");
 const { script } = require("../lib/agent.cjs");
 async function main() {
   const s = await screen(); const { rig, sleep } = s;
@@ -36,7 +37,7 @@ async function main() {
     // 4. Close the panel while an answer is being written
     rig.model.brain = () => ({ text: JSON.stringify({ needsBrowser: false, answer: "The long answer.", citations: [] }), delayMs: 2500 }); await fresh(); const n = rig.model.calls.length;
     await say(p, "tell me about this page"); await sleep(700); p.close(); s.click(500, 600); s.key("ctrl+shift+space"); await sleep(3500); s.key("ctrl+shift+space"); await s.waitPanel(); await sleep(1500); p = await s.attach(/sidepanel\.html/);
-    console.log(`panel closed while an answer is coming: calls ${rig.model.calls.length - n}, cut off ${rig.model.calls.at(-1).aborted}; saved chats ${JSON.stringify(await rig.sw.evaluate(() => chrome.storage.local.get("sidekickConversations").then((r) => (r.sidekickConversations || []).map((c) => c.messages.slice(-2).map((m) => `${m.role}: ${String(m.content || m.text || "").slice(0, 40)}`)))))}`);
+    console.log(`panel closed while an answer is coming: calls ${rig.model.calls.length - n}, cut off ${rig.model.calls.at(-1).aborted}; saved chats ${JSON.stringify((await savedChats(rig.sw)).map((c) => c.messages.slice(-2).map((m) => `${m.role}: ${String(m.content || m.text || "").slice(0, 40)}`)))}`);
     // 5. Optional permissions
     rig.model.brain = rig.model.defaultBrain; await fresh();
     await say(p, "/bookmarks garden"); await sleep(900); console.log(`\n/bookmarks before allowing it: ${JSON.stringify((await s.last(p)).slice(0, 120))} / ${JSON.stringify(await p.eval(() => window.__toasts.splice(0)))}`);

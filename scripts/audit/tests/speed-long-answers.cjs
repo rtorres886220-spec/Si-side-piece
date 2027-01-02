@@ -1,9 +1,9 @@
 // Long streamed answers, and what happens when saved chats reach Chrome's 10 MB limit.
-const { launch, sleep, ask } = require("../lib/rig.cjs");
+const { launch, sleep, ask, savedChats } = require("../lib/rig.cjs");
 async function main() {
   const rig = await launch();
   for (const size of [5000, 20000, 60000]) {
-    await rig.sw.evaluate(() => chrome.storage.local.remove(["sidekickConversations", "sidekickActiveConversationId"]));
+    await rig.sw.evaluate(() => chrome.storage.local.get(null).then((all) => chrome.storage.local.remove(Object.keys(all).filter((k) => /^sidekick(Chat|Conversations|Active)/.test(k)))));
     const pieces = Math.round(size / 20);
     rig.model.brain = () => ({ text: "word and ".repeat(size / 9), chunks: pieces, chunkDelayMs: 1 });
     const p = await rig.openPanel();
@@ -29,7 +29,7 @@ async function main() {
   for (let i = 1; i <= 12; i++) { await rig.sw.evaluate(() => { geminiClient.pacer.startTimestamps = []; }); rig.model.brain = () => ({ text: JSON.stringify({ needsBrowser: false, answer: `NEW ANSWER ${i} ` + "y".repeat(30000), citations: [] }) }); await ask(p, `new question ${i}`); }
   await sleep(500);
   const toast = await p.evaluate(() => window.__toasts.slice());
-  const kept = await rig.sw.evaluate(() => chrome.storage.local.get("sidekickConversations").then((r) => r.sidekickConversations.at(-1).messages.filter((m) => /NEW ANSWER/.test(m.text)).length));
+  const kept = (await savedChats(rig.sw)).flatMap((c) => c.messages).filter((m) => /NEW ANSWER/.test(m.text)).length;
   console.log(`asked 12 more questions near the limit: ${kept} of 12 new answers were really saved, warnings shown: ${JSON.stringify(toast)}, storage ${(await rig.sw.evaluate(() => chrome.storage.local.getBytesInUse(null)) / 1048576).toFixed(1)} MB`);
   const save = await rig.sw.evaluate(() => chrome.storage.local.set({ gemini_sidekick_test: "x".repeat(600000) }).then(() => "ok", (e) => e.message));
   console.log(`saving anything else at that point: ${save}`);

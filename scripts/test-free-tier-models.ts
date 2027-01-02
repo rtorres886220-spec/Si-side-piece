@@ -240,9 +240,10 @@ test('server and client integration checks align Interactions API, security guar
   assert.match(bgCode, /VERIFY_FREE_TIER_MODELS/);
   assert.match(bgCode, /CALL_EMBEDDINGS_RANK/);
   assert.match(bgCode, /DECISIONS_API_CONSEQUENTIAL/);
-  assert.match(bgCode, /prompt:\s*effectivePrompt/);
-  assert.match(bgCode, /role:\s*streamRole/);
-  assert.match(bgCode, /generationConfig:\s*streamGenerationConfig/);
+  const streamCode = bgCode.slice(bgCode.indexOf('async function streamThroughServer'));
+  assert.match(streamCode, /prompt, history, systemInstruction, model, role, verifyWeb, screenshotDataUrl,/);
+  assert.match(streamCode, /generationConfig:\s*\{[^}]*maxOutputTokens/);
+  assert.match(streamCode, /\/api\/gemini\/stream/);
 
   // Extension sidepanel & Web preview modalities wire alignment
   assert.match(spCode, /hasVerifiedAlias/);

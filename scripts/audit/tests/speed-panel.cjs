@@ -1,12 +1,12 @@
 // Side panel speed: opening, long history, each new message, worker start-up. (Long answers: speed-long-answers.)
 const { launch, median, sleep } = require("../lib/rig.cjs");
 const convs = (n, m, chars) => Array.from({ length: n }, (_, c) => ({ id: `c${c}`, title: `Chat ${c}`, createdAt: 1, updatedAt: c, messages: Array.from({ length: m }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: `Message ${i} ` + "lorem ipsum dolor sit amet ".repeat(chars / 27), ts: i, msgId: `m${c}_${i}` })) }));
-async function open(rig) {
+async function open(rig, chats) {
   const p = await rig.ctx.newPage();
   const t = Date.now();
   await p.goto(`chrome-extension://${rig.id}/sidepanel.html`, { waitUntil: "load" });
   const loaded = Date.now() - t;
-  await p.waitForFunction(() => document.querySelectorAll("#historyList > *").length > 0);
+  await p.waitForFunction((n) => document.getElementById("promptInput") && (!n || document.querySelectorAll(".message-row").length > 0), chats);
   const ready = Date.now() - t;
   const m = await p.evaluate(() => ({ nodes: document.querySelectorAll("*").length, rows: document.querySelectorAll(".message-row").length, heap: Math.round(performance.memory.usedJSHeapSize / 1048576) }));
   return { p, loaded, ready, ...m };
@@ -16,7 +16,7 @@ async function main() {
   for (const [label, data] of [["empty history", null], ["30 chats of 80 messages (2,000 characters each)", convs(30, 80, 2000)]]) {
     if (data) await rig.sw.evaluate((d) => chrome.storage.local.set({ sidekickConversations: d, sidekickActiveConversationId: "c29" }), data);
     const runs = [];
-    for (let i = 0; i < 5; i++) { const o = await open(rig); runs.push(o); if (i < 4) await o.p.close(); }
+    for (let i = 0; i < 5; i++) { const o = await open(rig, data ? data.length : 0); runs.push(o); if (i < 4) await o.p.close(); }
     const o = runs.at(-1);
     console.log(`open panel, ${label}: page loaded ${median(runs.map((r) => r.loaded))} ms, usable ${median(runs.map((r) => r.ready))} ms, ${o.rows} messages shown, ${o.nodes} nodes, ${o.heap} MB`);
     await rig.openSite("shop", "/");

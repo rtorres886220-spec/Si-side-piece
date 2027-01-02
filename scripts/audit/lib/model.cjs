@@ -34,7 +34,7 @@ function defaultBrain({ kind, prompt, sys }) {
     const price = seen(/Current price: ?\n?\$(\d+)/);
     return { text: json({ needsBrowser: false, answer: `Reply to "${q.slice(0, 80)}". Title seen: ${seen(/Title: (.*)/).slice(0, 80)}. Price seen: ${price || "none"}.`, citations: [] }) };
   }
-  if (kind === "summarize") return { text: json({ summary: "A short overview of the page.", bullets: [{ text: "First point", quote: seen(/CONTENT:\n([^\n]{10,80})/) }] }) };
+  if (kind === "summarize") return { text: json({ summary: "A short overview of the page.", bullets: [{ text: "First point", quote: seen(/\nURL: [^\n]*\n\n(?:[#*\[(-][^\n]*\n+)*([^\n]{10,80})/) }] }) };
   if (kind === "plan") return { text: json({ steps: [{ description: "Do what was asked", requiresUserInfo: false, precondition: {}, expectedPostcondition: { type: "dom_mutated" } }] }) };
   if (kind === "review") return { text: json({ answer: seen(/DRAFT ANSWER:\n([\s\S]*?)\n\n<<</) || "checked" }) };
   if (kind === "agent") return { text: json(decision({ actionType: "FINISH", summary: "Done." })) };

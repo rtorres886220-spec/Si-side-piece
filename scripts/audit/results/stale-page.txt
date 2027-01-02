@@ -1,9 +1,9 @@
 OK    first question: page shows "" $310, Sidekick read "Flight to Lisbon" $310
 OK    changed, asked at once: page shows "" $999, Sidekick read "Flight to Lisbon" $999
-WRONG changed after 11 s of quiet: page shows "" $777, Sidekick read "Flight to Lisbon" $999
-WRONG asked again: page shows "" $777, Sidekick read "Flight to Lisbon" $999
-WRONG moved to another view without a reload, after 11 s: page shows "Flight to Oslo" $904, Sidekick read "Flight to Lisbon" $999
-WRONG site swapped the page body (Turbo style), asked at once: page shows "Hotel in Porto" $222, Sidekick read "Flight to Lisbon" $310
-WRONG price inside a web component changed, asked at once: page shows "" $66, Sidekick read "Shadow shop" $55
-typed text reaches the model: no
+OK    changed after 11 s of quiet: page shows "" $777, Sidekick read "Flight to Lisbon" $777
+OK    asked again: page shows "" $777, Sidekick read "Flight to Lisbon" $777
+OK    moved to another view without a reload, after 11 s: page shows "Flight to Oslo" $904, Sidekick read "Flight to Oslo" $904
+OK    site swapped the page body (Turbo style), asked at once: page shows "Hotel in Porto" $222, Sidekick read "Hotel in Porto" $222
+OK    price inside a web component changed, asked at once: page shows "" $66, Sidekick read "Shadow shop" $66
+typed text reaches the model: yes
 problems [] []

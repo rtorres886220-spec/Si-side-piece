@@ -1,6 +1,6 @@
-open panel, empty history: page loaded 39 ms, usable 50 ms, 0 messages shown, 481 nodes, 5 MB
-   one question + answer: panel frozen 3 ms on Send, 2 saves totalling 0 KB
-open panel, 30 chats of 80 messages (2,000 characters each): page loaded 32 ms, usable 363 ms, 80 messages shown, 1120 nodes, 7 MB
-   one question + answer: panel frozen 40 ms on Send, 2 saves totalling 9664 KB
-worker asleep: first reply 12 ms; awake: 0.6 ms
-problems []
+page.waitForFunction: Timeout 30000ms exceeded.
+    at open (/home/user/Si-side-piece/scripts/audit/tests/speed-panel.cjs:9:11)
+    at async main (/home/user/Si-side-piece/scripts/audit/tests/speed-panel.cjs:19:45) {
+  log: [],
+  name: 'TimeoutError'
+}

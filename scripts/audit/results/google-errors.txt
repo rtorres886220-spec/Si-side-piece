@@ -1,25 +1,25 @@
 page too long (400)
-   tries 1, 0.1 s, user sees: Doctor Diagnostic Gemini API Key Rejected INVALID_KEY: Your Gemini API key was rejected or lacks permission. Please verify it in Settings. Configure API Key Open Doctor
+   tries 1, 0.0 s, user sees: This page or file is too long for Gemini. Select the part you mean and ask again, or start a new chat.
 server error 500, then fine
-   tries 2, 1.2 s, user sees: GOOD ANSWER
+   tries 2, 1.3 s, user sees: GOOD ANSWER
 overloaded 503, then fine
-   tries 2, 1.6 s, user sees: GOOD ANSWER
+   tries 2, 1.2 s, user sees: GOOD ANSWER
 key not valid (400)
-   tries 1, 15.0 s, user sees: NOTHING NEW (repeated cards are hidden) after 15 s
+   tries 1, 0.0 s, user sees: Doctor Diagnostic Gemini API Key Rejected Your Gemini API key was rejected or lacks permission. Please verify it in Settings. Configure API Key Open Doctor
 key blocked (403)
-   tries 1, 15.0 s, user sees: NOTHING NEW (repeated cards are hidden) after 15 s
+   tries 1, 0.0 s, user sees: Doctor Diagnostic Gemini API Key Rejected Your Gemini API key was rejected or lacks permission. Please verify it in Settings. Configure API Key Open Doctor
 model not found (404)
    tries 1, 0.0 s, user sees: The locked model gemini-3.5-flash-lite is unavailable or not accessible for this API key.
 connection dropped half way, then fine
    tries 2, 0.0 s, user sees: GOOD ANSWER
 answer cut by the length limit
-   tries 1, 0.3 s, user sees: The answer came back incomplete. Please try again.
+   tries 1, 0.0 s, user sees: The first part of a long answer that stops(This is where Gemini reached its length limit. Ask me to continue.)
 blocked by Gemini's safety filter
-   tries 1, 0.3 s, user sees: Gemini declined to answer (SAFETY).
+   tries 1, 0.0 s, user sees: Gemini declined to answer (SAFETY).
 empty reply, then fine
-   tries 2, 1.1 s, user sees: GOOD ANSWER
+   tries 2, 1.3 s, user sees: GOOD ANSWER
 reply is not JSON
-   tries 1, 0.3 s, user sees: Plain words instead of JSON.
+   tries 1, 0.0 s, user sees: Plain words instead of JSON.
 no internet
-   3.4 s, user sees: Failed to fetch
+   3.4 s, user sees: Could not reach Gemini. Check your internet connection and try again.
 problems [] []

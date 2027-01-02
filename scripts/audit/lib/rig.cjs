@@ -77,17 +77,25 @@ async function launch({ extension = true, key = KEY, brain, realWeb = false, vie
   return rig;
 }
 
-const replies = (panel) => panel.evaluate(() => [...document.querySelectorAll("#messagesList .message-row.assistant .message-content, #messagesList .diagnostic-card")].map((e) => e.textContent.trim().replace(/\s+/g, " ")));
+/** What the panel shows while an answer is on its way. */
+const waiting = (panel) => panel.evaluate(() => [...document.querySelectorAll("#messagesList .is-writing")].map((e) => e.innerText.trim().replace(/\s+/g, " ")).join(" / ")).catch(() => "");
+/** The saved chats, oldest first. Chats are stored one key each. */
+const savedChats = (sw) => sw.evaluate(async () => {
+  const { sidekickChatIndex: index = [] } = await chrome.storage.local.get("sidekickChatIndex");
+  const all = await chrome.storage.local.get(index.map((c) => `sidekickChat:${c.id}`));
+  return Object.values(all).sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0));
+});
+const replies = (panel) => panel.evaluate(() => [...document.querySelectorAll("#messagesList .message-row.assistant:not(.is-writing) .message-content, #messagesList .diagnostic-card")].map((e) => e.textContent.trim().replace(/\s+/g, " ")));
 /** Types into the real composer and waits for a new settled reply, card or question. Returns text and seconds. */
 async function ask(panel, text, { timeout = 30000 } = {}) {
-  const before = (await replies(panel)).length;
+  const ALL = "#messagesList .message-row.assistant:not(.is-writing) .message-content, #messagesList .diagnostic-card";
+  await panel.evaluate((s) => document.querySelectorAll(s).forEach((e) => { e.__seen = true; }), ALL);
   const t0 = Date.now();
   await panel.evaluate((t) => { const i = document.getElementById("promptInput"); i.value = t; i.closest("form").requestSubmit(); }, text);
   while (Date.now() - t0 < timeout) {
     await sleep(40);
-    const r = await replies(panel);
-    const last = r[r.length - 1] || "";
-    if (r.length > before && !/^Thinking…$/.test(last)) return { text: last, ms: Date.now() - t0, count: r.length - before };
+    const fresh = await panel.evaluate((s) => [...document.querySelectorAll(s)].filter((e) => !e.__seen).map((e) => e.textContent.trim().replace(/\s+/g, " ")), ALL);
+    if (fresh.length && !/^Thinking…$/.test(fresh.at(-1))) return { text: fresh.at(-1), ms: Date.now() - t0, count: fresh.length };
   }
   return { text: null, ms: Date.now() - t0, count: 0 };
 }
@@ -101,4 +109,4 @@ async function waitAgent(rig, { timeout = 60000, until = ["COMPLETED", "ERROR", 
   }
   return agentState(rig.sw);
 }
-module.exports = { launch, sleep, median, replies, ask, decision, agentState, waitAgent, mk, ROOT, TMP, CHROME, OUT, KEY, axeSource };
+module.exports = { launch, sleep, median, replies, savedChats, waiting, ask, decision, agentState, waitAgent, mk, ROOT, TMP, CHROME, OUT, KEY, axeSource };

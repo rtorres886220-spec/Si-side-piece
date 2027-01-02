@@ -1,5 +1,6 @@
 // Two Chrome windows side by side, real mouse and keyboard. Window 1: a page with the Sidekick panel. Window 2: a news article.
 const { screen } = require("../lib/screen.cjs");
+const { savedChats } = require("../lib/rig.cjs");
 const { script } = require("../lib/agent.cjs");
 async function main() {
   const s = await screen(); const { rig, sleep } = s;
@@ -48,7 +49,7 @@ async function main() {
     const both = (await s.panels()).length; n = rig.model.calls.length; await say("what does this page say?"); await sleep(2200);
     const texts = []; for (let i = 0; i < both; i++) { const q = await s.attach(/sidepanel\.html/, i); texts.push(await q.eval(() => [...document.querySelectorAll(".message-row.user .message-content")].map((e) => e.textContent.trim()).slice(-2))); q.close(); }
     console.log(`D. a panel in each window (${both} open): page sent ${sent(n, "answer")}; questions shown in each panel ${JSON.stringify(texts)}`);
-    const conv = await rig.sw.evaluate(() => chrome.storage.local.get("sidekickConversations").then((r) => (r.sidekickConversations || []).map((c) => c.messages.length))); console.log("   saved chats and their message counts:", JSON.stringify(conv));
+    const conv = (await savedChats(rig.sw)).map((c) => c.messages.length); console.log("   saved chats and their message counts:", JSON.stringify(conv));
     p.close();
   } catch (e) { console.log("FAILED", e.stack.slice(0, 400)); s.shot("two-fail.png"); } finally { await s.close(); }
 }

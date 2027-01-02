@@ -1,5 +1,5 @@
 // Double Enter, asking during an answer, slow compare blocking a question, two panels, worker killed.
-const { launch, ask, sleep, replies, agentState } = require("../lib/rig.cjs");
+const { launch, ask, sleep, replies, waiting, agentState } = require("../lib/rig.cjs");
 const { script } = require("../lib/agent.cjs");
 async function main() {
   let brain = ({ kind }) => (kind === "answer" ? { delayMs: 1500, text: JSON.stringify({ needsBrowser: false, answer: "GOOD ANSWER", citations: [] }) } : null);
@@ -26,7 +26,7 @@ async function main() {
   brain = ({ kind }) => kind === "compare" ? { delayMs: 8000, text: "| A | B |\n|---|---|\n| $42.50 | $39.00 |\n\n**Cheaper:** Second shop" } : { text: JSON.stringify({ needsBrowser: false, answer: "GOOD ANSWER", citations: [] }) };
   await panel.evaluate(() => { const i = document.getElementById("promptInput"); i.value = "/compare-tabs"; i.closest("form").requestSubmit(); });
   await sleep(700);
-  console.log(`compare running: panel shows ${await last()}, busy ${await panel.evaluate(() => document.querySelector("[data-busy]")?.dataset.busy)}`);
+  console.log(`compare running: panel shows "${await waiting(panel)}", busy ${await panel.evaluate(() => document.querySelector("[data-busy]")?.dataset.busy)}`);
   const r = await ask(panel, "quick question", { timeout: 15000 });
   console.log(`question asked during compare: first new reply after ${(r.ms / 1000).toFixed(1)} s: ${r.text?.slice(0, 90)}`);
   await sleep(1500);
@@ -40,7 +40,7 @@ async function main() {
   await sleep(700);
   await panel2.evaluate(() => { const i = document.getElementById("promptInput"); i.value = "/verify quick claim"; i.closest("form").requestSubmit(); });
   await sleep(6000);
-  console.log(`two panels: the slow one shows ${await last()}; busy ${await panel.evaluate(() => document.querySelector("[data-busy]")?.dataset.busy)}`);
+  console.log(`two panels: the slow one shows ${JSON.stringify((await replies(panel)).slice(-2))}; busy ${await panel.evaluate(() => document.querySelector("[data-busy]")?.dataset.busy)}`);
   await panel2.close();
 
   // 5. Worker killed during an answer, then during a task

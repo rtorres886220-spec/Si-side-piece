@@ -89,7 +89,7 @@
         retryable: true,
         message: isProxy
           ? `Server Proxy (${proxyUrl || "configured URL"}) timed out. Verify the proxy is responsive.`
-          : "Gemini API request timed out after 30s. Check your internet connection."
+          : "Gemini did not answer in time. It may be busy: please try again."
       };
     }
     if (status === 404 || lower.includes("not found") || lower.includes("not_found")) {
@@ -104,6 +104,24 @@
         code: "PROXY_AUTH_REQUIRED",
         retryable: false,
         message: "Your Server Proxy refused this request. Enter its access token (SIDEKICK_PROXY_SECRET) in Settings → Server Access Token."
+      };
+    }
+    if ((status === 400 || status === 413) && /too (?:long|large)|exceeds the maximum|token count|payload size|request entity/.test(lower)) {
+      return {
+        code: "TOO_LONG",
+        retryable: false,
+        message: "This page or file is too long for Gemini. Select the part you mean and ask again, or start a new chat."
+      };
+    }
+    if (status === 400 && !/api[_ ]key|credential|unauthenticated/.test(lower) && msg.trim()) {
+      let detail = msg;
+      try { detail = JSON.parse(msg)?.error?.message || msg; } catch {}
+      return {
+        code: "BAD_REQUEST",
+        retryable: false,
+        message: /location is not supported/i.test(detail)
+          ? "Google does not offer the Gemini API in your country or region."
+          : `Gemini did not accept this request: ${String(detail).replace(/\s+/g, " ").slice(0, 240)}`
       };
     }
     if (status === 400 || status === 401 || status === 403 || lower.includes("api_key_invalid") || lower.includes("api key not valid")) {
@@ -147,7 +165,7 @@
       return {
         code: "NETWORK_ERROR",
         retryable: true,
-        message: "Network connection error reaching Gemini API. Check your internet connection."
+        message: "Could not reach Gemini. Check your internet connection and try again."
       };
     }
     return {
@@ -889,6 +907,74 @@
     }
   }
 
+  /** Reads JSON that is still being written: everything that has arrived so far, with open strings and lists closed. */
+  function parsePartialJson(rawText) {
+    const s = String(rawText || "");
+    let i = s.indexOf("{");
+    if (i === -1) return null;
+    const END = {};
+    const space = () => { while (i < s.length && /\s/.test(s[i])) i++; };
+    const readString = () => {
+      let out = "";
+      for (i++; i < s.length; i++) {
+        if (s[i] === '"') { i++; return { text: out, closed: true }; }
+        if (s[i] !== "\\") { out += s[i]; continue; }
+        const code = s[i + 1] === "u" ? s.slice(i + 2, i + 6) : "";
+        if (i + 1 >= s.length || (s[i + 1] === "u" && code.length < 4)) { i = s.length; break; }
+        out += s[i + 1] === "u" ? String.fromCharCode(parseInt(code, 16)) : ({ n: "\n", t: "\t", r: "", b: "", f: "" }[s[i + 1]] ?? s[i + 1]);
+        i += s[i + 1] === "u" ? 5 : 1;
+      }
+      return { text: out, closed: false };
+    };
+    const readValue = () => {
+      space();
+      if (i >= s.length) return END;
+      if (s[i] === '"') return readString().text;
+      if (s[i] === "{") {
+        const obj = {};
+        for (i++; ;) {
+          space();
+          if (s[i] === "}") { i++; return obj; }
+          if (s[i] === ",") { i++; continue; }
+          if (s[i] !== '"') return obj;
+          const key = readString();
+          space();
+          if (!key.closed || s[i] !== ":") return obj;
+          i++;
+          const value = readValue();
+          if (value === END) return obj;
+          obj[key.text] = value;
+        }
+      }
+      if (s[i] === "[") {
+        const list = [];
+        for (i++; ;) {
+          space();
+          if (s[i] === "]") { i++; return list; }
+          if (s[i] === ",") { i++; continue; }
+          const value = readValue();
+          if (value === END) return list;
+          list.push(value);
+        }
+      }
+      const word = s.slice(i).match(/^[^\s,}\]]+/)?.[0] || "";
+      i += Math.max(1, word.length);
+      if (word === "true" || word === "false") return word === "true";
+      return word === "null" || word === "" || Number.isNaN(Number(word)) ? (i >= s.length ? END : null) : Number(word);
+    };
+    const value = readValue();
+    return value === END ? null : value;
+  }
+
+  /** How long Google asks us to wait, in seconds: from the header, or from the text of the error. 0 if it does not say. */
+  function readRetryDelaySeconds(headerValue, bodyText) {
+    const header = Number(headerValue);
+    const text = String(bodyText || "");
+    const found = text.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/) || text.match(/retry in (\d+(?:\.\d+)?)\s*s/i);
+    const seconds = Number.isFinite(header) && header > 0 ? header : found ? Number(found[1]) + 0.5 : 0;
+    return Math.min(60, Math.ceil(seconds));
+  }
+
   /** Numbers of two digits or more in the answer that appear nowhere in the sources. */
   function findUnsupportedNumbers(answer, sources) {
     const numbersIn = (t) => (String(t || "").match(/\d[\d,]*(?:\.\d+)?/g) || []).map((n) => n.replace(/,/g, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""));
@@ -1583,6 +1669,8 @@
     toModelTurns,
     formatConversation,
     parseModelJson,
+    parsePartialJson,
+    readRetryDelaySeconds,
     findUnsupportedNumbers,
     createEnclaveNonce,
     wrapUntrustedContent,

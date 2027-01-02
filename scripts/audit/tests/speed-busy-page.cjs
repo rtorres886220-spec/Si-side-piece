@@ -1,5 +1,5 @@
 // A page that never stops changing, memory after heavy use, and the cost of the 10-second change watcher.
-const { launch, sleep, ask, median } = require("../lib/rig.cjs");
+const { launch, sleep, ask, savedChats, median } = require("../lib/rig.cjs");
 async function main() {
   const rig = await launch();
   const panel = await rig.openPanel();
@@ -30,7 +30,7 @@ async function main() {
   console.log(`   memory: page ${mb(a1)} -> ${mb(a2)} MB, panel ${mb(p1)} -> ${mb(p2)} MB, worker ${s1} -> ${s2} MB; panel nodes ${p1.Nodes} -> ${p2.Nodes}, listeners ${p1.JSEventListeners} -> ${p2.JSEventListeners}`);
   const last = rig.model.calls.at(-1), first = rig.model.calls.find((c) => /question number 0/.test(c.prompt));
   console.log(`   size of what is sent: question 1 ${Math.round(first.bytes / 1024)} KB, question 60 ${Math.round(last.bytes / 1024)} KB (${last.turns} turns)`);
-  console.log(`   messages kept: ${await rig.sw.evaluate(() => chrome.storage.local.get("sidekickConversations").then((r) => r.sidekickConversations.at(-1).messages.length))} of 120`);
+  console.log(`   messages kept: ${(await savedChats(rig.sw)).at(-1).messages.length} of 120`);
   await rig.close();
 }
 main().catch((e) => { console.error(e); process.exit(1); });

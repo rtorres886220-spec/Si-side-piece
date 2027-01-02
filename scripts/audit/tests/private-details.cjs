@@ -30,7 +30,7 @@ async function main() {
       const calls = rig.model.calls.slice(n0);
       const all = calls.map((c) => c.sys + "\n" + c.prompt).join("\n=====\n");
       const leaks = Object.entries(SECRETS).filter(([, v]) => all.includes(v));
-      console.log(`${name} (${calls.map((c) => c.kind).join(",") || "no calls"}, screenshots: ${calls.filter((c) => c.imageChars).length}): ${leaks.length ? leaks.map(([k, v]) => `\n   LEAKED ${k}: …${where(all, v)}…`).join("") : "nothing leaked"}`);
+      console.log(`${name} (${calls.map((c) => c.kind).join(",") || "no calls"}, screenshots: ${calls.filter((c) => c.imageChars).length}): ${leaks.length ? leaks.map(([k, v]) => `\n   ${/^(e-?mail|phone)/i.test(k) ? "sent (contact details are meant to be readable)" : "LEAKED"} ${k}: …${where(all, v)}…`).join("") : "nothing leaked"}`);
     }
     await site.close();
   }

@@ -19,7 +19,7 @@
       <div id="wordmarkWrapper" class="wordmark-wrapper" title="Click to rename">
         <span id="wordmarkS">S</span><span id="wordmarkUper" class="wordmark-foldable">uper </span><span id="wordmarkI">I</span><span id="wordmarkNtelligence" class="wordmark-foldable">ntelligence</span>
       </div>
-      <input type="text" id="renameInput" class="rename-input hidden" placeholder="Name (e.g. Sⁱ, Bernard)..." />
+      <input type="text" id="renameInput" aria-label="Name of your assistant" class="rename-input hidden" placeholder="Name (e.g. Sⁱ, Bernard)..." />
 
       <div class="header-actions">
         <button id="newChatBtn" class="icon-btn" title="New chat" aria-label="New chat">
@@ -94,10 +94,10 @@
 
 
     <!-- Tab Group Details & Managed Tabs Popover Drawer -->
-    <div id="tabGroupDrawer" class="group-drawer hidden">
+    <section id="tabGroupDrawer" class="group-drawer hidden" aria-label="Tab group">
       <div class="group-drawer-header">
         <span class="group-drawer-title">Managed Chrome Tab Group</span>
-        <button id="closeGroupDrawerBtn" class="drawer-close" type="button">&times;</button>
+        <button id="closeGroupDrawerBtn" class="drawer-close" type="button" aria-label="Close tab group">&times;</button>
       </div>
       <div class="group-drawer-body">
         <div class="isolation-toggle-row">
@@ -106,7 +106,7 @@
             <span class="isolation-desc">Sidekick will ONLY control tabs inside this group, keeping all other tabs safe.</span>
           </div>
           <label class="switch">
-            <input type="checkbox" id="isolationToggle">
+            <input type="checkbox" id="isolationToggle" aria-label="Strict Group Isolation">
             <span class="slider round"></span>
           </label>
         </div>
@@ -126,7 +126,7 @@
           <button id="unbindGroupBtn" class="action-btn text-danger" type="button">Unbind Group</button>
         </div>
       </div>
-    </div>
+    </section>
 
     <!-- Isolation Warning Banner: Alert when active tab is outside the managed group -->
     <div id="isolationWarningBanner" class="isolation-banner hidden">
@@ -160,9 +160,9 @@
     </div>
 
     <!-- History Drawer (Minimal overlay) -->
-    <section id="historyDrawer" class="drawer hidden">
+    <section id="historyDrawer" class="drawer hidden" aria-label="History">
       <div class="drawer-header">
-        <span class="drawer-title">History</span>
+        <h2 class="drawer-title">History</h2>
         <button id="closeHistoryBtn" class="drawer-close" aria-label="Close history">&times;</button>
       </div>
       <div id="historyList" class="history-list"></div>
@@ -172,9 +172,9 @@
     </section>
 
     <!-- Settings Drawer (Minimal overlay) -->
-    <section id="settingsDrawer" class="drawer hidden">
+    <section id="settingsDrawer" class="drawer hidden" aria-label="Settings">
       <div class="drawer-header">
-        <span class="drawer-title">Settings</span>
+        <h2 class="drawer-title">Settings</h2>
         <button id="closeSettingsBtn" class="drawer-close" aria-label="Close settings">&times;</button>
       </div>
       <div class="drawer-body">
@@ -243,7 +243,7 @@
             <span class="field-caption">Enables Google Search grounding on streaming answers &amp; <code>/verify</code>.</span>
           </div>
           <label class="switch">
-            <input type="checkbox" id="verifyWebToggle">
+            <input type="checkbox" id="verifyWebToggle" aria-label="Verify on Live Web">
             <span class="slider round"></span>
           </label>
         </div>
@@ -270,28 +270,28 @@
         <div class="drawer-actions">
           <button id="saveSettingsBtn" class="action-btn">Save</button>
           <a href="manual.html" target="_blank" rel="noopener noreferrer" class="subtle-link">Beginner's Manual ↗</a>
-          <span id="saveStatus" class="save-indicator"></span>
+          <span id="saveStatus" class="save-indicator" role="status"></span>
         </div>
       </div>
     </section>
 
     <!-- Workflows Drawer (Recipes, Watchers, Profile, Memory, Diff) -->
-    <section id="workflowsDrawer" class="drawer hidden">
+    <section id="workflowsDrawer" class="drawer hidden" aria-label="Workflows">
       <div class="drawer-header">
-        <span class="drawer-title">Workflows</span>
+        <h2 class="drawer-title">Workflows</h2>
         <button id="closeWorkflowsBtn" class="drawer-close" aria-label="Close workflows">&times;</button>
       </div>
       <div class="wf-tabs" role="tablist">
-        <button type="button" class="wf-tab active" data-wf-tab="recipes">Recipes</button>
-        <button type="button" class="wf-tab" data-wf-tab="watchers">Watchers</button>
-        <button type="button" class="wf-tab" data-wf-tab="profile">Profile</button>
-        <button type="button" class="wf-tab" data-wf-tab="memory">Memory</button>
-        <button type="button" class="wf-tab" data-wf-tab="diff">Diff</button>
-        <button type="button" class="wf-tab" data-wf-tab="lab">Lab</button>
+        <button type="button" role="tab" id="wfTab-recipes" aria-selected="true" class="wf-tab active" data-wf-tab="recipes">Recipes</button>
+        <button type="button" role="tab" id="wfTab-watchers" aria-selected="false" class="wf-tab" data-wf-tab="watchers">Watchers</button>
+        <button type="button" role="tab" id="wfTab-profile" aria-selected="false" class="wf-tab" data-wf-tab="profile">Profile</button>
+        <button type="button" role="tab" id="wfTab-memory" aria-selected="false" class="wf-tab" data-wf-tab="memory">Memory</button>
+        <button type="button" role="tab" id="wfTab-diff" aria-selected="false" class="wf-tab" data-wf-tab="diff">Diff</button>
+        <button type="button" role="tab" id="wfTab-lab" aria-selected="false" class="wf-tab" data-wf-tab="lab">Lab</button>
       </div>
       <div class="drawer-body wf-body">
         <!-- Recipes -->
-        <div class="wf-pane" data-wf-pane="recipes">
+        <div class="wf-pane" role="tabpanel" aria-labelledby="wfTab-recipes" data-wf-pane="recipes">
           <div class="wf-form">
             <input type="text" id="recipeNameInput" class="flat-input" placeholder="Recipe name (e.g. Price Audit)" />
             <textarea id="recipePromptInput" class="flat-input wf-textarea" placeholder="Prompt template with optional {{target}} variable…"></textarea>
@@ -300,7 +300,7 @@
           <div id="recipesList" class="wf-list"></div>
         </div>
         <!-- Watchers -->
-        <div class="wf-pane hidden" data-wf-pane="watchers">
+        <div class="wf-pane hidden" role="tabpanel" aria-labelledby="wfTab-watchers" data-wf-pane="watchers">
           <div class="wf-form">
             <input type="text" id="watcherLabelInput" class="flat-input" placeholder="Label (optional)" />
             <input type="text" id="watcherUrlInput" class="flat-input" placeholder="https://... (blank uses current tab)" />
@@ -313,7 +313,7 @@
           <div id="watchersList" class="wf-list"></div>
         </div>
         <!-- Profile -->
-        <div class="wf-pane hidden" data-wf-pane="profile">
+        <div class="wf-pane hidden" role="tabpanel" aria-labelledby="wfTab-profile" data-wf-pane="profile">
           <span class="field-caption">Non-sensitive preferences &amp; context only. Cards, SSNs, passwords, and API keys are rejected automatically.</span>
           <div class="wf-form">
             <input type="text" id="profileNameInput" class="flat-input" placeholder="Display name" />
@@ -325,7 +325,7 @@
           </div>
         </div>
         <!-- Memory -->
-        <div class="wf-pane hidden" data-wf-pane="memory">
+        <div class="wf-pane hidden" role="tabpanel" aria-labelledby="wfTab-memory" data-wf-pane="memory">
           <div class="wf-inline-row">
             <input type="text" id="memorySearchInput" class="flat-input" placeholder="Search past chats &amp; findings…" />
             <button type="button" id="memorySearchBtn" class="mini-btn primary">Search</button>
@@ -333,7 +333,7 @@
           <div id="memoryResultsList" class="wf-list"></div>
         </div>
         <!-- Diff -->
-        <div class="wf-pane hidden" data-wf-pane="diff">
+        <div class="wf-pane hidden" role="tabpanel" aria-labelledby="wfTab-diff" data-wf-pane="diff">
           <div class="perm-btn-row">
             <button type="button" id="saveSnapshotBtn" class="mini-btn primary">Save Baseline</button>
             <button type="button" id="runDiffBtn" class="mini-btn">Compare Now</button>
@@ -341,7 +341,7 @@
           <div id="diffOutputBox" class="wf-diff-box field-caption">Save a baseline snapshot of the active tab to detect changes later.</div>
         </div>
         <!-- Lab (6 Collapsible Power-User Accordions) -->
-        <div class="wf-pane hidden" data-wf-pane="lab">
+        <div class="wf-pane hidden" role="tabpanel" aria-labelledby="wfTab-lab" data-wf-pane="lab">
           <details class="wf-accordion" id="labMacrosAcc">
             <summary class="wf-accordion-summary">Macros <span id="labMacrosMeta" class="field-caption"></span></summary>
             <div class="wf-accordion-body">
@@ -440,10 +440,10 @@
     </section>
 
     <!-- Doctor Drawer (Standalone Preflight & Self-Healing Hub) -->
-    <section id="doctorDrawer" class="drawer hidden">
+    <section id="doctorDrawer" class="drawer hidden" aria-label="System Doctor">
       <div class="drawer-header">
         <div class="doctor-drawer-title-wrap">
-          <span class="drawer-title">System Doctor</span>
+          <h2 class="drawer-title">System Doctor</h2>
           <span class="meta-sep" aria-hidden="true">·</span>
           <span id="doctorOverallBadge" class="doctor-status-badge checking">Checking…</span>
         </div>
@@ -477,7 +477,7 @@
         <div id="doctorQuickKeySection" class="doctor-key-box hidden">
           <div class="field-label">Quick Gemini API Key Setup</div>
           <div class="input-row">
-            <input type="password" id="doctorKeyInput" class="flat-input" placeholder="AIzaSy..." spellcheck="false" autocomplete="off" />
+            <input type="password" id="doctorKeyInput" aria-label="Gemini API key" class="flat-input" placeholder="AIzaSy..." spellcheck="false" autocomplete="off" />
             <button id="doctorSaveKeyBtn" class="mini-btn primary" type="button">Connect</button>
           </div>
           <span class="field-caption">Keys are stored strictly in local Chrome storage.</span>
@@ -487,14 +487,15 @@
 
     <!-- Thread Container -->
     <main id="threadContainer" class="thread-container">
+      <h1 class="visually-hidden">Sidekick chat</h1>
       <!-- Empty State (Left-aligned, bottom of thread) -->
       <div id="emptyState" class="empty-state">
         <div id="promptSuggestions" class="prompt-suggestions">
-          <h1 class="empty-headline">
+          <p class="empty-headline">
             A little clarity<br>
             A new perspective<br>
             <span class="headline-mute">Where would you like to begin?</span>
-          </h1>
+          </p>
         </div>
 
         <!-- First-Run Onboarding Card (Shown when API key is missing) -->
@@ -503,7 +504,7 @@
           <h2 class="onboarding-title">Welcome to Sidekick</h2>
           <p class="onboarding-desc">Connect your free Gemini API key to start summarizing pages, verifying claims, and dispatching automation.</p>
           <div class="onboarding-form">
-            <input type="password" id="onboardingKeyInput" class="onboarding-input" placeholder="Paste Gemini key (AIzaSy...)" spellcheck="false" autocomplete="off" />
+            <input type="password" id="onboardingKeyInput" aria-label="Gemini API key" class="onboarding-input" placeholder="Paste Gemini key (AIzaSy...)" spellcheck="false" autocomplete="off" />
             <button type="button" id="onboardingSaveBtn" class="onboarding-btn">Connect Key</button>
           </div>
           <div class="onboarding-footer">
@@ -535,6 +536,9 @@
       </div>
 
 
+      <!-- Questions typed while Sidekick is busy -->
+      <div id="queuedStrip" class="queued-strip hidden" role="status" aria-live="polite"></div>
+
       <!-- Speech Synthesis Status Bar -->
       <div id="speechBar" class="speech-bar hidden">
         <div class="speech-info">
@@ -562,11 +566,11 @@
 
       <!-- Autocomplete Floating Slash Menu -->
       <div id="slashMenu" class="slash-menu hidden">
-        <div id="slashList" class="slash-list"></div>
+        <div id="slashList" class="slash-list" role="listbox" aria-label="Commands"></div>
       </div>
 
       <!-- HITL Consequential Action Safety Gate Modal -->
-      <div id="safetyModal" class="safety-gate hidden">
+      <div id="safetyModal" class="safety-gate hidden" role="alertdialog" aria-label="Approve this action" aria-describedby="safetyActionDesc">
         <div class="safety-gate-header">
           <span class="safety-gate-badge">Consequential Action Approval</span>
           <span id="safetyStepBadge" class="safety-step-count">Step 1</span>
@@ -596,6 +600,8 @@
             <input type="file" id="fileUploadInput" class="hidden" accept=".pdf,.docx,.csv,.tsv,.json,.txt,.md,.markdown,.html,.htm,.png,.jpg,.jpeg,.webp" />
             <textarea 
               id="promptInput" 
+              aria-label="Ask Sidekick"
+              aria-controls="slashList"
               class="composer-textarea" 
               placeholder="A fresh space for your next thought" 
               rows="1" 
@@ -656,14 +662,14 @@
     </footer>
 
     <!-- Command Cheat Sheet Modal (/help) -->
-    <div id="helpModal" class="app-modal hidden">
+    <div id="helpModal" class="app-modal hidden" role="dialog" aria-modal="true" aria-label="Slash commands">
       <div class="modal-card">
         <div class="modal-header">
           <span class="modal-title">Slash Command Cheat Sheet</span>
-          <button id="closeHelpModalBtn" class="modal-close-btn">&times;</button>
+          <button id="closeHelpModalBtn" class="modal-close-btn" aria-label="Close slash commands">&times;</button>
         </div>
         <div class="modal-search-row">
-          <input type="text" id="helpSearchInput" class="modal-search-input" placeholder="Search commands, syntax, keywords…" />
+          <input type="text" id="helpSearchInput" aria-label="Search commands" class="modal-search-input" placeholder="Search commands, syntax, keywords…" />
           <a href="manual.html" target="_blank" rel="noopener noreferrer" class="subtle-link">Full Manual ↗</a>
         </div>
         <div id="helpModalList" class="modal-command-list"></div>
@@ -671,11 +677,11 @@
     </div>
 
     <!-- Security Enclave Audit Modal (/audit) -->
-    <div id="auditModal" class="app-modal hidden">
+    <div id="auditModal" class="app-modal hidden" role="dialog" aria-modal="true" aria-label="Data audit">
       <div class="modal-card">
         <div class="modal-header">
           <span class="modal-title">Security Enclave Data Audit</span>
-          <button id="closeAuditModalBtn" class="modal-close-btn">&times;</button>
+          <button id="closeAuditModalBtn" class="modal-close-btn" aria-label="Close data audit">&times;</button>
         </div>
         <div id="auditModalBody" class="modal-audit-body"></div>
       </div>
@@ -718,10 +724,11 @@
     </div>
 
     <!-- Toast Notification -->
-    <div id="toastNotification" class="toast-notice hidden"></div>
+    <div id="toastNotification" class="toast-notice hidden" role="status" aria-live="polite"></div>
   </div>
 
   <script src="agents/core.js"></script>
+  <script src="agents/markdown.js"></script>
   <script src="agents/pipeline.bundle.js"></script>
   <script src="agents/docparser.js"></script>
   <script src="agents/lab.js"></script>

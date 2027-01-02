@@ -1,7 +1,7 @@
 selected the heading. Panel shows: "Flight to Lisbon"
 1. first question: selected text sent true "Flight to Lisbon"; panel afterwards shows ""
 2. I click elsewhere on the page so nothing is selected, next question: still sent false ""
-3. select, un-select, then ask: still sent true "Flight to Lisbon"
-4. select on the flight tab, switch to the article tab, ask: page sent Honey bees, selected text from the other tab sent true "Flight to Lisbon"
-5. select, follow a link to another page in the same tab, ask: page sent Garden tools, old selected text sent true "Flight to Lisbon"
-problems [] []
+3. select, un-select, then ask: still sent false ""
+4. select on the flight tab, switch to the article tab, ask: page sent Honey bees, selected text from the other tab sent false ""
+5. select, follow a link to another page in the same tab, ask: page sent Garden tools, old selected text sent false ""
+problems ["panel console: Failed to load resource: net::ERR_FILE_NOT_FOUND"] []

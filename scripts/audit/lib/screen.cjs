@@ -31,7 +31,7 @@ async function screen(opts = {}) {
   };
   s.panels = () => rig.sw.evaluate(() => chrome.runtime.getContexts({ contextTypes: ["SIDE_PANEL"] }).then((c) => c.map((y) => y.windowId)));
   s.waitPanel = async (ms = 3000, want = 1) => { const t = Date.now(); while (Date.now() - t < ms) { if ((await s.panels()).length >= want) return Date.now() - t; await sleep(20); } return null; };
-  s.last = (p) => p.eval(() => [...document.querySelectorAll(".message-row.assistant .message-content, .diagnostic-card")].at(-1)?.textContent.replace(/\s+/g, " ").trim() || "");
+  s.last = (p) => p.eval(() => [...document.querySelectorAll(".message-row.assistant:not(.is-writing) .message-content, .diagnostic-card")].at(-1)?.textContent.replace(/\s+/g, " ").trim() || "");
   s.close = async () => { await rig.close(); ob.kill(); xv.kill(); };
   return s;
 }

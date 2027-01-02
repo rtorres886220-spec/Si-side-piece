@@ -1,1 +1,1 @@
-Gemini never replies: user is told after 150 s, tries 1. Message: Request timed out after 150000ms
+Gemini never replies: user is told after 121 s, tries 2. Message: Gemini did not answer in time. It may be busy: please try again.

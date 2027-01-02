@@ -1550,7 +1550,7 @@ ${GROUNDING_SYSTEM_POLICY}`;
 
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
     if (!prompt) return res.status(400).json({ error: 'Missing prompt string.' });
-    if (prompt.length > 300000) return res.status(400).json({ error: 'Prompt exceeds 300,000 character limit.' });
+    if (prompt.length > 500000) return res.status(400).json({ error: 'Prompt exceeds 500,000 character limit.' });
     const history = (Array.isArray(req.body?.history) ? req.body.history : []).slice(-20)
       .map((t: any) => ({
         type: t?.role === 'model' ? 'model_output' : 'user_input',
@@ -1580,7 +1580,8 @@ ${GROUNDING_SYSTEM_POLICY}`;
     };
 
     let closed = false;
-    req.on('close', () => { closed = true; });
+    // The request itself is over as soon as it has been read. Only the response closing means the reader left.
+    res.on('close', () => { closed = true; });
 
     activeConcurrentRequests++;
     try {

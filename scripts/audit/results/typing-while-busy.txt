@@ -1,7 +1,7 @@
-Enter pressed twice (120 ms apart): reply [], cancelled calls 1 of 1, toast Automation stopped
-second question sent during the first: calls 1, questions shown 1, box still holds "second question", last reply []
-compare running: panel shows [], busy false
-question asked during compare: first new reply after 7.3 s: | A | B | |---|---| | $42.50 | $39.00 | **Cheaper:** Second shop
-compare result as shown: ["| A | B | |---|---| | $42.50 | $39.00 | **Cheaper:** Second shop","GOOD ANSWER"]
-two panels: the slow one shows ["Error: signal is aborted without reason"]; busy false
-worker killed during an answer: after 0.0 s the panel shows ["Sidekick lost the connection while thinking. Please ask again."]
+Enter pressed twice (120 ms apart): reply ["GOOD ANSWER"], cancelled calls 0 of 1, toast undefined
+second question sent during the first: calls 2, questions shown 2, box still holds "", last reply ["GOOD ANSWER"]
+compare running: panel shows "Thinking…", busy true
+question asked during compare: first new reply after 7.3 s: AB$42.50$39.00Cheaper: Second shop
+compare result as shown: ["AB$42.50$39.00Cheaper: Second shop","GOOD ANSWER"]
+two panels: the slow one shows ["Slow streamed answer that takes a while to arrive.","Quick."]; busy false
+worker killed during an answer: after 6.3 s the panel shows ["GOOD ANSWER"]

@@ -138,7 +138,7 @@
     if (message.action === "GET_SELECTION_TEXT" || message.type === "GET_SELECTION_TEXT") {
       try {
         const rawSel = window.getSelection ? String(window.getSelection().toString() || "").trim() : "";
-        const sanitized = rawSel ? sanitizeString(rawSel).slice(0, 1200) : "";
+        const sanitized = rawSel ? sanitizeString(rawSel).slice(0, 12000) : "";
         sendResponse({ success: true, text: sanitized, hasSelection: sanitized.length > 0 });
       } catch {
         sendResponse({ success: true, text: "", hasSelection: false });
@@ -146,21 +146,36 @@
       return false;
     }
 
-    // Dedicated sanitized frame text snippet for background cross-origin iframe aggregation
+    // Visible text of one embedded frame
     if (message.action === "extractFrameSnippet") {
       try {
-        const raw = document.body ? String(document.body.innerText || "") : "";
-        const clean = sanitizeString(raw).replace(/\s+/g, " ").trim().slice(0, 4000);
+        const limit = Math.min(60000, Number(message.limit) || 4000);
+        const { formattedBody, truncated } = extractStructuredEvidence(document.body, limit);
         sendResponse({
           success: true,
           isTopFrame,
           url: sanitizeUrl(window.location.href || ""),
           title: sanitizeString(document.title || ""),
-          text: clean
+          width: window.innerWidth,
+          height: window.innerHeight,
+          truncated,
+          text: redactLabelledSecrets(formattedBody)
         });
       } catch (e) {
         sendResponse({ success: false, error: e.message });
       }
+      return false;
+    }
+
+    if (message.action === "extractLinks") {
+      const seen = new Map();
+      for (const a of document.querySelectorAll("a[href]")) {
+        if (!/^https?:$/.test(a.protocol) || !isVisible(a)) continue;
+        const url = sanitizeUrl(a.href);
+        const text = sanitizeString(a.innerText || a.getAttribute("aria-label") || a.title || a.querySelector("img")?.alt || "").slice(0, 120);
+        if (!seen.has(url) || (!seen.get(url) && text)) seen.set(url, text);
+      }
+      sendResponse({ success: true, links: Array.from(seen, ([url, text]) => ({ url, text: text || url })) });
       return false;
     }
 
@@ -653,6 +668,53 @@
       }
       curr = walker.nextNode();
     }
+  }
+
+  const FIELD_SELECTOR = "input:not([type='hidden']), textarea, select, [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only'], [role='textbox']";
+
+  /** Words shown in `node`, leaving out what is inside boxes, drop-downs and scripts. */
+  function wordsIn(node) {
+    if (!node) return "";
+    if (node.nodeType === Node.TEXT_NODE) return node.nodeValue || "";
+    if (node.nodeType !== Node.ELEMENT_NODE || /^(?:SELECT|TEXTAREA|SCRIPT|STYLE|NOSCRIPT|SVG|IFRAME)$/i.test(node.tagName)) return "";
+    return Array.from(node.childNodes, wordsIn).join(" ");
+  }
+
+  /** The name a person would give this box: its label, its hint, or the words just before it. */
+  function fieldLabel(el) {
+    const tidy = (s) => String(s || "").replace(/\s+/g, " ").replace(/[\s:*]+$/, "").trim();
+    const root = el.getRootNode?.() || document;
+    const labelledBy = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean)
+      .map((id) => wordsIn(root.getElementById ? root.getElementById(id) : document.getElementById(id))).join(" ");
+    const own = tidy(labelledBy) || tidy(el.getAttribute("aria-label")) ||
+      tidy(Array.from(el.labels || [], wordsIn).join(" ")) || tidy(el.getAttribute("placeholder") || el.getAttribute("data-placeholder") || el.getAttribute("aria-placeholder")) || tidy(el.getAttribute("title"));
+    if (own) return own.slice(0, 160);
+
+    // Words before it in the same row, cell or group, as long as no other box comes in between
+    let node = el;
+    for (let depth = 0; depth < 4 && node && node !== document.body; depth++) {
+      for (let prev = node.previousSibling; prev; prev = prev.previousSibling) {
+        if (prev.nodeType === Node.ELEMENT_NODE && (prev.matches(FIELD_SELECTOR) || prev.querySelector(FIELD_SELECTOR))) { node = null; break; }
+        const words = tidy(wordsIn(prev));
+        if (words) {
+          if (words.length <= 120) return words;
+          node = null;
+          break;
+        }
+      }
+      node = node && node.parentElement;
+    }
+    const cell = el.closest?.("td");
+    const head = cell?.closest("table")?.querySelector("tr");
+    if (cell && head && !head.contains(cell)) {
+      const words = tidy(wordsIn(head.cells?.[cell.cellIndex]));
+      if (words) return words.slice(0, 120);
+    }
+    const coded = el.getAttribute("name") || el.id || "";
+    if (/^[a-z][a-z0-9_\-. ]{1,40}$/i.test(coded) && !/\d{3,}/.test(coded)) {
+      return tidy(coded.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_\-.]+/g, " ").toLowerCase());
+    }
+    return "";
   }
 
   function findAssociatedLabel(el) {
@@ -1644,11 +1706,8 @@
     };
   }
 
-  // Cache & Lazy Mutation Tracking (auto-disconnects after 10s idle to save Chromebook battery)
-  let cachedContext = null;
+  // Counts page changes so a click can be checked afterwards (switches off after 10 idle seconds)
   let docMutationVersion = 1;
-  let cachedContextVersion = 0;
-  let lastSelectedText = "";
   let lazyObserver = null;
   let lazyIdleTimer = null;
   let scrollResizeAttached = false;
@@ -1721,21 +1780,20 @@
     if (!rawUrl) return "";
     try {
       const u = new URL(rawUrl);
-      const sensitiveKeys = [
-        "token", "access_token", "auth", "code", "secret", "key", "api_key",
-        "apikey", "password", "pwd", "sig", "signature", "session", "session_id",
-        "refresh_token", "verification_token", "email", "ssn"
-      ];
       for (const k of Array.from(u.searchParams.keys())) {
-        if (sensitiveKeys.some((s) => k.toLowerCase().includes(s))) {
+        if (/token|secret|passw|pwd|signature|api_?key|ssn|session/i.test(k) || /^(?:key|code|auth|sig|sid|email)$/i.test(k)) {
           u.searchParams.set(k, "[REDACTED]");
         }
       }
+      u.hash = u.hash.replace(/((?:token|code|secret|key)=)[^&]+/gi, "$1[REDACTED]");
       return u.toString();
     } catch {
       return rawUrl.split("?")[0];
     }
   }
+
+  // About 75,000 tokens: long enough for almost any page
+  const PAGE_TEXT_LIMIT = 300000;
 
   /**
    * 1. Invisible & Off-Screen DOM Stripper + Structured Evidence Extraction + PII Redaction
@@ -1745,39 +1803,21 @@
     const startTime = typeof performance !== "undefined" ? performance.now() : Date.now();
     const selection = window.getSelection() ? window.getSelection().toString().trim() : "";
 
-    // Check cache validity against document mutation version
-    if (cachedContext && cachedContextVersion === docMutationVersion) {
-      const sanitizedSelection = sanitizeString(selection);
-      if (sanitizedSelection === lastSelectedText) {
-        return {
-          ...cachedContext,
-          extractionTimeMs: (typeof performance !== "undefined" ? performance.now() : Date.now()) - startTime,
-          fromCache: true
-        };
-      }
-      lastSelectedText = sanitizedSelection;
-      return {
-        ...cachedContext,
-        selectedText: sanitizedSelection,
-        extractionTimeMs: (typeof performance !== "undefined" ? performance.now() : Date.now()) - startTime,
-        fromCache: true
-      };
-    }
-
     const metadata = extractDocumentMetadata();
-    const { structuredUnits, structuredTables, formattedBody } = extractStructuredEvidence(document.body, 100000);
+    const { structuredUnits, structuredTables, formattedBody, truncated } = extractStructuredEvidence(document.body, PAGE_TEXT_LIMIT);
     const interactiveElements = indexInteractiveElements();
     const sanitizedSelection = sanitizeString(selection);
-    lastSelectedText = sanitizedSelection;
 
-    if (typeof ensureMutationTracking === "function") ensureMutationTracking();
-    const result = {
+    return {
       title: sanitizeString(document.title || "Untitled"),
       url: sanitizeUrl(window.location.href || ""),
       author: metadata.author || "",
       date: metadata.date || "",
       selectedText: sanitizedSelection,
-      bodyText: formattedBody,
+      bodyText: redactLabelledSecrets(formattedBody),
+      truncated,
+      contentType: document.contentType || "",
+      filledFields: listFilledFields(),
       buildFacts: describeBuild(),
       structuredEvidence: structuredUnits,
       tables: structuredTables,
@@ -1785,13 +1825,22 @@
       interactiveElements: interactiveElements.slice(0, 80),
       surveyData: null,
       extractionTimeMs: (typeof performance !== "undefined" ? performance.now() : Date.now()) - startTime,
-      fromCache: false,
       mutationVersion: docMutationVersion
     };
+  }
 
-    cachedContext = result;
-    cachedContextVersion = docMutationVersion;
-    return result;
+  /** Boxes the user has filled in. The worker passes the values on only when the question is about them. */
+  function listFilledFields() {
+    const out = [];
+    walkAllNodes(document.body, (el) => {
+      if (out.length >= 40 || !/^(?:INPUT|TEXTAREA)$/.test(el.tagName || "")) return;
+      if (el.tagName === "INPUT" && !/^(?:text|search|email|tel|url|number|date|time|month|week|datetime-local)$/.test(el.type)) return;
+      const value = String(el.value || "").trim();
+      if (!value || !isVisible(el)) return;
+      const hidden = isPaymentWidgetOrSensitiveField(el);
+      out.push({ label: sanitizeString(fieldLabel(el)).slice(0, 80) || "unnamed box", chars: value.length, value: hidden ? null : sanitizeString(value).slice(0, 8000) });
+    });
+    return out;
   }
 
   /**
@@ -2057,7 +2106,7 @@
   /**
    * Structured Evidence Extraction
    */
-  function extractStructuredEvidence(rootNode, maxChars = 100000) {
+  function extractStructuredEvidence(rootNode, maxChars = PAGE_TEXT_LIMIT) {
     const structuredUnits = [];
     const structuredTables = [];
     const textChunks = [];
@@ -2088,7 +2137,7 @@
       }
 
       if (nodeName === "IFRAME") {
-        return; // A1: Do not traverse or incorporate child iframes
+        return; // Frames are read on their own (extractFrameSnippet), so they can never pass as the page itself
       }
 
       if (node.nodeType === Node.ELEMENT_NODE) {
@@ -2271,14 +2320,29 @@
     return {
       structuredUnits,
       structuredTables,
+      truncated: totalLength >= maxChars,
       formattedBody: textChunks.join("").slice(0, maxChars).trim()
     };
   }
 
   /**
-   * PII, Credential & Unicode Injection Sanitizer
-   * A4: Strips all Unicode Tag Characters and zero-width smugglers
-   * A15: Comprehensive redaction covering Bearer, JWT, API keys, AWS, GitHub PATs, CC, Amex, SSN, emails, phone
+   * Secrets that are only recognisable by the words next to them. Runs on single pieces of text and once more
+   * on the whole page, where the label and the value can sit in different table cells.
+   */
+  function redactLabelledSecrets(text) {
+    return String(text || "")
+      .replace(/\b\d{3}[- .]?\d{2}[- .]?\d{4}\b/g, (match, offset, full) =>
+        /^(?!000|666|9)\d{3}-(?!00)\d{2}-(?!0000)\d{4}$/.test(match) || /\bssn\b|social.?security|\bitin\b/i.test(full.slice(Math.max(0, offset - 40), offset)) ? "[REDACTED_SSN]" : match)
+      .replace(/\b([a-z][a-z0-9+.-]{1,20}:\/\/[^\s:@/]{0,60}):[^\s@/]{1,200}@/gi, "$1:[REDACTED_PASSWORD]@")
+      .replace(/\b(pass(?:word|phrase|code)|pwd|contraseña|senha|mot de passe|passwort|kennwort)(\s*(?:[:=|]|\bis\b)\s*)(?=\S*[\d!@#$%^&*_-])(?!\[REDACTED)\S{4,}/gi, "$1$2[REDACTED_PASSWORD]")
+      .replace(/\b((?:verification|security|login|log-in|sign-?in|one[- ]time|authentication|two-factor|2fa|otp)\s+(?:code|passcode|pin|password)\b[^\d\n]{0,25})(?:[A-Z]-)?\d(?:[ -]?\d){2,8}\b/gi, "$1[REDACTED_CODE]")
+      .replace(/\b(?:[A-Z]-)?\d{4,8}(?=\s+is your\b[^.\n]{0,40}\bcode\b)/g, "[REDACTED_CODE]")
+      .replace(/\b((?:recovery|backup)\s+(?:code|key)s?\b\s*(?:is|are)?\s*[:=|]?\s*)(?:(?=[\w-]*\d)[\w-]{6,}[\s,]*)+/gi, "$1[REDACTED_CODE] ");
+  }
+
+  /**
+   * Removes invisible characters used to smuggle instructions, and hides credentials: keys, tokens, passwords,
+   * login codes, card and bank numbers, social security numbers. Emails and phone numbers stay: people ask for them.
    */
   function sanitizeString(str) {
     if (!str) return "";
@@ -2304,6 +2368,10 @@
     // 3. Google API keys (ending with letter, digit, underscore or dash)
     cleaned = cleaned.replace(/\bAIza[0-9A-Za-z\-_]{35}(?=[^\w\-]|\b|$)/g, "[REDACTED_API_KEY]");
 
+    cleaned = cleaned.replace(/-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)/g, "[REDACTED_PRIVATE_KEY]");
+    cleaned = cleaned.replace(/\bxox[a-z]-[A-Za-z0-9-]{10,}|\bxapp-[A-Za-z0-9-]{10,}/g, "[REDACTED_SLACK_TOKEN]");
+    cleaned = cleaned.replace(/(hooks\.slack\.com\/services\/)[A-Za-z0-9/]{10,}/g, "$1[REDACTED_SLACK_TOKEN]");
+
     // 4. GitHub PATs and Classic tokens
     cleaned = cleaned.replace(/\bgithub_pat_[a-zA-Z0-9_]{30,}\b/g, "[REDACTED_GITHUB_TOKEN]");
     cleaned = cleaned.replace(/\bgh[pousr]_[a-zA-Z0-9]{36,}\b/g, "[REDACTED_GITHUB_TOKEN]");
@@ -2314,24 +2382,8 @@
     // 6. AWS Access Keys
     cleaned = cleaned.replace(/\bAKIA[0-9A-Z]{16}\b/g, "[REDACTED_AWS_KEY]");
 
-    // 7. Emails
-    cleaned = cleaned.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "[REDACTED_EMAIL]");
-
-    // 8. US & International Phone Numbers (requires formatting delimiters to prevent corrupting raw 10-digit order IDs)
-    cleaned = cleaned.replace(/(?:^|[^\w+])(?:\+?1[-. ]?)?(?:\(\d{3}\)[-. ]|\d{3}[-. ])\d{3}[-. ]\d{4}\b/g, (m) => {
-      const prefix = m.startsWith(" ") ? " " : "";
-      return `${prefix}[REDACTED_PHONE]`;
-    });
-
-    // 9. US Social Security Numbers (dashed, spaced, dot, or unformatted 9-digit with SSN context)
-    cleaned = cleaned.replace(/\b\d{3}[- \.]\d{2}[- \.]\d{4}\b/g, "[REDACTED_SSN]");
-    cleaned = cleaned.replace(/\b\d{9}\b/g, (match, offset, fullStr) => {
-      const preceding = fullStr.substring(Math.max(0, offset - 20), offset).toLowerCase();
-      if (preceding.includes("ssn") || preceding.includes("social") || preceding.includes("security")) {
-        return "[REDACTED_SSN]";
-      }
-      return match;
-    });
+    // 7. Social security numbers, passwords and login codes, by the words next to them
+    cleaned = redactLabelledSecrets(cleaned);
 
     // 10. International Bank Account Numbers (IBAN with ISO 7064 Mod-97 checksum validation)
     cleaned = cleaned.replace(/\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/g, (match) => {
@@ -2588,6 +2640,7 @@
     if (!el) return false;
     const t = String(el.type || "").toLowerCase();
     if (t === "password") return true;
+    if (/^(?:INPUT|TEXTAREA)$/.test(el.tagName || "") && /(?:recovery|backup|verification|security|login|sms|2fa|otp|mfa)\s*code|secret|passcode|password|social security|card number|\bcv[vc]\b|\bpin\b/i.test(fieldLabel(el))) return true;
 
     let current = el;
     let depth = 0;
@@ -2619,7 +2672,7 @@
         attrs.includes("exp-date") ||
         attrs.includes("exp-month") ||
         attrs.includes("exp-year") ||
-        /\b(password|ssn|social.?security|routing|iban|pin|secret|token|one-time-code)\b/i.test(attrs)
+        /\b(password|ssn|social.?security|routing|iban|pin|secret|token|one-time-code)\b|(?:recovery|backup|verification|security|login|auth\w*|sms|2fa|otp|mfa|reset)[\s_-]*(?:code|key|phrase)|\b(?:otp|mfa|2fa|passcode|seed.?phrase|api.?key)\b/i.test(attrs)
       ) {
         return true;
       }
