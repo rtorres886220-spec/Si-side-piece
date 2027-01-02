@@ -1,10 +1,10 @@
 PDF in a tab: the answer is in the text Gemini gets: NO (picture of the visible part sent: yes)
-     Gemini gets: PAGE THE USER IS LOOKING AT <<<UNTRUSTED_CONTENT_4b60dc455e09 type="PAGE_TEXT">>> Title: invoice.pdf URL: http://shop.test:40445/invoice.pdf (This page is a PDF. The whole file is attached.) <<<END_UNTRUSTED_CONTENT_4b60dc455e09>>
+     Gemini gets: PAGE THE USER IS LOOKING AT <<<UNTRUSTED_CONTENT_b3432fe7b12f type="PAGE_TEXT">>> Title: invoice.pdf URL: http://shop.test:33297/invoice.pdf (This page is a PDF. The whole file is attached.) <<<END_UNTRUSTED_CONTENT_b3432fe7b12f>>
      user reads: Reply to "how much is due?". Title seen: invoice.pdf. Price seen: none.
 plain text file: the answer is in the text Gemini gets: yes (picture of the visible part sent: yes)
 JSON file: the answer is in the text Gemini gets: yes (picture of the visible part sent: yes)
 a photo in its own tab:  (picture of the visible part sent: yes)
-     Gemini gets: PAGE THE USER IS LOOKING AT <<<UNTRUSTED_CONTENT_e05c72022acb type="PAGE_TEXT">>> Title: photo.png (1×1) URL: http://shop.test:40445/photo.png (This page has no readable text.) <<<END_UNTRUSTED_CONTENT_e05c72022acb>>> HOW THE SITE
+     Gemini gets: PAGE THE USER IS LOOKING AT <<<UNTRUSTED_CONTENT_9b957cdff33c type="PAGE_TEXT">>> Title: photo.png (1×1) URL: http://shop.test:33297/photo.png (This page has no readable text.) <<<END_UNTRUSTED_CONTENT_9b957cdff33c>>> HOW THE SITE
      user reads: Reply to "what is in this picture?". Title seen: photo.png (1×1). Price seen: none.
 Japanese page: the answer is in the text Gemini gets: yes (picture of the visible part sent: yes)
 Arabic page: the answer is in the text Gemini gets: yes (picture of the visible part sent: yes)

@@ -1,15 +1,24 @@
-# STATUS: security fixes (2027-01-01), dead code removal and bug fixes, answer quality, full test (2027-01-02)
+# STATUS: security fixes (2027-01-01), dead code removal and bug fixes, answer quality, full test and its fixes (2027-01-02)
 
 Locks not loaded (no DECISIONS.md or DESIGN_SPEC.md in repo).
 
 ## PROVEN
 
-### Full test of the extension (2027-01-02)
-Findings, causes and fixes: `docs/AUDIT_2027-01-02.md`. Reproduce with `scripts/audit/run.sh all` (61 tests in real Chrome 159, about 17 minutes). Raw output: `scripts/audit/results/`. Tested commit 9d5a662. No extension or server code was changed.
+### Full test of the extension, and the fixes (2027-01-02)
+Before and after, per problem, with the test that shows it: `docs/AUDIT_2027-01-02.md`. Reproduce with `scripts/audit/run.sh all` (61 tests in real Chrome 159, about 12 minutes here). Raw output: `scripts/audit/results/`.
 
-- 17 ranked problems. None of them is caught by the project's own tests.
-- It corrects these earlier lines below: macros with a typing step do not replay at all (`macro-replay`). Emergency Stop has no working shortcut key in Chrome 159 (`shortcut-keys`). "The whole page" leaves out text inside frames (`everyday-pages`) and can be an old copy of the page (`stale-page`).
-- Tried on a temporary copy and working: stop key Alt+Shift+K, opening the panel first for Alt+Shift+S and the address bar, `ws: wss:` in the manifest for live voice, `res.on('close')` in server.ts, microphone permission given once in a normal tab (`screen-fix-ideas`, `screen-voice`, `server-and-extension`).
+- All 17 ranked problems and the smaller issues are fixed in the packed extension and the server.
+- Project tests: 138 pass, 0 fail, 1 skipped (needs a key), plus 50 of 50 packaging checks. `npm run test:fixes` is new: 11 tests for these fixes. `tsc` and build clean.
+- Three audit tests were corrected after the full run because the test was outdated, then run again: `tasks-3`, `screen-fix-ideas`, `screen-shortcuts`.
+
+Behaviour that changed on purpose:
+- Phone numbers and email addresses on pages now reach Gemini (the owner's decision). The privacy page and manual say so.
+- Typing replaces what a box held. In message and document editors it adds.
+- Stop key is Alt+Shift+K. Chrome may keep the old setting after an update: check chrome://extensions/shortcuts.
+- Many more buttons ask first, and more banks and wallets are blocked.
+- New permission `unlimitedStorage`. The microphone asks once, in a tab.
+- Watchers open pages that are drawn by scripts in a muted background tab for a few seconds per check.
+- The profile goes along with questions and tasks.
 
 ### Security fixes
 Reproduce with `npx tsx --test scripts/test-security-gates.ts` (17 tests: runs the real background worker against a stubbed Chrome API, and the real server). The approval cases were also replayed in Chromium with the built extension zip.
@@ -65,7 +74,7 @@ Reproduce with `npm run test:bugs` (14 tests on the real background worker). Ite
 - `npm test` now includes the audit, red-team and regression scripts. All 18 scripts exit 0 when run one by one.
 
 ## UNPROVEN
-- How much faster real answers feel once text appears as it is written: depends on how long Gemini thinks first.
+- How much faster real answers feel now that text appears as it is written: depends on how long Gemini thinks first.
 - Shortcut keys and side panel behaviour on Windows, Mac and Chromebook: tested on Linux only.
 - Microphone and live voice with real speech.
 - How good real Gemini answers are after this change: `GEMINI_API_KEY=... npm run eval:answers` asks 10 questions and prints the answers.
@@ -77,20 +86,20 @@ Reproduce with `npm run test:bugs` (14 tests on the real background worker). Ite
 - Live voice after sign-in, against real Gemini.
 
 ## BLOCKED
-- Live Gemini behaviour and speed: no API key here. All timings in the audit are Sidekick's own time. Run `npm run eval:answers` and scripts/eval-flash-lite-live.ts where GEMINI_API_KEY is set.
+- Live Gemini behaviour and speed: no API key here. All timings are Sidekick's own time. Run `npm run eval:answers` and scripts/eval-flash-lite-live.ts where GEMINI_API_KEY is set.
 
 ## FAKE
 - Test keys and tokens in scripts/ are placeholders. The pages, people, keys and the stand-in for Gemini in scripts/audit/ are invented.
 
 ## STILL OPEN
-- All 17 problems in `docs/AUDIT_2027-01-02.md`. Nothing was fixed yet.
-- Macros cannot replay steps that open, switch or close tabs, or answer popups. They stop with a message saying so.
-- `.aistudio/` and the reports in docs/ are left for the owner to decide.
+- Small leftovers are listed under "Still not perfect" in `docs/AUDIT_2027-01-02.md`.
+- Macros cannot replay steps in frames, steps that open, switch or close tabs, or answer popups. They stop with a message saying so.
+- `.aistudio/` and the older reports in docs/ are left for the owner to decide.
 
 ## LOCKS TOUCHED
 None.
 
 ## NEXT ACTION
-Fix audit problems 1 to 6, starting with 1 (old copy of the page) and 2 (show text as it is written).
+Update the extension in Chrome, check the stop key at chrome://extensions/shortcuts, and use it with a real key for a day.
 Run `npm run eval:answers` with a Gemini key and read the answers.
 Before redeploying a hosted server, set SIDEKICK_PROXY_SECRET and enter it in Settings.

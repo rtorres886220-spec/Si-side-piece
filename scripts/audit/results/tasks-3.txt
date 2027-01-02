@@ -1,27 +1,27 @@
 
 ### click a link that changes only the # part of the address
   result: Cart view: 3 items
-  status: COMPLETED | 0.5 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 255 ms
+  status: COMPLETED | 0.5 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 293 ms
 
 ### navigate to a # address on the same page
-  result: http://shop.test:36475/spa#/cart | Cart view: 3 items
-  status: COMPLETED | 0.3 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 58 ms
+  result: http://shop.test:45585/spa#/cart | Cart view: 3 items
+  status: COMPLETED | 0.3 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 53 ms
 
 ### go back when there is nothing to go back to
   result: The spade costs $42.50.
-  status: COMPLETED | 1.4 s | model calls 4 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 57, 1061, 53 ms
+  status: COMPLETED | 1.4 s | model calls 4 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 55, 1058, 53 ms
 
 ### model names a tab that does not exist
   result: Compared.
 
 Could not confirm:
 - Step 1 (Do what was asked): Step was not completed or verified.
-  status: COMPLETED | 0.5 s | model calls 5 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 61, 57, 58, 57 ms
+  status: COMPLETED | 0.4 s | model calls 5 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 54, 53, 53, 54 ms
   told the model: Step 1: READ_TAB on 999999 FAILED. There is no tab 999999. Use LIST_TABS to see the open tabs and their numbers.
                   Step 3: FINISH on PLAN FAILED. Cannot finish yet. Unverified step(s) remain: Step 1: "Do what was asked". Complete and verify each step (or ASK_USER if blocked/missing info).
 
 ### model writes an address without https://
   result: Opened.
-  status: COMPLETED | 1.4 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 1215 ms
+  status: COMPLETED | 1.3 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 1111 ms
 
 problems [] []

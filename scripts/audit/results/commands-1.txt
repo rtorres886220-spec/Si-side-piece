@@ -9,7 +9,7 @@
 {"cmd":"/copy last","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["Copied last reply"],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
 {"cmd":"/copy all","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["Copied the whole chat"],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
 {"cmd":"/copy md","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["Copied the whole chat"],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
-{"cmd":"/copy json","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["Exported sidekick-chat-1798866017566.json"],"downloads":["sidekick-chat-1798866017566.json"],"open":[],"agent":"COMPLETED","check":""}
+{"cmd":"/copy json","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["Exported sidekick-chat-1798866724561.json"],"downloads":["sidekick-chat-1798866724561.json"],"open":[],"agent":"COMPLETED","check":""}
 {"cmd":"/copy csv","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["No HTML tables found on this page."],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
 {"cmd":"/help","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":[],"downloads":[],"open":["helpModal"],"agent":"COMPLETED","check":""}
 {"cmd":"/notacommand","page":"","secs":0.1,"calls":"answer","newReplies":["Reply to \"/notacommand\". Title seen: Garden tools shop. Price seen: none."],"toasts":[],"downloads":[],"open":[],"agent":"COMPLETED","check":""}

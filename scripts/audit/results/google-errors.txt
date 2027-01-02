@@ -1,13 +1,13 @@
 page too long (400)
-   tries 1, 0.0 s, user sees: This page or file is too long for Gemini. Select the part you mean and ask again, or start a new chat.
+   tries 1, 0.1 s, user sees: This page or file is too long for Gemini. Select the part you mean and ask again, or start a new chat.
 server error 500, then fine
    tries 2, 1.3 s, user sees: GOOD ANSWER
 overloaded 503, then fine
-   tries 2, 1.2 s, user sees: GOOD ANSWER
+   tries 2, 1.3 s, user sees: GOOD ANSWER
 key not valid (400)
    tries 1, 0.0 s, user sees: Doctor Diagnostic Gemini API Key Rejected Your Gemini API key was rejected or lacks permission. Please verify it in Settings. Configure API Key Open Doctor
 key blocked (403)
-   tries 1, 0.0 s, user sees: Doctor Diagnostic Gemini API Key Rejected Your Gemini API key was rejected or lacks permission. Please verify it in Settings. Configure API Key Open Doctor
+   tries 1, 0.1 s, user sees: Doctor Diagnostic Gemini API Key Rejected Your Gemini API key was rejected or lacks permission. Please verify it in Settings. Configure API Key Open Doctor
 model not found (404)
    tries 1, 0.0 s, user sees: The locked model gemini-3.5-flash-lite is unavailable or not accessible for this API key.
 connection dropped half way, then fine
@@ -17,9 +17,9 @@ answer cut by the length limit
 blocked by Gemini's safety filter
    tries 1, 0.0 s, user sees: Gemini declined to answer (SAFETY).
 empty reply, then fine
-   tries 2, 1.3 s, user sees: GOOD ANSWER
+   tries 2, 1.1 s, user sees: GOOD ANSWER
 reply is not JSON
    tries 1, 0.0 s, user sees: Plain words instead of JSON.
 no internet
-   3.4 s, user sees: Could not reach Gemini. Check your internet connection and try again.
+   3.7 s, user sees: Could not reach Gemini. Check your internet connection and try again.
 problems [] []

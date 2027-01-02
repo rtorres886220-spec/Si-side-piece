@@ -1,6 +1,6 @@
-open panel, empty history: page loaded 45 ms, usable 69 ms, 0 messages shown, 454 nodes, 5 MB
+open panel, empty history: page loaded 38 ms, usable 64 ms, 0 messages shown, 483 nodes, 5 MB
    one question + answer: panel frozen 1 ms on Send, 2 saves totalling 1 KB
-open panel, 30 chats of 80 messages (2,000 characters each): page loaded 35 ms, usable 77 ms, 60 messages shown, 904 nodes, 18 MB
-   one question + answer: panel frozen 1 ms on Send, 2 saves totalling 328 KB
-worker asleep: first reply 12 ms; awake: 0.7 ms
+open panel, 30 chats of 80 messages (2,000 characters each): page loaded 35 ms, usable 82 ms, 60 messages shown, 904 nodes, 18 MB
+   one question + answer: panel frozen 0 ms on Send, 2 saves totalling 328 KB
+worker asleep: first reply 13 ms; awake: 0.8 ms
 problems []

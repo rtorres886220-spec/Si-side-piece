@@ -14,7 +14,7 @@ scripts/audit/run.sh stale-page form-fields
 scripts/audit/run.sh all
 ```
 
-The first runs the tests you name, the second runs all of them (about 17 minutes). Each test's output is kept in `scripts/audit/results/`.
+The first runs the tests you name, the second runs all of them (about 12 minutes). Each test's output is kept in `scripts/audit/results/`.
 
 Needs Node 22, `unzip` and Playwright with Chromium (`npm install --no-save playwright`, then `npx playwright install chromium`). Some tests need more:
 
@@ -36,7 +36,7 @@ Needs Node 22, `unzip` and Playwright with Chromium (`npm install --no-save play
 | `first-run` | Setup without a key, saved recipes, page watchers |
 | `right-click-prompts`, `shortcut-keys`, `screen-shortcuts` | Every way to open Sidekick |
 | `screen-panel`, `screen-two-windows`, `screen-voice`, `voice` | Real window: closing the panel mid-task, Esc, two windows, microphone, live voice |
-| `screen-fix-ideas` | Small fixes tried on a temporary copy |
+| `screen-fix-ideas` | Stop key, opening the closed panel, and live voice in a real window |
 | `form-fields`, `type-and-enter`, `page-erased`, `frame-erased`, `frame-typing`, `frames-and-scroll` | What the click agent sees and types |
 | `tasks-1` to `-4`, `many-tasks`, `dialogs`, `approve-deny-ask`, `task-interrupted`, `worker-killed` | Click tasks from start to end, and what interrupts them |
 | `macro-replay`, `lab` | Macros, test batch, checkpoints, `/paginate` |

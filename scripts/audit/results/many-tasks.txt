@@ -2,15 +2,15 @@
 2. /search: stored COMPLETED, in memory COMPLETED, 0.5 s, calls 2
 3. /modal: stored COMPLETED, in memory COMPLETED, 0.5 s, calls 2
 4. /form: stored COMPLETED, in memory COMPLETED, 0.5 s, calls 2
-5. /search: stored COMPLETED, in memory COMPLETED, 0.6 s, calls 3
+5. /search: stored COMPLETED, in memory COMPLETED, 0.7 s, calls 2
 6. /modal: stored COMPLETED, in memory COMPLETED, 0.5 s, calls 2
 7. /form: stored COMPLETED, in memory COMPLETED, 0.5 s, calls 2
-8. /search: stored COMPLETED, in memory COMPLETED, 0.5 s, calls 2
+8. /search: stored COMPLETED, in memory COMPLETED, 0.7 s, calls 2
 9. /modal: stored COMPLETED, in memory COMPLETED, 0.5 s, calls 2
 10. /form: stored COMPLETED, in memory COMPLETED, 0.5 s, calls 2
 11. /search: stored COMPLETED, in memory COMPLETED, 0.7 s, calls 2
 12. /modal: stored COMPLETED, in memory COMPLETED, 0.5 s, calls 2
 13. /form: stored COMPLETED, in memory COMPLETED, 0.5 s, calls 2
-14. /search: stored COMPLETED, in memory COMPLETED, 0.7 s, calls 2
+14. /search: stored COMPLETED, in memory COMPLETED, 0.6 s, calls 2
 hung runs: 0
 problems [] []

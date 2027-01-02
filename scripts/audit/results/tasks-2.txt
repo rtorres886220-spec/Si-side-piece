@@ -1,22 +1,22 @@
 
 ### React-style field that already has a value
   result: saved = "Falcon" (want "Falcon")
-  status: COMPLETED | 0.9 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 308, 271 ms
+  status: COMPLETED | 0.7 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 266, 269 ms
 
 ### form inside a web component
   result: applied = "SAVE10" (want "SAVE10")
-  status: COMPLETED | 0.8 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 284, 257 ms
+  status: COMPLETED | 0.7 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 265, 266 ms
 
 ### form in an embedded frame (same site)
   result: joined = "Ana" (want "Ana")
-  status: COMPLETED | 0.8 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 278, 252 ms
+  status: COMPLETED | 0.8 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 265, 266 ms
 
 ### cookie box covering the page
   result: clicked = subscribe, cookies = accepted
-  status: COMPLETED | 1.0 s | model calls 4 (right answer needs 3) | approvals 1 | Sidekick's own time between calls: 57, 290, 314 ms
+  status: COMPLETED | 1.0 s | model calls 4 (right answer needs 3) | approvals 1 | Sidekick's own time between calls: 55, 294, 299 ms
 
 ### scroll an endless list until the voucher shows
   result: voucher claimed = true, turns used 13
-  status: COMPLETED | 3.8 s | model calls 14 (right answer needs 13) | approvals 0 | Sidekick's own time between calls: 59, 284, 298, 274, 287, 289, 280, 407, 297, 289, 285, 294, 290 ms
+  status: COMPLETED | 3.8 s | model calls 14 (right answer needs 13) | approvals 0 | Sidekick's own time between calls: 56, 282, 277, 286, 291, 274, 287, 396, 304, 279, 291, 299, 286 ms
 
 problems [] []

@@ -4,4 +4,4 @@ selected the heading. Panel shows: "Flight to Lisbon"
 3. select, un-select, then ask: still sent false ""
 4. select on the flight tab, switch to the article tab, ask: page sent Honey bees, selected text from the other tab sent false ""
 5. select, follow a link to another page in the same tab, ask: page sent Garden tools, old selected text sent false ""
-problems ["panel console: Failed to load resource: net::ERR_FILE_NOT_FOUND"] []
+problems [] []

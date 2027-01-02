@@ -1,19 +1,10 @@
-// Tries small fixes on a temporary copy of the extension (the project is not touched) to see whether they really work in a real window.
-const fs = require("fs"); const path = require("path"); const http = require("http");
+// The stop key, both ways to open a closed panel, and live voice, as shipped, in a real window. (First written to try these fixes on a copy.)
+const path = require("path"); const http = require("http");
 const { screen } = require("../lib/screen.cjs"); const { ROOT } = require("../lib/rig.cjs"); const { script } = require("../lib/agent.cjs");
 const { WebSocketServer } = require(path.join(ROOT, "node_modules/ws"));
-const swap = (f, a, b) => { const s = fs.readFileSync(f, "utf8"); if (s.split(a).length !== 2) throw new Error("patch does not fit: " + a.slice(0, 60)); fs.writeFileSync(f, s.replace(a, () => b)); };
-function patch(ext) {
-  const bg = path.join(ext, "background.js"), mf = path.join(ext, "manifest.json");
-  swap(mf, '"default": "Alt+Shift+X"', '"default": "Alt+Shift+K"'); swap(mf, '"mac": "Alt+Shift+X"', '"mac": "Alt+Shift+K"');
-  swap(mf, "connect-src https://generativelanguage.googleapis.com https: http:;", "connect-src https://generativelanguage.googleapis.com https: http: ws: wss:;");
-  // open the panel first, before anything that waits: Chrome only allows it directly after the key press
-  swap(bg, `chrome.commands.onCommand.addListener(async (command) => {`, `chrome.commands.onCommand.addListener(async (command, pressedIn) => {\n    if (command === "quick-summarize" && pressedIn?.windowId !== undefined) chrome.sidePanel.open({ windowId: pressedIn.windowId }).catch((e) => { self.__open = e.message; });`);
-  swap(bg, `chrome.omnibox.onInputEntered.addListener(async (text) => {`, `let lastWin = chrome.windows.WINDOW_ID_NONE; chrome.windows.getLastFocused().then((w) => { lastWin = w.id; }); chrome.windows.onFocusChanged.addListener((id) => { if (id > 0) lastWin = id; });\n  chrome.omnibox.onInputEntered.addListener(async (text) => {\n    chrome.sidePanel.open({ windowId: lastWin }).catch((e) => { self.__open2 = e.message; });`);
-}
 async function main() {
   let sockets = 0; const srv = http.createServer((q, r) => { q.resume(); r.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" }); r.end("{}"); }); new WebSocketServer({ server: srv }).on("connection", () => { sockets++; }); await new Promise((r) => srv.listen(3000, "127.0.0.1", r));
-  const s = await screen({ patch, args: ["--use-fake-ui-for-media-stream"] }); const { rig, sleep } = s;
+  const s = await screen({ args: ["--use-fake-ui-for-media-stream"] }); const { rig, sleep } = s;
   const shut = async (p) => { p?.close(); s.click(400, 500); s.key("ctrl+shift+space"); await sleep(900); return (await s.panels()).length === 0; };
   try {
     console.log("keys:", await rig.sw.evaluate(() => chrome.commands.getAll().then((c) => c.map((y) => `${y.name}=${y.shortcut || "NONE"}`).join(", "))));

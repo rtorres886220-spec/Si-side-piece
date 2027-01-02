@@ -1,7 +1,7 @@
-1006 elements: read for a question 31 ms (23 KB), read for an agent step 25 ms (119 KB), hidden-text scan 5 ms
-5006 elements: read for a question 107 ms (59 KB), read for an agent step 94 ms (178 KB), hidden-text scan 13 ms
-10006 elements: read for a question 181 ms (107 KB), read for an agent step 203 ms (178 KB), hidden-text scan 38 ms
-25006 elements: read for a question 450 ms (250 KB), read for an agent step 460 ms (178 KB), hidden-text scan 61 ms
-   where the time goes (question, ms incl. callees): extractVisibleSanitizedContext 441, extractStructuredEvidence 377, traverse 375, isVisible 261, getEffectiveBackgroundColor 53, describeBuild 40, getBoundingClientRect 38, getComputedStyle 35, sanitizeString 35
-   where the time goes (agent step, ms incl. callees): stripAndExtractDOM 457, getUniqueSelectorPath 275, isElementStrippedVisible 110, getBoundingClientRect 44, isInteractiveCandidate 23, getComputedStyle 12, getAttribute 11, sanitizeString 9, nextNode 8
-50006 elements: read for a question 567 ms (308 KB), read for an agent step 880 ms (178 KB), hidden-text scan 134 ms
+1006 elements: read for a question 19 ms (23 KB), read for an agent step 20 ms (121 KB), hidden-text scan 3 ms
+5006 elements: read for a question 83 ms (59 KB), read for an agent step 79 ms (181 KB), hidden-text scan 12 ms
+10006 elements: read for a question 157 ms (107 KB), read for an agent step 162 ms (181 KB), hidden-text scan 24 ms
+25006 elements: read for a question 396 ms (250 KB), read for an agent step 445 ms (181 KB), hidden-text scan 56 ms
+   where the time goes (question, ms incl. callees): extractVisibleSanitizedContext 409, extractStructuredEvidence 355, traverse 352, isVisible 255, getEffectiveBackgroundColor 49, getComputedStyle 36, describeBuild 34, getBoundingClientRect 32, sanitizeString 21
+   where the time goes (agent step, ms incl. callees): stripAndExtractDOM 441, getUniqueSelectorPath 266, isElementStrippedVisible 110, getBoundingClientRect 37, getComputedStyle 15, isInteractiveCandidate 13, sanitizeString 10, nextNode 6, getAttribute 5
+50006 elements: read for a question 538 ms (308 KB), read for an agent step 821 ms (181 KB), hidden-text scan 117 ms

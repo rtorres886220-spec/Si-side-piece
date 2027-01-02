@@ -3,7 +3,7 @@
 your server as it is: pieces received 30 of 30
    client leaves half way: call to Google stopped true, slots in use 0
    in the panel, "what does the spade cost?" -> "Full answer." (0.0 s)
-   in the panel, "/verify the spade price" -> "word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22" (1.2 s)
+   in the panel, "/verify the spade price" -> "word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22" (1.3 s)
    in the panel, "/explain" -> "Full answer." (0.0 s)
    in the panel, "/summarize" -> "Full answer." (0.0 s)
 

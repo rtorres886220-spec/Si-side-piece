@@ -1,10 +1,10 @@
 
-same site: frames shop.test:35063/framehost , shop.test:35063/innerform
+same site: frames shop.test:38269/framehost , shop.test:38269/innerform
    elements the model was given: [f4_input_1] INPUT (in iframe): "Newsletter name" (x: 359, y: 181, w: 223, h: 40) [Center Main Content] (value || [f4_button_2] BUTTON (in iframe): "Join list" (x: 155, y: 233, w: 85, h: 44) [Left Sidebar / Column]
    TYPE Ana: {"box":"Ana","focus":"INPUT"}, status COMPLETED: 
    CLICK Join list: {"box":"Ana","joined":"Ana","focus":"BUTTON"}, status COMPLETED
 
-other site: frames shop.test:35063/framehost , widgets.test:35063/innerform
+other site: frames shop.test:38269/framehost , widgets.test:38269/innerform
    elements the model was given: [f6_input_1] INPUT (in iframe): "Newsletter name" (x: 359, y: 181, w: 223, h: 40) [Center Main Content] (value || [f6_button_2] BUTTON (in iframe): "Join list" (x: 155, y: 233, w: 85, h: 44) [Left Sidebar / Column]
    TYPE Ana: {"box":"Ana","focus":"INPUT"}, status COMPLETED: 
    CLICK Join list: {"box":"Ana","joined":"Ana","focus":"BUTTON"}, status COMPLETED

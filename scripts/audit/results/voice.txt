@@ -1,8 +1,8 @@
 microphone button: while recording ""; after stopping: toast "Listening… press the microphone again when you are done / Writing out what you said… / Done. Check the text, then press Enter.", box "Plain reply for other.", tried [], calls to Gemini 1
 live voice button: toast "", bar "Connecting gemini-4-live… | End", tried ["ws://localhost:3000/ws/live?mode=live&model=gemini-4-live"]
-Listen button: toast "", bar "Connecting gemini-4-live… | End", tried []
+Listen button: toast "", bar "Connecting gemini-4-live… | End", tried ["http://localhost:3000/api/tts"]
 
 Alt+Shift+S (sent): calls summarize, new replies 1, last A short overview of the page.First point
 address bar "si what does the rake cost" (sent): calls answer, new replies 1, last Reply to "what does the rake cost". Title seen: Garden tools shop. Price seen: none.
 left over in session storage: ["sidekickFinishedAnswers"]
-problems [] []
+problems ["panel console: WebSocket connection to 'ws://localhost:3000/ws/live?mode=live&model=gemini-4-live' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED","panel console: Failed to load resource: net::ERR_CONNECTION_REFUSED"] []

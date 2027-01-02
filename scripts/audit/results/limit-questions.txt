@@ -1,2 +1,2 @@
-questions 1-14: 105, 46, 47, 55, 54, 95, 50, 57, 45, 51, 45, 54, 52, 62 ms (all done 0.9 s after the first)
+questions 1-14: 48, 86, 45, 45, 44, 45, 85, 45, 44, 45, 44, 86, 44, 44 ms (all done 0.8 s after the first)
 question 15: answered after 0.0 s. What the panel showed while waiting: []

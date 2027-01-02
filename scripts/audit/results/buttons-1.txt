@@ -5,8 +5,8 @@ tabs: opens true, Escape closes it true, wider than the panel: []
    Unbind Group [unbindGroupBtn]: ok (Group unbound and isolation turned off)
 
 history: opens true, Escape closes it true, wider than the panel: []
-   what is this page? • Jan 2, 05:00 AM · 2 [#historyDrawer-1]: gone in this state
-   × [#historyDrawer-2]: gone in this state
+   what is this page? • Jan 2, 05:11 AM · 2 [#historyDrawer-1]: ok
+   × [#historyDrawer-2]: ok
 
 settings: opens true, Escape closes it true, wider than the panel: []
    show [toggleKeyVisibilityBtn]: ok
@@ -45,39 +45,39 @@ workflows: opens true, Escape closes it true, wider than the panel: []
    Clear Log [labFirewallClearBtn]: ok
 
 doctor: opens true, Escape closes it true, wider than the panel: []
-   Test Now [#doctorDrawer-1]: gone in this state
+   Test Now [#doctorDrawer-1]: ok
    Auto-Fix All Issues [doctorAutoFixBtn]: ok (No automatic fixes required.)
    Retest System [doctorRunTestBtn]: ok (Diagnostic tests re-run)
    Open Diagnostic Console (Ctrl+Shift+D) [doctorOpenCopilotBtn]: ERROR panel console: Failed to load resource: net::ERR_CONNECTION_REFUSED | toast: 
    Connect [doctorSaveKeyBtn]: hidden in this state
 
 help: opens true, Escape closes it true, wider than the panel: []
-   /summarize [tldr|bullets|deep] Summarize [#helpModal-1]: gone in this state
-   /cite <topic> Find verbatim supporting q [#helpModal-2]: gone in this state
-   /explain [term] Explain a concept or sel [#helpModal-3]: gone in this state
-   /actions List interactive elements and c [#helpModal-4]: gone in this state
-   /copy [last|all|md|json|csv] Copy or exp [#helpModal-5]: gone in this state
-   /clear Start a fresh chat session [#helpModal-6]: gone in this state
-   /help Open the command cheat sheet [#helpModal-7]: gone in this state
-   /click <label> Click an element by label [#helpModal-8]: gone in this state
-   /fill <field> = <value> Type text into a [#helpModal-9]: gone in this state
-   /hover <label> Hover over a menu or tool [#helpModal-10]: gone in this state
-   /key <key|Ctrl+Key> Press a special key  [#helpModal-11]: gone in this state
-   /scroll [down|up|top|bottom] Scroll view [#helpModal-12]: gone in this state
-   /extract [table|links|json|csv] Extract  [#helpModal-13]: gone in this state
-   /compare-tabs [focus] Read and compare a [#helpModal-14]: gone in this state
-   /paginate [maxPages] Crawl Next-page lis [#helpModal-15]: gone in this state
-   /speak [stop] Read the last answer aloud [#helpModal-16]: gone in this state
-   /verify <claim or blank for page> Verify [#helpModal-17]: gone in this state
-   /factcheck <claim> Strict on-page claim  [#helpModal-18]: gone in this state
-   /diff Compare current page against last  [#helpModal-19]: gone in this state
-   /sludge-audit Scan and neutralize predat [#helpModal-20]: gone in this state
-   /cancel-helper Find and confirm subscrip [#helpModal-21]: gone in this state
-   /watch [minutes] Save a scheduled change [#helpModal-22]: gone in this state
-   /recipes Open saved playbooks & workflow [#helpModal-23]: gone in this state
-   /recall <keywords> Search past conversat [#helpModal-24]: gone in this state
-   /bookmarks <query> Search Chrome bookmar [#helpModal-25]: gone in this state
-   /history <query> Search Chrome browsing  [#helpModal-26]: gone in this state
-   /downloads Inspect recent downloads (opt [#helpModal-27]: gone in this state
-   /audit Inspect Security Enclave data red [#helpModal-28]: gone in this state
-   /stop Emergency stop autonomous agent lo [#helpModal-29]: gone in this state
+   /summarize [tldr|bullets|deep] Summarize [#helpModal-1]: ok
+   /cite <topic> Find verbatim supporting q [#helpModal-2]: ok
+   /explain [term] Explain a concept or sel [#helpModal-3]: ok
+   /actions List interactive elements and c [#helpModal-4]: ok
+   /copy [last|all|md|json|csv] Copy or exp [#helpModal-5]: ok (Copied last reply)
+   /clear Start a fresh chat session [#helpModal-6]: ok (Fresh session started)
+   /help Open the command cheat sheet [#helpModal-7]: ok
+   /click <label> Click an element by label [#helpModal-8]: ok
+   /fill <field> = <value> Type text into a [#helpModal-9]: ok
+   /hover <label> Hover over a menu or tool [#helpModal-10]: ok
+   /key <key|Ctrl+Key> Press a special key  [#helpModal-11]: ok
+   /scroll [down|up|top|bottom] Scroll view [#helpModal-12]: ok (Scrolled down)
+   /extract [table|links|json|csv] Extract  [#helpModal-13]: ok (No HTML tables found on this page.)
+   /compare-tabs [focus] Read and compare a [#helpModal-14]: ok
+   /paginate [maxPages] Crawl Next-page lis [#helpModal-15]: ok (Extracting up to 4 pages…)
+   /speak [stop] Read the last answer aloud [#helpModal-16]: ERROR panel console: Failed to load resource: net::ERR_CONNECTION_REFUSED | toast: 
+   /verify <claim or blank for page> Verify [#helpModal-17]: ok
+   /factcheck <claim> Strict on-page claim  [#helpModal-18]: ok
+   /diff Compare current page against last  [#helpModal-19]: ok
+   /sludge-audit Scan and neutralize predat [#helpModal-20]: ok
+   /cancel-helper Find and confirm subscrip [#helpModal-21]: ok
+   /watch [minutes] Save a scheduled change [#helpModal-22]: ok
+   /recipes Open saved playbooks & workflow [#helpModal-23]: ok
+   /recall <keywords> Search past conversat [#helpModal-24]: ok
+   /bookmarks <query> Search Chrome bookmar [#helpModal-25]: ok
+   /history <query> Search Chrome browsing  [#helpModal-26]: ok
+   /downloads Inspect recent downloads (opt [#helpModal-27]: ok
+   /audit Inspect Security Enclave data red [#helpModal-28]: ok
+   /stop Emergency stop autonomous agent lo [#helpModal-29]: ok (Stopped)

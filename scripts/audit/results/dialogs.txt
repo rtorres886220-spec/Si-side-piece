@@ -1,4 +1,4 @@
-alert: after 0.5 s status PAUSED_FOR_USER; asks: The page is asking: "Session expired". Answer it to continue.; dialog waiting true; error -
+alert: after 0.4 s status PAUSED_FOR_USER; asks: The page is asking: "Session expired". Answer it to continue.; dialog waiting true; error -
    buttons offered: ["Accept (OK)","Dismiss (Cancel)"]
    after accepting: {"success":true,"result":{"handled":true,"accept":true}}; page answer undefined; status COMPLETED
 yes/no dialog: after 0.4 s status PAUSED_FOR_USER; asks: The page is asking: "Leave the list?". Answer it to continue.; dialog waiting true; error -

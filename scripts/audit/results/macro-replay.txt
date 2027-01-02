@@ -20,7 +20,7 @@ preview, same page: page now {"name":"","plan":"","country":""}, 0.1 s, model ca
    step CLICK: best match 1.00 (needs 0.62)
       recorded {"accessibleName":"Next","hrefHost":"","idHint":"","label":"","nameAttr":"","neighborText":"Next","path":"html > body > p:nth-of-type(11) > button","placeholder":"","role":"","tag":"button","type":""}
       on page  {"tag":"button","role":"","type":"","accessibleName":"Next","label":"","placeholder":"","neighborText":"Next","idHint":"","nameAttr":"","path":"html > body > p:nth-of-type(11) > button","hrefHost":""}
-replay, buttons page: page now "Buttons", 0.2 s, model calls 0
-   toast: Running Press a butt (0 tokens)… Macro finished (1 steps, 0 LLM calls).
+replay, buttons page: page now "Buttons", 0.3 s, model calls 0
+   toast: Running Press a butt (0 tokens)…  Macro finished (1 steps, 0 LLM calls).
    box: 
 problems [] []

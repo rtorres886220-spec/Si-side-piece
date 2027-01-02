@@ -1,6 +1,6 @@
 keys: _execute_action=Ctrl+Shift+Space, emergency-stop=Alt+Shift+K, quick-summarize=Alt+Shift+S
-Alt+Shift+S, panel closed: opens in 29 ms, calls ["summarize"]
+Alt+Shift+S, panel closed: opens in 26 ms, calls ["summarize"]
    panel closed again: true
-address bar, panel closed: opens in 33 ms, calls ["answer"]
+address bar, panel closed: opens in 28 ms, calls ["answer"]
 live voice with ws: and wss: allowed: connections that reached the server 1
-Alt+Shift+K during a task: status STOPPED, steps when pressed 1, 2.5 s later 1
+Alt+Shift+K during a task: status STOPPED, steps when pressed 2, 2.5 s later 2

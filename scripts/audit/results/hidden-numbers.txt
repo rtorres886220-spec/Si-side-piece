@@ -1,7 +1,7 @@
 
 ## secret keys: each line should be hidden
    Title: Keys
-   URL: http://shop.test:37775/keys
+   URL: http://shop.test:46799/keys
    # Keys
    Anthropic [REDACTED_SECRET_KEY]
    Stripe [REDACTED_SECRET_KEY]
@@ -13,7 +13,7 @@
 
 ## ordinary numbers: nothing should be hidden
    Title: Numbers
-   URL: http://shop.test:37775/numbers
+   URL: http://shop.test:46799/numbers
    # Spec sheet
    Screen widths 320 480 1024 and 1280 are supported.
    Build 100.20.3000 shipped on 2026-11-04.
@@ -29,7 +29,7 @@
 
 ## a plumber's contact page: what the model sees
    Title: Oakwood Plumbing
-   URL: http://shop.test:37775/contact
+   URL: http://shop.test:46799/contact
    # Oakwood Plumbing
    Call us: (415) 555-0132. Email: hello@oakwoodplumbing.test. Open 8 to 5.
    Email us Call now

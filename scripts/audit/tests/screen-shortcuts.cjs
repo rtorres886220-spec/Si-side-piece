@@ -20,6 +20,7 @@ async function main() {
     n = rig.model.calls.length; s.click(400, 400); s.key("alt+shift+s"); await sleep(2500); console.log(`Alt+Shift+S with the panel already open: model calls ${kinds(n)}`);
     await p.eval(() => { window.__toasts = []; document.getElementById("micBtn").click(); }); await sleep(2500); s.shot("mic-first-use.png");
     console.log(`\nmicrophone button, first use: messages ${JSON.stringify(await p.eval(() => window.__toasts))}, recording ${await p.eval(() => document.getElementById("micBtn").classList.contains("recording"))}, permission ${await p.eval(() => navigator.permissions.query({ name: "microphone" }).then((q) => q.state))} (Chrome showed no question)`);
+    await rig.sw.evaluate(async () => { for (const t of await chrome.tabs.query({ url: chrome.runtime.getURL("microphone.html") })) await chrome.tabs.remove(t.id); }); await sleep(500); // the tab that asks for the microphone is in front
     p.close(); await shut();
     // Right click on selected text
     s.x("mousemove", 190, 155, "click", "--repeat", 2, "--delay", 60, 1); await sleep(300); s.click(190, 155, 3); await sleep(600); n = rig.model.calls.length; s.click(265, 371); await sleep(600); s.key("Right"); await sleep(150); s.key("Return"); t = await s.waitPanel(); await sleep(2200);
