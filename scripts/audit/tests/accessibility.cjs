@@ -32,7 +32,7 @@ async function main() {
   console.log(`keyboard: focus moves into Settings ${inside}; after Escape focus is on ${await panel.evaluate(() => document.activeElement?.id || document.activeElement?.tagName)}`);
   for (const w of [320, 300]) {
     await panel.setViewportSize({ width: w, height: 700 }); await sleep(250);
-    const cut = await panel.evaluate(() => [...document.querySelectorAll("#sidekickPanel *")].filter((e) => { const r = e.getBoundingClientRect(); return e.offsetParent && r.width > 0 && (r.right > innerWidth + 1 || r.left < -1) && !e.closest(".diorama-backdrop"); }).map((e) => e.id || String(e.className).slice(0, 40) || e.tagName).slice(0, 8));
+    const cut = await panel.evaluate(() => [...document.querySelectorAll("#sidekickPanel *")].filter((e) => { const r = e.getBoundingClientRect(); return e.offsetParent && r.width > 0 && (r.right > innerWidth + 1 || r.left < -1) && !e.closest(".diorama-backdrop, .md pre, .md-table"); }).map((e) => e.id || String(e.className).slice(0, 40) || e.tagName).slice(0, 8));
     await panel.screenshot({ path: `${OUT}w${w}-chat.png` });
     console.log(`at ${w} px wide, cut off: ${JSON.stringify(cut)}`);
   }

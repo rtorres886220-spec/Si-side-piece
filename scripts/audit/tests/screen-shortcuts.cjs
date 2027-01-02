@@ -8,14 +8,15 @@ async function main() {
   try {
     console.log("keys Chrome assigned:", await rig.sw.evaluate(() => chrome.commands.getAll().then((c) => c.map((y) => `${y.name}: ${y.shortcut || "NO KEY"}`).join(", "))));
     await rig.openSite("shop", "/price"); await sleep(600); s.click(400, 400); await sleep(200);
-    let n = rig.model.calls.length; s.key("alt+shift+s"); let t = await s.waitPanel(); console.log(`\nAlt+Shift+S (summarize): panel ${opened(t)}, model calls ${kinds(n)}`);
-    await sleep(15500); // a question that could not be shown waits 15 s for the panel; let it expire
+    let n = rig.model.calls.length; s.key("alt+shift+s"); let t = await s.waitPanel(); console.log(`\nAlt+Shift+S (summarize): panel ${opened(t)}, model calls ${(await sleep(2500), kinds(n))}`);
+    await shut();
     n = rig.model.calls.length; s.key("ctrl+l"); await sleep(250); s.type("si"); s.key("Tab"); await sleep(350); s.type("what does it cost"); await sleep(300); s.shot("address-bar.png"); s.key("Return"); t = await s.waitPanel();
-    console.log(`address bar, "si" then a question: panel ${opened(t)}, model calls ${kinds(n)}`);
+    console.log(`address bar, "si" then a question: panel ${opened(t)}, model calls ${(await sleep(2500), kinds(n))}`);
+    console.log(`panel closes with its key: ${await shut()}`);
     s.click(400, 400); await sleep(200); const t0 = Date.now(); s.key("ctrl+shift+space"); t = await s.waitPanel(); const p = await s.attach(/sidepanel\.html/); let use = null;
     while (Date.now() - t0 < 6000) { if (await p.eval(() => Boolean(document.getElementById("promptInput")?.offsetParent))) { use = Date.now() - t0; break; } await sleep(20); }
     await sleep(1500); console.log(`Ctrl+Shift+Space: panel ${opened(t)}, usable after ${use} ms, cursor already in the box: ${await p.eval(() => document.activeElement?.id === "promptInput")}`);
-    console.log(`   the address bar question now runs by surprise: ${JSON.stringify(await p.eval(() => [...document.querySelectorAll(".message-row.user .message-content")].map((e) => e.textContent.trim())))}`);
+    console.log(`   questions in the chat after opening it again: ${JSON.stringify(await p.eval(() => [...document.querySelectorAll(".message-row.user .message-content")].map((e) => e.textContent.trim())))}`);
     n = rig.model.calls.length; s.click(400, 400); s.key("alt+shift+s"); await sleep(2500); console.log(`Alt+Shift+S with the panel already open: model calls ${kinds(n)}`);
     await p.eval(() => { window.__toasts = []; document.getElementById("micBtn").click(); }); await sleep(2500); s.shot("mic-first-use.png");
     console.log(`\nmicrophone button, first use: messages ${JSON.stringify(await p.eval(() => window.__toasts))}, recording ${await p.eval(() => document.getElementById("micBtn").classList.contains("recording"))}, permission ${await p.eval(() => navigator.permissions.query({ name: "microphone" }).then((q) => q.state))} (Chrome showed no question)`);

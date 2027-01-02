@@ -1541,6 +1541,62 @@
   }
 
   // =========================================================================
+  // Page watchers: what changed, leaving out clocks and other parts that change by themselves
+  // =========================================================================
+  const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+  /** Replaces the current time, today's date and "5 minutes ago" so that two readings can be compared. */
+  function hideClock(line, at) {
+    const d = new Date(at);
+    const day = d.getDate(), month = d.getMonth();
+    const name = `(?:${MONTHS[month]}|${MONTHS[month].slice(0, 3)})\\.?`;
+    const two = (n) => `0?${n}`;
+    const today = new RegExp([
+      `(?:\\b[a-z]{3,9}day,?\\s+)?${name}\\s+${two(day)}(?:st|nd|rd|th)?(?:,?\\s+${d.getFullYear()})?\\b`,
+      `(?:\\b[a-z]{3,9}day,?\\s+)?\\b${two(day)}(?:st|nd|rd|th)?\\.?\\s+${name}(?:,?\\s+${d.getFullYear()})?`,
+      `\\b${d.getFullYear()}-${two(month + 1)}-${two(day)}\\b`,
+      `\\b(?:${two(month + 1)}[/.]${two(day)}|${two(day)}[/.]${two(month + 1)})[/.](?:${d.getFullYear()}|${String(d.getFullYear()).slice(2)})\\b`
+    ].join("|"), "gi");
+    return String(line)
+      .replace(/\b(?:\d+|an?|a few)\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|weeks?|months?)\s+ago\b|\bjust now\b|\byesterday\b/gi, "<ago>")
+      .replace(/\b\d{1,2}:(\d{2})(?::\d{2})?(?:\.\d+)?(?:\s*[ap]\.?m\b\.?)?/gi, (whole, min) => {
+        const apart = Math.abs(Number(min) - d.getMinutes());
+        return Math.min(apart, 60 - apart) <= 3 ? "<now>" : whole;
+      })
+      .replace(today, "<today>");
+  }
+
+  const watchLines = (text) => String(text || "").split(/\r?\n/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const numberless = (line) => line.replace(/\d+/g, "#");
+
+  /** Lines that differ between two readings taken seconds apart change by themselves. */
+  function findSelfChangingLines(first, second) {
+    const d = computeTextDiff(watchLines(first).join("\n"), watchLines(second).join("\n"), 400);
+    return [...new Set([...d.added, ...d.removed].map(numberless))];
+  }
+
+  function diffWatchedText(before, after, { noise = [], beforeAt = Date.now(), afterAt = Date.now() } = {}) {
+    const skip = new Set(noise);
+    const keep = (text) => watchLines(text).filter((l) => !skip.has(numberless(l)));
+    const raw = computeTextDiff(keep(before).join("\n"), keep(after).join("\n"), 2000);
+    const gone = new Map();
+    for (const l of raw.removed) { const key = hideClock(l, beforeAt); gone.set(key, [...(gone.get(key) || []), l]); }
+    const added = raw.added.filter((l) => {
+      const same = gone.get(hideClock(l, afterAt));
+      if (!same?.length) return true;
+      same.pop();
+      return false;
+    });
+    const removed = [...gone.values()].flat();
+    const changed = added.length > 0 || removed.length > 0;
+    const short = (l) => (l.length > 90 ? `${l.slice(0, 89)}…` : l);
+    const more = (n) => (n > 1 ? ` (and ${n - 1} more)` : "");
+    const summary = !changed ? "No change"
+      : added.length ? `Now says: "${short(added[0])}"${more(added.length)}` : `No longer says: "${short(removed[0])}"${more(removed.length)}`;
+    return { changed, addedCount: added.length, removedCount: removed.length, added: added.slice(0, 30), removed: removed.slice(0, 30), summary };
+  }
+
+  // =========================================================================
   // Pagination Deduplicator
   // =========================================================================
   function deduplicateTableRows(rows = []) {
@@ -1749,6 +1805,8 @@
     exportMessagesToMarkdown,
     hashSnapshotText,
     computeTextDiff,
+    findSelfChangingLines,
+    diffWatchedText,
     deduplicateTableRows,
     sanitizeUserProfile,
     searchMemorySessions,

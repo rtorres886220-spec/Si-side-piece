@@ -4,7 +4,7 @@
 #   scripts/audit/run.sh all                       everything, about 17 minutes
 cd "$(dirname "$0")" || exit 1
 mkdir -p results
-one() { timeout 400 node "tests/$1.cjs" > "results/$1.txt" 2>&1; local code=$?; echo "$(date +%T) $1 exit $code"; }
+one() { timeout -k 10 400 node "tests/$1.cjs" > "results/$1.txt" 2>&1; local code=$?; echo "$(date +%T) $1 exit $code"; }
 export -f one
 run() { printf '%s\n' "${@:2}" | xargs -P "$1" -I{} bash -c 'one {}'; }
 if [ "$1" = all ]; then

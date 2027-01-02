@@ -1,12 +1,12 @@
 
-desktop (slow phone network, 4x slower processor): main content after 3484 ms, loaded 2685 ms, downloads 556 KB, script time 102 ms, layout jumps 0.000, scrolls sideways by 0 px, 129 nodes
+desktop (slow phone network, 4x slower processor): main content after 1836 ms, loaded 1047 ms, downloads 234 KB, script time 90 ms, layout jumps 0.000, scrolls sideways by 0 px, 129 nodes
    errors: []
    accessibility: no problems found
    pressed every button (15); errors: []
    question with no key on the server: "ssistant mode. Ask a question (live replies run when server GEMINI_API_KEY is configured), paste reference text via **+ Context**, or attach a file to analyze. Listen Copy /help /audit / Engineered for Agentic Intelligence by PromptWo"
 
-phone (slow phone network, 4x slower processor): main content after 3480 ms, loaded 2686 ms, downloads 556 KB, script time 106 ms, layout jumps 0.000, scrolls sideways by 0 px, 129 nodes
+phone (slow phone network, 4x slower processor): main content after 1852 ms, loaded 1054 ms, downloads 234 KB, script time 100 ms, layout jumps 0.000, scrolls sideways by 0 px, 129 nodes
    errors: []
    accessibility: no problems found
 
-download of the extension: 366 KB, same files as in the repo: yes
+download of the extension: 398 KB, same files as in the repo: yes

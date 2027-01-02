@@ -207,8 +207,10 @@
     <h2>2. Defense-in-Depth Sanitization & PII Redaction</h2>
     <p>Before webpage text is transmitted to the AI model, Sidekick runs client-side sanitization directly on your device:</p>
     <ul>
-      <li><strong>Automatic PII Redaction:</strong> Credit card numbers (Luhn-validated), American Express cards, Social Security Numbers (SSNs), IBAN bank accounts, email addresses, formatted phone numbers, and Bearer / JWT / API tokens are scrubbed from extracted DOM text and sensitive URL query parameters are stripped.</li>
-      <li><strong>Protected Field Masking:</strong> Password, hidden, email, telephone, and payment-widget inputs are masked so typed field values are never sent to Gemini during autonomous tasks.</li>
+      <li><strong>Automatic PII Redaction:</strong> Credit card numbers (Luhn-validated), American Express cards, Social Security Numbers (SSNs), IBAN bank accounts, passwords and login codes written on a page, private keys, and Bearer / JWT / API tokens are scrubbed from extracted DOM text and sensitive URL query parameters are stripped.</li>
+      <li><strong>Email Addresses and Phone Numbers Are Not Hidden:</strong> They are part of what you ask about ("what is their phone number?"), so they are sent to Gemini with the rest of the page text.</li>
+      <li><strong>Protected Field Masking:</strong> Values in password, hidden, and payment fields are never sent to Gemini. Values in other fields, such as a name, address, email or phone box, are sent when you ask about the page or run a task on it, because Sidekick needs them to answer and to check what it typed.</li>
+      <li><strong>Your Profile:</strong> What you write in Workflows → Profile is sent with your questions and tasks. Leave it empty to send nothing.</li>
       <li><strong>Screenshot Caveat:</strong> Autonomous vision mode may capture a screenshot of the currently active tab. Screenshots contain visible pixels on screen (outside denylisted domains) and cannot be automatically text-redacted. If you switch away from the task tab, screenshot capture pauses automatically to protect unrelated tabs.</li>
       <li><strong>Off-Screen & Invisible DOM Stripper:</strong> Hidden elements, invisible text traps, zero-width characters, and Unicode tag characters are stripped to defend against prompt injection attacks.</li>
     </ul>
@@ -222,6 +224,8 @@
       <li><code>&lt;all_urls&gt;</code>: Required in Manifest V3 to read visible webpage text when you invoke summarization, audits, or automation, and to highlight cited passages on click.</li>
       <li><code>scripting</code>: Used dynamically to inject the content script across frames after navigation or when clicking citations.</li>
       <li><code>storage</code>: Stores your Gemini API key, optional proxy URL and server access token, preferences, resumable run snapshots, and multi-session chat history locally on your device profile.</li>
+      <li><code>unlimitedStorage</code>: Lifts Chrome's 10 MB limit so long chat histories are not lost. Nothing leaves your device because of it.</li>
+      <li><code>alarms</code> &amp; <code>notifications</code>: Check the pages you asked Sidekick to watch and tell you when one changed. Pages that are empty until their scripts run are opened in a muted background tab for a few seconds at each check, signed in as you are in Chrome. The text is compared on your device and not sent to Gemini.</li>
       <li><code>debugger</code> (Option B CDP): Attached strictly during active user-initiated autonomous tasks so Chrome delivers trusted hardware clicks and keystrokes without repeatedly flashing the infobar mid-run. Sidekick never attaches the debugger during passive browsing or tab switches, and detaches on stop, finish, error, or browser wake-up cleanup.</li>
     </ul>
 

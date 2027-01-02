@@ -1,8 +1,8 @@
-microphone button: while recording ""; after stopping: toast "Recording voice… click mic again to transcribe / Transcribing audio… / Transcription error: Failed to fetch", box "", tried ["http://localhost:3000/api/transcribe"], calls to Gemini 0
-live voice button: toast "", bar "Connecting gemini-4-live… | End", tried []
-Listen button: toast "", bar "Connecting gemini-4-live… | End", tried ["http://localhost:3000/api/tts"]
+microphone button: while recording ""; after stopping: toast "Listening… press the microphone again when you are done / Writing out what you said… / Done. Check the text, then press Enter.", box "Plain reply for other.", tried [], calls to Gemini 1
+live voice button: toast "", bar "Connecting gemini-4-live… | End", tried ["ws://localhost:3000/ws/live?mode=live&model=gemini-4-live"]
+Listen button: toast "", bar "Connecting gemini-4-live… | End", tried []
 
-Alt+Shift+S (sent): calls summarize, new replies 1, last A short overview of the page. 1. First point
+Alt+Shift+S (sent): calls summarize, new replies 1, last A short overview of the page.First point
 address bar "si what does the rake cost" (sent): calls answer, new replies 1, last Reply to "what does the rake cost". Title seen: Garden tools shop. Price seen: none.
-left over in session storage: ["sidekickPendingExternalPrompt"]
-problems ["panel console: Failed to load resource: net::ERR_CONNECTION_REFUSED","panel console: Connecting to 'ws://localhost:3000/ws/live?mode=live&model=gemini-4-live' violates the following Content Security Policy directive: \"connect-src https://generativelanguage.googleapis.com https: http:\". The action has been blocked.","panel console: Failed to load resource: net::ERR_CONNECTION_REFUSED"] []
+left over in session storage: ["sidekickFinishedAnswers"]
+problems [] []

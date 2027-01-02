@@ -13,7 +13,7 @@ async function main() {
   await ask(panel, "second chat question");
   await panel.evaluate(() => document.getElementById("historyBtn").click()); await sleep(250);
   console.log("history shows:", await panel.evaluate(() => [...document.querySelectorAll("#historyList > *")].map((e) => e.innerText.replace(/\s+/g, " "))));
-  await panel.evaluate(() => [...document.querySelectorAll("#historyList > *")].at(-1).click()); await sleep(300);
+  await panel.evaluate(() => [...document.querySelectorAll("#historyList > *")].at(-1).querySelector("button").click()); await sleep(300);
   console.log("opening the older chat shows:", await panel.evaluate(() => [...document.querySelectorAll(".message-row")].map((e) => e.innerText.slice(0, 60).replace(/\s+/g, " "))));
   // Does a follow-up keep the earlier turns?
   await ask(panel, "and a follow up"); console.log("follow-up sends earlier turns:", rig.model.calls.at(-1).turns > 1 || /first chat question/.test(rig.model.calls.at(-1).prompt));

@@ -211,7 +211,8 @@
     }
     if (type === "heading") {
       const [, marks, words] = source.match(HEADING);
-      const el = make(`h${Math.min(6, marks.length + 2)}`);
+      const el = make("h2"); // all one level: an answer may start with "##" or jump from "#" to "###"
+      if (marks.length < 2) el.className = "md-top";
       addInline(el, words);
       return el;
     }

@@ -3580,8 +3580,10 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       list.forEach((w) => {
         const el = document.createElement("div");
         el.className = "wf-item";
-        el.innerHTML = `<div class="wf-item-top"><span>${escapeHtml(w.label)}</span><span class="field-caption">${w.intervalMinutes}m</span></div><div class="wf-item-sub">${escapeHtml(w.lastDiffSummary || w.url)}</div><div class="wf-item-actions"><button type="button" class="micro-action-btn run-w">Check Now</button><button type="button" class="micro-action-btn del-w">Delete</button></div>`;
-        el.querySelector(".run-w")?.addEventListener("click", () => {
+        el.innerHTML = `<div class="wf-item-top"><span>${escapeHtml(w.label)}</span><span class="field-caption">${w.intervalMinutes}m</span></div><div class="wf-item-sub">${escapeHtml(w.lastDiffSummary || w.url)}${w.lastTriedAt ? ` · ${escapeHtml(new Date(w.lastTriedAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }))}` : ""}</div>${w.lastChange && !w.changed ? `<div class="wf-item-sub">Last change: ${escapeHtml(w.lastChange)} · ${escapeHtml(new Date(w.lastChangeAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }))}</div>` : ""}<div class="wf-item-actions"><button type="button" class="micro-action-btn run-w">Check Now</button><button type="button" class="micro-action-btn del-w">Delete</button></div>`;
+        el.querySelector(".run-w")?.addEventListener("click", (e) => {
+          e.currentTarget.disabled = true;
+          e.currentTarget.textContent = "Checking…";
           chrome.runtime.sendMessage({ type: "WATCHERS_RUN_NOW", id: w.id }, (r) => {
             showToast(r?.success ? (r.result?.diff?.summary || "Checked") : (r?.error || "Check failed"));
             loadWatchersList();

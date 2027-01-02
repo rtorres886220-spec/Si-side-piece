@@ -672,6 +672,7 @@ code, pre {
 }
 
 .field-caption code {
+  overflow-wrap: anywhere;
   color: var(--ink-dim);
   font-size: 11px;
 }
@@ -1118,8 +1119,8 @@ input:checked + .slider:before {
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p, .md ul, .md ol, .md pre, .md blockquote, .md .md-table { margin: 0 0 10px; }
-.md h3, .md h4, .md h5, .md h6 { margin: 16px 0 6px; font-size: 14px; font-weight: 600; line-height: 1.45; color: var(--ink); }
-.md h3 { font-size: 15.5px; }
+.md h2 { margin: 16px 0 6px; font-size: 14px; font-weight: 600; line-height: 1.45; color: var(--ink); }
+.md h2.md-top { font-size: 15.5px; }
 .md strong { font-weight: 600; color: var(--ink); }
 .md ul, .md ol { padding-left: 20px; }
 .md li { margin: 3px 0; }

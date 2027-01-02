@@ -1,26 +1,26 @@
 
 ### type and click inside an embedded frame (same site)
   result: joined = Ana
-  status: COMPLETED | 0.8 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 264, 262 ms
+  status: COMPLETED | 0.8 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 286, 259 ms
 
 ### type and click inside an embedded frame (other site)
   result: joined = Ana
-  status: COMPLETED | 0.8 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 272, 257 ms
+  status: COMPLETED | 0.8 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 279, 272 ms
 
 ### click that opens an alert
   result: see status
-  status: COMPLETED | 0.3 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 56 ms
+  status: COMPLETED | 0.3 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 53 ms
 
 ### click that opens a yes/no dialog
   result: answer = false
-  status: COMPLETED | 0.3 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 61 ms
+  status: COMPLETED | 0.3 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 54 ms
 
 ### drag a card to another column
   result: moved = 1
-  status: COMPLETED | 0.5 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 256 ms
+  status: COMPLETED | 0.5 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 274 ms
 
 ### link that opens a new tab, then read it
   result: summary: Spade price seen: $39.00
-  status: COMPLETED | 0.6 s | model calls 3 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 55, 267 ms
+  status: COMPLETED | 0.5 s | model calls 3 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 54, 243 ms
 
 problems [] []

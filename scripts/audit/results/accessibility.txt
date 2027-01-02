@@ -1,5 +1,6 @@
 accessibility problems found by axe-core:
+   moderate heading-order: 6 places (chat, settings, history, workflows, doctor, help), e.g. h4 — Heading order invalid
 history list: 1 chats, reachable by keyboard 1, can delete one chat: true
 keyboard: focus moves into Settings true; after Escape focus is on settingsBtn
-at 320 px wide, cut off: ["choreo-conic-inner"]
-at 300 px wide, cut off: ["choreo-conic-inner"]
+at 320 px wide, cut off: ["CODE","choreo-conic-inner"]
+at 300 px wide, cut off: ["CODE","choreo-conic-inner"]

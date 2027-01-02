@@ -5,6 +5,8 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import http from 'http';
 import os from 'os';
+import zlib from 'zlib';
+import { promisify } from 'util';
 import { WebSocketServer } from 'ws';
 import { Type, ThinkingLevel, Modality, Behavior } from '@google/genai';
 import type { FunctionDeclaration, LiveServerMessage } from '@google/genai';
@@ -142,6 +144,16 @@ async function startServer() {
   });
 
   app.use(express.json({ limit: '10mb' }));
+  // Broken or oversized requests get a short JSON answer, like every other API error
+  const jsonBodyErrors: express.ErrorRequestHandler = (err, req, res, next) => {
+    if (res.headersSent || !req.path.startsWith('/api/')) return next(err);
+    const status = Number(err?.status) >= 400 && Number(err?.status) < 500 ? Number(err.status) : 500;
+    const error = status === 413 ? 'This request is too large (limit 10 MB).'
+      : err?.type === 'entity.parse.failed' ? 'The request is not valid JSON.'
+      : status < 500 ? 'Bad request.' : 'Server error.';
+    res.status(status).json({ error });
+  };
+  app.use(jsonBodyErrors);
 
   // In-memory sliding window rate limiter & hourly quota for proxy abuse protection
   const rateLimitWindowMs = 60000; // 1 minute
@@ -252,6 +264,15 @@ async function startServer() {
     );
   };
 
+  // retrySingleModel decides about trying again; the Google library would otherwise add its own tries on top
+  const NO_SDK_RETRY = { maxRetries: 0 };
+
+  // Google says how long to wait in the error text ("retry in 7.2s") or in RetryInfo ("retryDelay": "7s")
+  const retryDelaySecondsOf = (err: any): number => {
+    const m = String(err?.message || '').match(/retry(?:\s+in|Delay"?\s*:\s*"?)\s*([\d.]+)\s*s/i);
+    return m ? Math.min(3600, Math.ceil(Number(m[1]))) : 0;
+  };
+
   async function retrySingleModel<T>(label: string, modelName: string, fn: (attempt: number) => Promise<T>, maxAttempts = 3): Promise<T> {
     let lastError: any = null;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -259,7 +280,8 @@ async function startServer() {
         return await fn(attempt);
       } catch (err: any) {
         lastError = err;
-        if (!isTransientGeminiError(err) || attempt >= maxAttempts) {
+        // A longer wait is for the caller to show and count down; asking again sooner only uses up more of the limit
+        if (!isTransientGeminiError(err) || attempt >= maxAttempts || retryDelaySecondsOf(err) > 4) {
           throw err;
         }
         const baseMs = 600 * Math.pow(2, attempt - 1);
@@ -334,6 +356,43 @@ async function startServer() {
       })),
     });
   });
+
+  // Text files of the built web app are sent compressed. Each one is compressed once and kept.
+  const gzipAsync = promisify(zlib.gzip) as (raw: Buffer) => Promise<Buffer>;
+  const TEXT_TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8' };
+  const gzipped = new Map<string, Promise<{ body: Buffer; etag: string }>>();
+  const keepHashedFiles = (res: http.ServerResponse, file: string) => {
+    // Built files carry a fingerprint in their name, so a changed file always has a new address
+    if (/[\\/]assets[\\/].+-[\w-]{8}\.\w+$/.test(file)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  };
+  const compressed: express.RequestHandler = async (req, res, next) => {
+    if (req.method !== 'GET' || !/\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) return next();
+    try {
+      const root = path.resolve(__dirname, 'dist');
+      const wanted = decodeURIComponent(req.path);
+      let file = path.join(root, wanted === '/manual' || wanted === '/privacy' ? `${wanted}.html` : wanted === '/' || !path.extname(wanted) ? 'index.html' : wanted);
+      const type = TEXT_TYPES[path.extname(file)];
+      if (!type || !file.startsWith(root + path.sep)) return next();
+      const stat = await fs.promises.stat(file).catch(() => null);
+      if (!stat?.isFile()) return next();
+      const key = `${file}:${stat.mtimeMs}:${stat.size}`;
+      if (!gzipped.has(key)) {
+        gzipped.set(key, fs.promises.readFile(file).then((raw) => gzipAsync(raw)).then((body) => ({ body, etag: `"${stat.size.toString(16)}-${Math.round(stat.mtimeMs).toString(16)}-gz"` })));
+      }
+      const { body, etag } = await gzipped.get(key)!;
+      res.setHeader('Vary', [res.getHeader('Vary'), 'Accept-Encoding'].filter(Boolean).join(', '));
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', 'public, max-age=0');
+      keepHashedFiles(res, file);
+      if (req.headers['if-none-match'] === etag) return void res.status(304).end();
+      res.setHeader('Content-Type', type);
+      res.setHeader('Content-Encoding', 'gzip');
+      res.end(body);
+    } catch {
+      next();
+    }
+  };
+  if (isProd) app.get(['/privacy', '/manual'], compressed);
 
   // Hosted Privacy Policy Page (Required for Chrome Web Store compliance)
   app.get('/privacy', (_req, res) => {
@@ -674,7 +733,7 @@ ARCHITECTURE & SYSTEM SPECIFICATION:
             if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
           };
           try {
-            const streamResult: any = await ai.interactions.create({ ...interactionParams, stream: true } as any);
+            const streamResult: any = await ai.interactions.create({ ...interactionParams, stream: true } as any, NO_SDK_RETRY);
             let lastInteraction: any = null;
             let streamedText = '';
             for await (const chunk of streamResult) {
@@ -706,7 +765,7 @@ ARCHITECTURE & SYSTEM SPECIFICATION:
         }
 
         const rawInteraction: any = await retrySingleModel('server proxy', targetModel, async () => {
-          return await ai.interactions.create(interactionParams as any);
+          return await ai.interactions.create(interactionParams as any, NO_SDK_RETRY);
         }, 3);
         const usedRawModel = targetModel;
 
@@ -1342,7 +1401,7 @@ ${GROUNDING_SYSTEM_POLICY}`;
           const streamResult: any = await ai.interactions.create({
             ...interactionParams,
             stream: true,
-          } as any);
+          } as any, NO_SDK_RETRY);
           let lastInteraction: any = null;
           let streamedText = '';
           let firstChunk = true;
@@ -1367,7 +1426,7 @@ ${GROUNDING_SYSTEM_POLICY}`;
           }
           return { output_text: streamedText, steps: [] };
         }
-        const resObj = await ai.interactions.create(interactionParams as any);
+        const resObj = await ai.interactions.create(interactionParams as any, NO_SDK_RETRY);
         ttftMs = performance.now() - tInferenceStart;
         return resObj;
       }, stream ? 1 : 3);
@@ -1513,7 +1572,7 @@ ${GROUNDING_SYSTEM_POLICY}`;
       console.error('Gemini API Error:', err?.message || err);
       const statusCode = (err?.status && typeof err.status === 'number' && err.status >= 400 && err.status < 600) ? err.status : 500;
       const safeErrorMsg = err?.status === 429
-        ? 'Gemini quota or rate limit exceeded. Please wait a moment before retrying.'
+        ? `Gemini quota or rate limit exceeded. ${/per[_ ]?day/i.test(String(err?.message)) ? 'The limit per day is used up.' : retryDelaySecondsOf(err) ? `Please retry in ${retryDelaySecondsOf(err)}s.` : 'Please wait a moment before retrying.'}`
         : (err?.status === 401 || err?.status === 403 || (err?.message && (err.message.includes('API_KEY_INVALID') || err.message.includes('API key not valid'))))
         ? 'Gemini authentication failed: Invalid or unauthorized API key.'
         : (err?.message ? String(err.message).replace(/AIza[0-9A-Za-z\-_]+/g, '[REDACTED_API_KEY]') : 'Error generating content from Gemini');
@@ -1524,6 +1583,7 @@ ${GROUNDING_SYSTEM_POLICY}`;
         }
         return;
       }
+      if (statusCode === 429 && retryDelaySecondsOf(err)) res.setHeader('Retry-After', String(retryDelaySecondsOf(err)));
       return res.status(statusCode).json({
         error: safeErrorMsg,
         fallback: false,
@@ -1606,7 +1666,7 @@ ${GROUNDING_SYSTEM_POLICY}`;
       if (systemInstruction) interactionParams.system_instruction = systemInstruction;
       if (verifyWeb) interactionParams.tools = [{ type: 'google_search' }];
 
-      const stream: any = await clients.ai.interactions.create(interactionParams as any);
+      const stream: any = await retrySingleModel('stream', model, () => clients.ai.interactions.create(interactionParams as any, NO_SDK_RETRY) as any);
       const citations: Array<{ url: string; title: string }> = [];
       const seenUrls = new Set<string>();
 
@@ -2054,6 +2114,11 @@ ${GROUNDING_SYSTEM_POLICY}`;
     }
   });
 
+  // Addresses under /api/ that do not exist are errors, not the home page
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'There is no such address on this server.' });
+  });
+
   // Serve frontend (dynamic import keeps vite dev tooling out of production runtime)
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
@@ -2063,7 +2128,8 @@ ${GROUNDING_SYSTEM_POLICY}`;
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.resolve(__dirname, 'dist')));
+    app.use(compressed);
+    app.use(express.static(path.resolve(__dirname, 'dist'), { setHeaders: keepHashedFiles }));
     app.get('*', (_req, res) => {
       res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
     });

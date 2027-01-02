@@ -28,6 +28,7 @@ async function main() {
       await closeAll();
       await panel.evaluate((id) => document.getElementById(id).click(), opener);
       await sleep(120);
+      await panel.evaluate(([s, kk]) => { const m = kk.startsWith(s + "-") && kk.slice(s.length + 1); if (m) { const b = document.querySelectorAll(s + " button, " + s + " [role=button]")[m]; if (b) b.dataset.k = kk; } }, [boxes[area], k]); // lists are drawn anew each time
       const tab = await panel.evaluate((kk) => { const b = document.querySelector(`[data-k="${CSS.escape(kk)}"]`); if (!b) return "gone"; const pane = b.closest("[data-wf-pane], .wf-pane, [id^='wfPane']"); const tabs = [...document.querySelectorAll("[data-wf-tab]")]; for (const t of tabs) { if (b.offsetParent) break; t.click(); } return b.offsetParent ? "ok" : "hidden"; }, k);
       if (tab !== "ok") { console.log(`   ${name} [${k}]: ${tab} in this state`); continue; }
       const p0 = rig.problems.length, b = await snap();

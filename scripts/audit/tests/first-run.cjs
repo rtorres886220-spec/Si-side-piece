@@ -31,9 +31,10 @@ async function main() {
   rig.site.state.watched = "sold out";
   const check = async (path, label) => {
     await wf("watchers");
-    await panel.evaluate(([u, l]) => { watcherLabelInput.value = l; watcherUrlInput.value = u; watcherIntervalInput.value = "5"; saveWatcherBtn.click(); }, [rig.url("shop", path), label]); await sleep(900);
-    const run = async () => { const t = Date.now(); await panel.evaluate((l) => { const row = [...document.querySelectorAll(".wf-item")].find((e) => e.textContent.includes(l)); row?.querySelector(".run-w")?.click(); }, label); await sleep(1600); return panel.evaluate((l) => [...document.querySelectorAll(".wf-item")].find((e) => e.textContent.includes(l))?.innerText.replace(/\s+/g, " ").slice(0, 170) + " | toast: " + window.__toasts.splice(0).join(" / "), label); };
-    await run();
+    await panel.evaluate(([u, l]) => { watcherLabelInput.value = l; watcherUrlInput.value = u; watcherIntervalInput.value = "5"; saveWatcherBtn.click(); }, [rig.url("shop", path), label]);
+    const settled = () => rig.sw.evaluate(async (l) => { for (let i = 0; i < 200; i++) { const w = (await chrome.storage.local.get("sidekickWatchers")).sidekickWatchers?.find((x) => x.label === l); if (w?.lastTriedAt && w.lastTriedAt > (globalThis.__seenAt || 0)) { globalThis.__seenAt = w.lastTriedAt; return; } await new Promise((r) => setTimeout(r, 100)); } }, label);
+    await settled();
+    const run = async () => { const t = Date.now(); await panel.evaluate((l) => { const row = [...document.querySelectorAll(".wf-item")].find((e) => e.textContent.includes(l)); row?.querySelector(".run-w")?.click(); }, label); await settled(); await sleep(400); return panel.evaluate((l) => [...document.querySelectorAll(".wf-item")].find((e) => e.textContent.includes(l))?.innerText.replace(/\s+/g, " ").slice(0, 170) + " | toast: " + window.__toasts.splice(0).join(" / "), label); };
     console.log(`watch ${label}: nothing changed on purpose -> ${await run()}`);
     rig.site.state.watched = "TICKETS AVAILABLE";
     console.log(`   after "sold out" became "TICKETS AVAILABLE" -> ${await run()}`);

@@ -5,10 +5,12 @@ tabs: opens true, Escape closes it true, wider than the panel: []
    Unbind Group [unbindGroupBtn]: ok (Group unbound and isolation turned off)
 
 history: opens true, Escape closes it true, wider than the panel: []
+   what is this page? • Jan 2, 05:00 AM · 2 [#historyDrawer-1]: gone in this state
+   × [#historyDrawer-2]: gone in this state
 
 settings: opens true, Escape closes it true, wider than the panel: []
    show [toggleKeyVisibilityBtn]: ok
-   Verify free-tier models [verifyModelsBtn]: ok (Failed to fetch)
+   Verify free-tier models [verifyModelsBtn]: ok (Verified 4/4 free-tier models)
    Bookmarks [#settingsDrawer-3]: NOTHING VISIBLE HAPPENS
    History [#settingsDrawer-4]: NOTHING VISIBLE HAPPENS
    Downloads [#settingsDrawer-5]: ok
@@ -16,13 +18,13 @@ settings: opens true, Escape closes it true, wider than the panel: []
    Pull Sync [syncPullBtn]: ok (Pulled 0 synced keys.)
    Save [saveSettingsBtn]: ok (Settings verified and updated successfully)
 
-workflows: opens true, Escape closes it false, wider than the panel: ["wf-tab"]
-   Recipes [#workflowsDrawer-1]: ok
-   Watchers [#workflowsDrawer-2]: ok
-   Profile [#workflowsDrawer-3]: ok
-   Memory [#workflowsDrawer-4]: ok
-   Diff [#workflowsDrawer-5]: ok
-   Lab [#workflowsDrawer-6]: ok
+workflows: opens true, Escape closes it true, wider than the panel: []
+   Recipes [wfTab-recipes]: ok
+   Watchers [wfTab-watchers]: ok
+   Profile [wfTab-profile]: ok
+   Memory [wfTab-memory]: ok
+   Diff [wfTab-diff]: ok
+   Lab [wfTab-lab]: ok
    Save Recipe [saveRecipeBtn]: ok (Enter recipe name and prompt.)
    Watch [saveWatcherBtn]: ok (Watcher scheduled)
    Save Profile [saveProfileBtn]: ok
@@ -50,3 +52,32 @@ doctor: opens true, Escape closes it true, wider than the panel: []
    Connect [doctorSaveKeyBtn]: hidden in this state
 
 help: opens true, Escape closes it true, wider than the panel: []
+   /summarize [tldr|bullets|deep] Summarize [#helpModal-1]: gone in this state
+   /cite <topic> Find verbatim supporting q [#helpModal-2]: gone in this state
+   /explain [term] Explain a concept or sel [#helpModal-3]: gone in this state
+   /actions List interactive elements and c [#helpModal-4]: gone in this state
+   /copy [last|all|md|json|csv] Copy or exp [#helpModal-5]: gone in this state
+   /clear Start a fresh chat session [#helpModal-6]: gone in this state
+   /help Open the command cheat sheet [#helpModal-7]: gone in this state
+   /click <label> Click an element by label [#helpModal-8]: gone in this state
+   /fill <field> = <value> Type text into a [#helpModal-9]: gone in this state
+   /hover <label> Hover over a menu or tool [#helpModal-10]: gone in this state
+   /key <key|Ctrl+Key> Press a special key  [#helpModal-11]: gone in this state
+   /scroll [down|up|top|bottom] Scroll view [#helpModal-12]: gone in this state
+   /extract [table|links|json|csv] Extract  [#helpModal-13]: gone in this state
+   /compare-tabs [focus] Read and compare a [#helpModal-14]: gone in this state
+   /paginate [maxPages] Crawl Next-page lis [#helpModal-15]: gone in this state
+   /speak [stop] Read the last answer aloud [#helpModal-16]: gone in this state
+   /verify <claim or blank for page> Verify [#helpModal-17]: gone in this state
+   /factcheck <claim> Strict on-page claim  [#helpModal-18]: gone in this state
+   /diff Compare current page against last  [#helpModal-19]: gone in this state
+   /sludge-audit Scan and neutralize predat [#helpModal-20]: gone in this state
+   /cancel-helper Find and confirm subscrip [#helpModal-21]: gone in this state
+   /watch [minutes] Save a scheduled change [#helpModal-22]: gone in this state
+   /recipes Open saved playbooks & workflow [#helpModal-23]: gone in this state
+   /recall <keywords> Search past conversat [#helpModal-24]: gone in this state
+   /bookmarks <query> Search Chrome bookmar [#helpModal-25]: gone in this state
+   /history <query> Search Chrome browsing  [#helpModal-26]: gone in this state
+   /downloads Inspect recent downloads (opt [#helpModal-27]: gone in this state
+   /audit Inspect Security Enclave data red [#helpModal-28]: gone in this state
+   /stop Emergency stop autonomous agent lo [#helpModal-29]: gone in this state

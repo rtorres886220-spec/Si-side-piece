@@ -3220,6 +3220,7 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
 
       const subframes = (allFrames || []).filter((f) => f.frameId !== 0);
       const topIframes = topData.iframes || [];
+      if (subframes.length > 0) await loadIntoFrames(this.tabId);
 
       if (subframes.length > 0) {
         let combinedElements = [...(topData.interactiveElements || [])];
@@ -4729,8 +4730,25 @@ const ANSWER_SCHEMA = {
 
 const FRAME_HOSTS_TO_SKIP = /(?:^|\.)(?:doubleclick\.net|googlesyndication\.com|googletagmanager\.com|google-analytics\.com|adnxs\.com|amazon-adsystem\.com|criteo\.(?:com|net)|taboola\.com|outbrain\.com|hcaptcha\.com|recaptcha\.net|challenges\.cloudflare\.com|stripe\.com|stripe\.network)$/i;
 
+/**
+ * Sidekick's page script only starts by itself in the page, not in the frames embedded in it. This puts it
+ * into those frames the first time a question or task needs them.
+ */
+async function loadIntoFrames(tabId) {
+  const frames = await withTimeout(chrome.webNavigation.getAllFrames({ tabId }), 3000, []).catch(() => []);
+  if (!Array.isArray(frames) || frames.length < 2) return;
+  const target = { tabId, allFrames: true };
+  const seen = await withTimeout(chrome.scripting.executeScript({ target, injectImmediately: true, func: () => Boolean(window.__SIDEKICK_CONTENT_INITIALIZED__) }), 2000, []).catch(() => []);
+  const missing = (Array.isArray(seen) ? seen : []).filter((r) => r.frameId !== 0 && r.result === false).map((r) => r.frameId);
+  if (missing.length === 0) return;
+  const inject = (frameIds) => chrome.scripting.executeScript({ target: { tabId, frameIds }, files: ["content.js"], injectImmediately: true });
+  // One frame that just went away must not keep the script out of the others
+  await withTimeout(inject(missing).catch(() => Promise.allSettled(missing.map((id) => inject([id])))), 3000).catch(() => {});
+}
+
 /** Text inside the frames a person can see on the page: embedded forms, comments, documents. */
 async function readFrameTexts(tabId) {
+  await loadIntoFrames(tabId);
   const all = await withTimeout(chrome.webNavigation.getAllFrames({ tabId }), 3000, []).catch(() => []);
   const frames = (Array.isArray(all) ? all : []).filter((f) => {
     if (!f || f.frameId === 0 || f.errorOccurred) return false;
@@ -5212,12 +5230,25 @@ async function streamThroughServer({ prompt, systemInstruction, history, role, s
           try { data = JSON.parse(line.slice(5)); } catch { continue; }
           if (event === "delta" && data.text) onText(text += data.text);
           else if (event === "citations") (data.citations || []).forEach((c) => c?.url && onSource(c));
-          else if (event === "error") throw Object.assign(new Error(data.error || "The server could not finish the answer."), { code: "SERVER_STREAM_ERROR" });
+          else if (event === "error") {
+            const limited = Number(data.status) === 429;
+            if (limited) geminiClient.noteLimitHit();
+            throw Object.assign(new Error(limited && /per[_ ]?day/i.test(data.error) ? "You have used up today's Gemini limit for this key. It resets at midnight Pacific time. Another model in Settings may still work."
+              : limited ? "Google still says too many requests. Please wait a minute and try again."
+              : data.error || "The server could not finish the answer."), {
+              code: limited ? "RATE_LIMITED" : "SERVER_STREAM_ERROR",
+              waitSec: !text && attempt < 3 && !/per[_ ]?day/i.test(String(data.error)) && (limited || Number(data.status) >= 500) ? Core.readRetryDelaySeconds(null, String(data.error || "")) || (limited ? 60 : attempt * 2) : 0
+            });
+          }
         }
       }
       if (!text.trim()) throw Object.assign(new Error("The server returned an empty answer. Please try again."), { code: "EMPTY_RESPONSE" });
       return text;
     } catch (err) {
+      if (!signal?.aborted && err?.waitSec) {
+        await geminiClient.waitRateLimitCountdown(err.waitSec, signal, onStatus);
+        continue;
+      }
       if (signal?.aborted || typeof err?.code === "string") throw err;
       const plain = Core.classifyGeminiError({ message: err?.message || "", isProxy: true, proxyUrl: proxy.url, isTimeout: linked.wasTimeout() });
       throw Object.assign(new Error(plain.message), { code: plain.code });
@@ -5443,17 +5474,16 @@ async function saveWatcherItem(watcher) {
     throw new Error("Watcher URL must be a public http:// or https:// address.");
   }
   checkDomainAllowed(url);
-  const intervalMinutes = Math.min(1440, Math.max(5, Number(watcher?.intervalMinutes || 60)));
+  const intervalMinutes = Math.min(1440, Math.max(5, Number(watcher?.intervalMinutes) || 60));
   const id = watcher.id || `watch_${crypto.randomUUID()}`;
   const item = {
     id,
     label: String(watcher.label || url).trim().slice(0, 80),
     url,
     intervalMinutes,
-    lastHash: watcher.lastHash || "",
-    lastText: watcher.lastText || "",
-    lastCheckedAt: watcher.lastCheckedAt || 0,
-    lastDiffSummary: watcher.lastDiffSummary || "Not checked yet",
+    lastText: "",
+    lastCheckedAt: 0,
+    lastDiffSummary: "Not checked yet",
     changed: false
   };
   const list = await updateWatchers((cur) => {
@@ -5464,6 +5494,8 @@ async function saveWatcherItem(watcher) {
     return [item, ...cur];
   });
   scheduleWatcher(item);
+  // Save the first copy now, so the very next check can already notice a change
+  runScheduledWatcher(id).catch((err) => console.warn("[Watcher] first check:", err?.message || err));
   return list;
 }
 
@@ -5483,32 +5515,90 @@ async function runScheduledWatcher(id) {
   if (!Core || !Core.isSafeHttpUrl(w.url)) throw new Error("Watcher URL blocked");
   checkDomainAllowed(w.url);
 
-  const res = await fetch(w.url, { credentials: "omit" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  if (res.url && !Core.isSafeHttpUrl(res.url)) throw new Error("Watcher URL redirected to a private address");
-  const html = await res.text();
-  const text = DocParser && typeof DocParser.stripHtmlToText === "function"
-    ? DocParser.stripHtmlToText(html).slice(0, 8000)
-    : html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 8000);
-  const hash = Core.hashSnapshotText(text);
-  const hasPrev = Boolean(w.lastHash);
-  const diff = hasPrev ? Core.computeTextDiff(w.lastText || "", text, 30) : { changed: false, summary: "Baseline captured" };
+  const note = (fields) => updateWatchers((cur) => cur.map((x) => (x.id === id && x.url === w.url ? { ...x, ...fields } : x)));
+  let text, noise = w.noise || [];
+  let diff = { changed: false, summary: "First copy saved" };
+  // Copies saved by older versions were cut off and read differently, so they cannot be compared
+  const hasPrev = Boolean(w.lastText) && w.reader === WATCH_READER;
+  try {
+    text = await readWatchedPage(w.url);
+    if (hasPrev) diff = Core.diffWatchedText(w.lastText, text, { noise, beforeAt: w.lastCheckedAt, afterAt: Date.now() });
+    if (!hasPrev || diff.changed) {
+      // Read it again a moment later: whatever differs now changes by itself and is not news
+      await delay(WATCH_RECHECK_MS);
+      const again = await readWatchedPage(w.url);
+      noise = [...new Set([...noise, ...Core.findSelfChangingLines(text, again)])].slice(-300);
+      text = again;
+      if (hasPrev) diff = Core.diffWatchedText(w.lastText, text, { noise, beforeAt: w.lastCheckedAt, afterAt: Date.now() });
+    }
+  } catch (err) {
+    await note({ lastDiffSummary: `Could not check: ${err.message}`, lastTriedAt: Date.now() });
+    throw err;
+  }
 
-  const checked = {
-    lastHash: hash,
+  const saved = await note({
     lastText: text,
+    noise,
+    reader: WATCH_READER,
     lastCheckedAt: Date.now(),
+    lastTriedAt: Date.now(),
     lastDiffSummary: diff.summary,
-    changed: Boolean(diff.changed)
-  };
-  const saved = await updateWatchers((cur) => cur.map((x) => (x.id === id && x.url === w.url ? { ...x, ...checked } : x)));
+    changed: diff.changed,
+    ...(diff.changed ? { lastChange: diff.summary, lastChangeAt: Date.now() } : {})
+  });
   const watcher = saved.find((x) => x.id === id);
   if (!watcher) return null; // deleted while it was being checked
-  if (hasPrev && diff.changed) {
+  if (diff.changed) {
     notifyUser(`Page changed: ${w.label}`, diff.summary);
     broadcastToSidepanel({ type: "WATCHER_CHANGED", watcher, diff });
   }
   return { watcher, diff };
+}
+
+const WATCH_READER = 2;
+const WATCH_RECHECK_MS = 2500;
+const WATCH_MAX_CHARS = 60000;
+
+async function readWatchedPage(url) {
+  const res = await withTimeout(fetch(url, { credentials: "omit", cache: "no-store" }), 30000);
+  if (!res.ok) throw new Error(res.status === 404 ? "the page no longer exists (404)" : `the site answered with error ${res.status}`);
+  if (res.url && !Core.isSafeHttpUrl(res.url)) throw new Error("Watcher URL redirected to a private address");
+  const html = await withTimeout(res.text(), 30000);
+  const text = DocParser?.stripHtmlToText
+    ? DocParser.stripHtmlToText(html)
+    : html.replace(/<[^>]+>/g, " ").replace(/[ \t]+/g, " ").trim();
+  const drawnByScript = /<script\b/i.test(html) && text.replace(/\s+/g, " ").length < 400;
+  return (drawnByScript ? await readInBackgroundTab(url) : text).slice(0, WATCH_MAX_CHARS);
+}
+
+/** Some pages are empty until their scripts run. Those are opened in a muted tab for a few seconds. */
+async function readInBackgroundTab(url) {
+  let tab;
+  try {
+    tab = await chrome.tabs.create({ url, active: false });
+  } catch {
+    throw new Error("this page needs an open Chrome window to be read");
+  }
+  try {
+    await chrome.tabs.update(tab.id, { muted: true }).catch(() => {});
+    for (let i = 0; i < 80 && (await chrome.tabs.get(tab.id)).status !== "complete"; i++) await delay(250);
+    const shown = await chrome.tabs.get(tab.id);
+    if (!Core.isSafeHttpUrl(shown.url)) throw new Error("Watcher URL redirected to a private address");
+    checkDomainAllowed(shown.url);
+    let text = "";
+    // Done when two readings in a row are the same length, or after about 8 seconds
+    for (let i = 0; i < 8; i++) {
+      await delay(1000);
+      const res = await withTimeout(chrome.tabs.sendMessage(tab.id, { action: "extractContext" }, { frameId: 0 }), 5000, null).catch(() => null);
+      const next = String(res?.context?.bodyText || "");
+      if (next && next.length === text.length) break;
+      text = next || text;
+    }
+    if (!text.trim()) throw new Error("the page stayed empty");
+    return text;
+  } finally {
+    await chrome.tabs.remove(tab.id).catch(() => {});
+  }
 }
 
 async function queryOptionalBookmarks(query) {
