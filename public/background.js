@@ -5830,7 +5830,8 @@ async function verifyModelsDirectly(apiKey) {
     const res = await withTimeout(fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "hi" }] }] })
+      // As little thinking as the model allows: left alone, the larger ones think past the time limit here
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "hi" }] }], generationConfig: { thinkingConfig: { thinkingLevel: Core.sanitizeModelThinkingLevel(model, "MINIMAL") } } })
     }), 20000, null).catch(() => null);
     const body = res && !res.ok ? await res.json().catch(() => ({})) : {};
     results.push({ model, ok: Boolean(res?.ok), httpStatus: res?.status || 0, latencyMs: Date.now() - started, errorMessage: res?.ok ? "" : String(body?.error?.message || (res ? `HTTP ${res.status}` : "No answer")).slice(0, 200) });

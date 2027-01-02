@@ -52,6 +52,8 @@ function startModel({ dir, brain = defaultBrain }) {
       const raw = Buffer.concat(chunks).toString("utf8");
       const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
       if (req.method === "OPTIONS") { res.writeHead(204, cors); return res.end(); }
+      const refused = req.method === "GET" && api.lookup?.(req.url);
+      if (refused) { res.writeHead(refused.status, { ...cors, "content-type": "application/json" }); return res.end(json(refused.body)); }
       if (req.method === "GET") { res.writeHead(200, { ...cors, "content-type": "application/json" }); return res.end(json({ models: [{ name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent"] }] })); }
       let body = {};
       try { body = JSON.parse(raw); } catch {}
