@@ -1,7 +1,7 @@
-before: frames 2, html: "http://shop.test:34195/innerform | complete | <html lang=\"en\"><head><meta charset=\"utf-8\"><title>Inner form</title><style>body{font:16px/1.5 sans-serif;margin:24px;max-width:960px}label{display:block;margin:10px 0}input,select,textarea{font:inherit;padding:6px}button{font:inherit;padding:8px 14px}</style> … 785"
-after: frames 2, html: "http://shop.test:34195/innerform | complete | <html lang=\"en\">Ana<div id=\"sidekick-cursor-overlay\" style=\"position: fixed; top: 0px; left: 0px; width: 100%; height: 100%; overflow: hidden; margin: 0px; padding: 0px; border-width: medium; border-style: none; border-color: currentcolor; border-image: none;  … 2249"
-how the frame changed: ["794/","849/","3526/","3536/","3536/Ana","3545/Ana","2230/no box","2249/no box"]
-after stop: frames 2, html: "http://shop.test:34195/innerform | complete | <html lang=\"en\">Ana</html> … 26"
+before: frames 2, html: "http://shop.test:36945/innerform | complete | <html lang=\"en\"><head><meta charset=\"utf-8\"><title>Inner form</title><style>body{font:16px/1.5 sans-serif;margin:24px;max-width:960px}label{display:block;margin:10px 0}input,select,textarea{font:inherit;padding:6px}button{font:inherit;padding:8px 14px}</style> … 785"
+after: frames 2, html: "http://shop.test:36945/innerform | complete | <html lang=\"en\"><head><meta charset=\"utf-8\"><title>Inner form</title><style>body{font:16px/1.5 sans-serif;margin:24px;max-width:960px}label{display:block;margin:10px 0}input,select,textarea{font:inherit;padding:6px}button{font:inherit;padding:8px 14px}</style> … 849"
+how the frame changed: ["794/","849/","3526/","3526/Ana","3545/Ana","849/Ana"]
+after stop: frames 2, html: "http://shop.test:36945/innerform | complete | <html lang=\"en\"><head><meta charset=\"utf-8\"><title>Inner form</title><style>body{font:16px/1.5 sans-serif;margin:24px;max-width:960px}label{display:block;margin:10px 0}input,select,textarea{font:inherit;padding:6px}button{font:inherit;padding:8px 14px}</style> … 849"
 top page still fine: Newsletter
 
 Use the form below.

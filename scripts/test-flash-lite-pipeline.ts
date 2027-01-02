@@ -233,7 +233,7 @@ test("Phases 0-3: background.js, content.js, server.ts, sidepanel.html structura
   assert.match(bg, /else if \(coords\.isOccluded\)/);
   assert.doesNotMatch(bg, /\[Pre-Click\] Target appears occluded[\s\S]{0,200}dispatchDOMFallback/);
 
-  assert.match(content, /if \(message\.action === "READ_ELEMENT_VALUE"\)/);
+  assert.match(content, /if \(message\.action === "READ_ELEMENT_VALUE"/);
   assert.match(content, /Sensitive field read blocked/);
 
   assert.match(server, /limit:\s*'10mb'/);

@@ -87,10 +87,14 @@
 
   function normalizeFingerprint(raw) {
     if (!raw || typeof raw !== "object") return {};
+    // Values every element of its kind has by default say nothing, and older recordings wrote them out
+    const tag = normLower(raw.tag, 32);
+    const role = normLower(raw.role, 40);
+    const type = normLower(raw.type, 32);
     return {
-      tag: normLower(raw.tag, 32),
-      role: normLower(raw.role, 40),
-      type: normLower(raw.type, 32),
+      tag,
+      role: role === tag ? "" : role,
+      type: /^(?:text|select-one|textarea)$/.test(type) || (tag === "button" && type === "submit") ? "" : type,
       accessibleName: normStr(raw.accessibleName || raw.ariaLabel || raw.text, 160),
       label: normStr(raw.label, 120),
       placeholder: normStr(raw.placeholder, 120),
@@ -142,7 +146,14 @@
     checkExact("tag", 0.14);
     checkExact("role", 0.14);
     checkExact("type", 0.08);
-    checkFuzzy("accessibleName", 0.28);
+    // A name can be recorded as the label, and the other way round
+    const names = [c.accessibleName, c.label, c.nameAttr].filter(Boolean).map((n) => normLower(n));
+    const bare = (s) => normLower(s).replace(/[^\p{L}\p{N}]+/gu, "");
+    if (t.accessibleName && names.some((n) => bare(n) === bare(t.accessibleName))) {
+      maxWeight += 0.28;
+      score += 0.28;
+      reasons.push("exact:accessibleName");
+    } else checkFuzzy("accessibleName", 0.28);
     checkFuzzy("label", 0.14);
     checkFuzzy("placeholder", 0.08);
     checkFuzzy("neighborText", 0.06);
@@ -222,6 +233,9 @@
         sensitive: Boolean(isSensitive),
         url: normStr(s.url, 300),
         expectedPostState: s.expectedPostState ? normStr(s.expectedPostState, 160) : "",
+        ...(s.pressEnter ? { pressEnter: true } : {}),
+        ...(s.inFrame ? { inFrame: true } : {}),
+        ...(s.secondaryFingerprint ? { secondaryFingerprint: normalizeFingerprint(s.secondaryFingerprint) } : {}),
       };
     });
 

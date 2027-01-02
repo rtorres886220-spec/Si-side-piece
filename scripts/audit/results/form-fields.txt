@@ -1,20 +1,20 @@
 ELEMENT LIST THE MODEL GETS FOR THE SIGNUP FORM:
-[input_1] INPUT: "" (x: 210, y: 113, w: 223, h: 40) [Top-Left]
-[input_2] INPUT: "" (x: 168, y: 163, w: 223, h: 40) [Top-Left] (value: "Springfield")
-[select_1] SELECT: "Choose… Canada Mexico Portugal" (x: 137, y: 210, w: 106, h: 33) [Left Sidebar / Column] [Available Options: "Choose…", "Canada", "Mexico", "Portugal"] [Current: "Choose…"]
-[input_3] INPUT: "" (x: 196, y: 257, w: 149, h: 42) [Left Sidebar / Column]
-[input_4] INPUT: "" (x: 200, y: 308, w: 223, h: 40) [Left Sidebar / Column] (value: "1")
-[textarea_1] TEXTAREA: "" (x: 178, y: 369, w: 215, h: 62) [Left Sidebar / Column]
-[radio_1] RADIO: "Basic" (x: 52, y: 546, w: 13, h: 13) [Left Sidebar / Column] (value: "basic")
-[radio_2] RADIO: "Pro" (x: 52, y: 580, w: 13, h: 13) [Left Sidebar / Column] (value: "pro")
-[checkbox_1] CHECKBOX: "Send me news" (x: 35, y: 636, w: 13, h: 13) [Bottom-Left] (value: "on")
+[input_1] INPUT: "Full name" (x: 210, y: 113, w: 223, h: 40) [Top-Left]
+[input_2] INPUT: "City" (x: 168, y: 163, w: 223, h: 40) [Top-Left] (value: "Springfield")
+[select_1] SELECT: "Country" (x: 137, y: 210, w: 106, h: 33) [Left Sidebar / Column] [Available Options: "Choose…", "Canada", "Mexico", "Portugal"] [Current: "Choose…"]
+[input_3] INPUT: "Delivery date" (x: 196, y: 257, w: 149, h: 42) [Left Sidebar / Column] [format: YYYY-MM-DD]
+[input_4] INPUT: "Quantity" (x: 200, y: 308, w: 223, h: 40) [Left Sidebar / Column] (value: "1")
+[textarea_1] TEXTAREA: "Notes" (x: 178, y: 369, w: 215, h: 62) [Left Sidebar / Column]
+[textbox_1] TEXTBOX: "About you" (x: 504, y: 468, w: 960, h: 54) [Center Main Content]
+[radio_1] RADIO: "Basic" (x: 52, y: 546, w: 13, h: 13) [Left Sidebar / Column] [in "Plan"]
+[radio_2] RADIO: "Pro" (x: 52, y: 580, w: 13, h: 13) [Left Sidebar / Column] [in "Plan"]
+[checkbox_1] CHECKBOX: "Send me news" (x: 35, y: 636, w: 13, h: 13) [Bottom-Left]
 [button_1] BUTTON: "Create account" (x: 94, y: 681, w: 141, h: 44) [Bottom-Left]
 
-fields listed: 6, without any name: 5
-calls for a task whose model says FINISH at once: agent, agent, agent
+fields listed: 6, without any name: 0
+calls for a task whose model says FINISH at once: agent, agent
 what Sidekick told the model after FINISH: [
-  'Step 1: FINISH on PLAN FAILED. Cannot finish yet. Unverified step(s) remain: Step 1: "Fill Full name = Ana Silva". Complete and verify each step (or ASK_USER if blocked/missing info).',
-  'Step 2: FINISH on PLAN FAILED. Cannot finish yet. Unverified step(s) remain: Step 1: "Fill Full name = Ana Silva". Complete and verify each step (or ASK_USER if blocked/missing info).'
+  'Step 1: FINISH on PLAN FAILED. Cannot finish yet. Unverified step(s) remain: Step 1: "Fill Full name = Ana Silva". Complete and verify each step (or ASK_USER if blocked/missing info).'
 ]
 final: COMPLETED | Done.
 

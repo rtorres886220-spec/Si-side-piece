@@ -1,14 +1,14 @@
 
-same site: frames shop.test:45231/framehost , shop.test:45231/innerform
-   elements the model was given: [f4_input_1] INPUT (in iframe): "Newsletter name" (x: 359, y: 181, w: 223, h: 40) [Center Main Content] || [f4_button_2] BUTTON (in iframe): "Join list" (x: 155, y: 233, w: 85, h: 44) [Left Sidebar / Column]
-   TYPE Ana: {}, status PAUSED_FOR_USER: Step 1 ("Join the newsletter as Ana") could not be verified after 2 attempts: Expected input containing "Ana", observed "unreadable" (after fallback). How should I proceed?
-   CLICK Join list: {}, status COMPLETED
+same site: frames shop.test:42015/framehost , shop.test:42015/innerform
+   elements the model was given: [f4_input_1] INPUT (in iframe): "Newsletter name" (x: 359, y: 181, w: 223, h: 40) [Center Main Content] (value || [f4_button_2] BUTTON (in iframe): "Join list" (x: 155, y: 233, w: 85, h: 44) [Left Sidebar / Column]
+   TYPE Ana: {"box":"Ana","focus":"INPUT"}, status COMPLETED: 
+   CLICK Join list: {"box":"Ana","joined":"Ana","focus":"BUTTON"}, status COMPLETED
 
-other site: frames shop.test:45231/framehost , widgets.test:45231/innerform
-   elements the model was given: [f6_input_1] INPUT (in iframe): "Newsletter name" (x: 359, y: 181, w: 223, h: 40) [Center Main Content] || [f6_button_2] BUTTON (in iframe): "Join list" (x: 155, y: 233, w: 85, h: 44) [Left Sidebar / Column]
-   TYPE Ana: {}, status PAUSED_FOR_USER: Step 1 ("Join the newsletter as Ana") could not be verified after 2 attempts: Expected input containing "Ana", observed "unreadable" (after fallback). How should I proceed?
-   CLICK Join list: {}, status COMPLETED
+other site: frames shop.test:42015/framehost , widgets.test:42015/innerform
+   elements the model was given: [f6_input_1] INPUT (in iframe): "Newsletter name" (x: 359, y: 181, w: 223, h: 40) [Center Main Content] (value || [f6_button_2] BUTTON (in iframe): "Join list" (x: 155, y: 233, w: 85, h: 44) [Left Sidebar / Column]
+   TYPE Ana: {"box":"Ana","focus":"INPUT"}, status COMPLETED: 
+   CLICK Join list: {"box":"Ana","joined":"Ana","focus":"BUTTON"}, status COMPLETED
 
-drag a card the browser way (Trello, GitHub boards, file lists): moved = undefined, status COMPLETED
+drag a card the browser way (Trello, GitHub boards, file lists): moved = 1, status COMPLETED
 drag with plain mouse events (sliders, maps): moved = 1, status COMPLETED
 control, same browser drag done by Playwright: moved = 1

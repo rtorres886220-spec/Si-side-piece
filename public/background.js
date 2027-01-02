@@ -633,34 +633,28 @@ async function sendCDPCommand(target, method, commandParams = {}, timeoutMs = 10
 // Anti-Bot Stealth Mouse Tracker & Cubic Bezier Generator
 const lastMousePositions = new Map();
 
-function generateCubicBezierWaypoints(startX, startY, endX, endY, steps = 3) {
-  const dx = endX - startX;
-  const dy = endY - startY;
-  const dist = Math.hypot(dx, dy);
+/**
+ * Moves the mouse without waiting: in a tab that is not in front, Chrome only answers a move about once a second.
+ * The press that follows makes the page handle it at once.
+ */
+function moveMouse(debugTarget, x, y) {
+  sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y }).catch(() => {});
+}
 
-  if (dist < 12) {
-    return [{ x: endX, y: endY }];
-  }
+async function pressEnterKey(debugTarget) {
+  const enter = { code: "Enter", key: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
+  await sendCDPCommand(debugTarget, "Input.dispatchKeyEvent", { type: "keyDown", text: "\r", unmodifiedText: "\r", ...enter });
+  await sendCDPCommand(debugTarget, "Input.dispatchKeyEvent", { type: "keyUp", ...enter });
+}
 
-  // Perpendicular deviation scaled by distance (capped at 25px)
-  const normX = -dy / (dist || 1);
-  const normY = dx / (dist || 1);
-  const curvature = (Math.random() - 0.5) * Math.min(25, dist * 0.18);
-
-  const cx1 = startX + dx * 0.33 + normX * curvature;
-  const cy1 = startY + dy * 0.33 + normY * curvature;
-  const cx2 = startX + dx * 0.66 - normX * (curvature * 0.5);
-  const cy2 = startY + dy * 0.66 - normY * (curvature * 0.5);
-
-  const waypoints = [];
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps;
-    const u = 1 - t;
-    const x = Math.round(u * u * u * startX + 3 * u * u * t * cx1 + 3 * u * t * t * cx2 + t * t * t * endX);
-    const y = Math.round(u * u * u * startY + 3 * u * u * t * cy1 + 3 * u * t * t * cy2 + t * t * t * endY);
-    waypoints.push({ x, y });
-  }
-  return waypoints;
+/** Resolves with what is being dragged once the page starts a browser drag. */
+function watchForBrowserDrag(tabId) {
+  let listener;
+  const data = new Promise((resolve) => {
+    listener = (source, method, params) => { if (source.tabId === tabId && method === "Input.dragIntercepted") resolve(params.data); };
+    chrome.debugger.onEvent.addListener(listener);
+  });
+  return { data, stop: () => chrome.debugger.onEvent.removeListener(listener) };
 }
 
 async function executeCDPActionOnTab(tabId, action, params = {}) {
@@ -707,7 +701,7 @@ async function executeCDPActionOnTab(tabId, action, params = {}) {
   // Fast Native Select Option Dispatch (Framework & React Safe, frame-aware)
   if (action === "select_option" || action === "select") {
     const targetFrameId = params.frameId !== undefined ? params.frameId : 0;
-    const sendOptions = targetFrameId !== 0 ? { frameId: targetFrameId } : {};
+    const sendOptions = { frameId: targetFrameId };
     return await new Promise((resolve, reject) => {
       chrome.tabs.sendMessage(tabId, {
         action: "SELECT_OPTION",
@@ -770,7 +764,7 @@ async function executeCDPActionOnTab(tabId, action, params = {}) {
             x: verifyX,
             y: verifyY
           };
-          const sendOptions = targetFrameId !== 0 ? { frameId: targetFrameId } : {};
+          const sendOptions = { frameId: targetFrameId };
           const reverifyResp = await new Promise((resolve) => {
             chrome.tabs.sendMessage(tabId, verifyMsg, sendOptions, (res) => {
               if (chrome.runtime.lastError || !res || !res.success) resolve(null);
@@ -810,48 +804,25 @@ async function executeCDPActionOnTab(tabId, action, params = {}) {
           console.debug("[Pre-Click] Re-verification notice:", reverifyErr.message);
         }
 
-        const prevPos = lastMousePositions.get(tabId) || {
-          x: Math.max(20, targetX - 60),
-          y: Math.max(20, targetY - 40)
-        };
-
-        const waypoints = generateCubicBezierWaypoints(prevPos.x, prevPos.y, targetX, targetY, 3);
-        const dist = Math.hypot(targetX - prevPos.x, targetY - prevPos.y);
-        const totalDuration = Math.min(100, Math.max(40, Math.round(30 + dist * 0.08)));
-        const stepDelay = Math.max(10, Math.round(totalDuration / waypoints.length));
-
         // Update visible OS cursor in page overlay
         chrome.tabs.sendMessage(tabId, {
           action: "UPDATE_CURSOR_POSITION",
           x: targetX,
           y: targetY,
-          durationMs: totalDuration
-        }).catch(() => {});
-
-        // Dispatch mouseMoved waypoints
-        for (const pt of waypoints) {
-          await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", {
-            type: "mouseMoved",
-            x: pt.x,
-            y: pt.y
-          });
-          await delay(stepDelay);
-        }
+          durationMs: 80
+        }, { frameId: 0 }).catch(() => {});
 
         lastMousePositions.set(tabId, { x: targetX, y: targetY });
-
-        // Dispatch mousePressed
-        await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", {
+        moveMouse(debugTarget, targetX, targetY);
+        const pressed = sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", {
           type: "mousePressed",
           x: targetX,
           y: targetY,
           button: "left",
           clickCount: 1
         });
-
-        // Natural human click hold duration with Gaussian jitter (45-75ms)
-        const holdDuration = 45 + Math.round(Math.random() * 30);
-        await delay(holdDuration);
+        pressed.catch(() => {});
+        await Promise.race([pressed, delay(30)]);
 
         try {
           await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", {
@@ -866,7 +837,8 @@ async function executeCDPActionOnTab(tabId, action, params = {}) {
             action: "SHOW_CLICK_PULSE",
             x: targetX,
             y: targetY
-          }).catch(() => {});
+          }, { frameId: 0 }).catch(() => {});
+          await pressed;
         } catch (releaseErr) {
           const msg = releaseErr?.message?.toLowerCase() || "";
           if (msg.includes("debugger is not attached") || msg.includes("target closed")) {
@@ -878,68 +850,44 @@ async function executeCDPActionOnTab(tabId, action, params = {}) {
       }
 
       case "type": {
-        const { x, y, text = "", pressEnter = false } = params;
-        if (x !== undefined && y !== undefined && !isNaN(x) && !isNaN(y)) {
-          chrome.tabs.sendMessage(tabId, {
-            action: "UPDATE_CURSOR_POSITION",
-            x,
-            y,
-            durationMs: 80
-          }).catch(() => {});
+        const { x, y, text = "", pressEnter = false, targetId, frameId = 0 } = params;
+        const page = (action, more = {}) => chrome.tabs.sendMessage(tabId, { action, targetId, text, ...more }, { frameId });
+        if (!targetId) throw new Error("No text box was named to type in.");
 
-          await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", {
-            type: "mousePressed",
-            x,
-            y,
-            button: "left",
-            clickCount: 1
-          });
-          await delay(20);
-          await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", {
-            type: "mouseReleased",
-            x,
-            y,
-            button: "left",
-            clickCount: 1
-          });
-          await delay(25);
-          lastMousePositions.set(tabId, { x, y });
-        }
+        // Date, time, colour and slider boxes are filled by the page script: they do not take plain typing
+        const begun = await page("BEGIN_TYPING");
+        if (!begun?.success) throw new Error(begun?.error || "The text box could not be found.");
+        if (!begun.filled) {
+          if (!begun.focused && Number.isFinite(x) && Number.isFinite(y)) {
+            chrome.tabs.sendMessage(tabId, { action: "UPDATE_CURSOR_POSITION", x, y, durationMs: 80 }, { frameId: 0 }).catch(() => {});
+            const press = (type) => sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+            await Promise.all([press("mousePressed"), press("mouseReleased")]);
+            await delay(25);
+            lastMousePositions.set(tabId, { x, y });
+          }
+          const ready = await page("PREPARE_TYPING", { replace: Boolean(params.replace) });
+          if (!ready?.success) throw new Error(ready?.error || "The text box could not be found.");
+          if (ready.kind === "rich") await delay(40); // editors notice a moved cursor a moment later
 
-        if (text) {
-          try {
-            await sendCDPCommand(debugTarget, "Input.insertText", { text });
-          } catch {
-            for (const char of text) {
-              await sendCDPCommand(debugTarget, "Input.dispatchKeyEvent", {
-                type: "keyDown",
-                text: char,
-                key: char
-              });
-              await sendCDPCommand(debugTarget, "Input.dispatchKeyEvent", {
-                type: "keyUp",
-                key: char
-              });
+          if (!ready.text) {
+            if (ready.hadText) {
+              const back = { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 };
+              await sendCDPCommand(debugTarget, "Input.dispatchKeyEvent", { type: "rawKeyDown", ...back });
+              await sendCDPCommand(debugTarget, "Input.dispatchKeyEvent", { type: "keyUp", ...back });
             }
+          } else if (params.byKeys) {
+            for (const char of ready.text) {
+              if (char === "\n") { await pressEnterKey(debugTarget); continue; }
+              const spec = resolveCdpKeySpec(char === " " ? "Space" : char);
+              const key = { key: char, code: spec.code, windowsVirtualKeyCode: spec.keyCode, nativeVirtualKeyCode: spec.keyCode };
+              await sendCDPCommand(debugTarget, "Input.dispatchKeyEvent", { type: "keyDown", text: char, ...key });
+              await sendCDPCommand(debugTarget, "Input.dispatchKeyEvent", { type: "keyUp", ...key });
+            }
+          } else {
+            await sendCDPCommand(debugTarget, "Input.insertText", { text: ready.text });
           }
         }
-
-        if (pressEnter) {
-          await delay(15);
-          await sendCDPCommand(debugTarget, "Input.dispatchKeyEvent", {
-            type: "keyDown",
-            code: "Enter",
-            key: "Enter",
-            windowsVirtualKeyCode: 13,
-            nativeVirtualKeyCode: 13
-          });
-          await delay(10);
-          await sendCDPCommand(debugTarget, "Input.dispatchKeyEvent", {
-            type: "keyUp",
-            code: "Enter",
-            key: "Enter"
-          });
-        }
+        if (pressEnter) await pressEnterKey(debugTarget);
         return { typed: true, textLength: text.length };
       }
 
@@ -953,14 +901,9 @@ async function executeCDPActionOnTab(tabId, action, params = {}) {
           x,
           y,
           direction: dir
-        }).catch(() => {});
+        }, { frameId: 0 }).catch(() => {});
 
-        await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", {
-          type: "mouseMoved",
-          x,
-          y
-        });
-        await delay(25);
+        moveMouse(debugTarget, x, y);
         await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", {
           type: "mouseWheel",
           x,
@@ -976,7 +919,7 @@ async function executeCDPActionOnTab(tabId, action, params = {}) {
         const tx = Math.round(params.x);
         const ty = Math.round(params.y);
         if (isNaN(tx) || isNaN(ty)) return await dispatchDOMFallback(tabId, action, params);
-        await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mouseMoved", x: tx, y: ty });
+        moveMouse(debugTarget, tx, ty);
         for (let c = 1; c <= 2; c++) {
           await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mousePressed", x: tx, y: ty, button: "left", clickCount: c });
           await delay(30);
@@ -991,7 +934,7 @@ async function executeCDPActionOnTab(tabId, action, params = {}) {
         const tx = Math.round(params.x);
         const ty = Math.round(params.y);
         if (isNaN(tx) || isNaN(ty)) return await dispatchDOMFallback(tabId, action, params);
-        await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mouseMoved", x: tx, y: ty });
+        moveMouse(debugTarget, tx, ty);
         await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mousePressed", x: tx, y: ty, button: "right", clickCount: 1 });
         await delay(35);
         await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mouseReleased", x: tx, y: ty, button: "right", clickCount: 1 });
@@ -1003,9 +946,9 @@ async function executeCDPActionOnTab(tabId, action, params = {}) {
         const tx = Math.round(params.x);
         const ty = Math.round(params.y);
         if (isNaN(tx) || isNaN(ty)) return await dispatchDOMFallback(tabId, action, params);
-        await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mouseMoved", x: tx, y: ty });
+        moveMouse(debugTarget, tx, ty);
         lastMousePositions.set(tabId, { x: tx, y: ty });
-        await delay(120);
+        await delay(150);
         return { hovered: true, x: tx, y: ty };
       }
 
@@ -1017,18 +960,34 @@ async function executeCDPActionOnTab(tabId, action, params = {}) {
         if ([sx, sy, ex, ey].some((v) => isNaN(v))) {
           throw new Error("Invalid coordinates for drag_and_drop");
         }
-        await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mouseMoved", x: sx, y: sy });
-        await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mousePressed", x: sx, y: sy, button: "left", clickCount: 1 });
-        const steps = 6;
-        for (let i = 1; i <= steps; i++) {
-          const ix = Math.round(sx + ((ex - sx) * i) / steps);
-          const iy = Math.round(sy + ((ey - sy) * i) / steps);
-          await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mouseMoved", x: ix, y: iy, buttons: 1 });
-          await delay(25);
+        const mouse = (type, x, y, more = {}) => sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", { type, x, y, button: "left", ...more });
+        // Cards on boards and files in lists use the browser's own drag, which plain mouse moves never finish
+        const picked = watchForBrowserDrag(tabId);
+        await sendCDPCommand(debugTarget, "Input.setInterceptDrags", { enabled: true }).catch(() => {});
+        let usedBrowserDrag = false;
+        try {
+          moveMouse(debugTarget, sx, sy);
+          await mouse("mousePressed", sx, sy, { clickCount: 1 });
+          const steps = 8;
+          let data = null;
+          for (let i = 1; i <= steps && !data; i++) {
+            mouse("mouseMoved", Math.round(sx + ((ex - sx) * i) / steps), Math.round(sy + ((ey - sy) * i) / steps), { buttons: 1 }).catch(() => {});
+            data = await Promise.race([picked.data, delay(i === 1 ? 120 : 30)]);
+          }
+          if (data) {
+            usedBrowserDrag = true;
+            const drag = (type) => sendCDPCommand(debugTarget, "Input.dispatchDragEvent", { type, x: ex, y: ey, data });
+            await drag("dragEnter");
+            await drag("dragOver");
+            await drag("drop");
+          }
+          await mouse("mouseReleased", ex, ey, { clickCount: 1 });
+        } finally {
+          picked.stop();
+          await sendCDPCommand(debugTarget, "Input.setInterceptDrags", { enabled: false }).catch(() => {});
         }
-        await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mouseReleased", x: ex, y: ey, button: "left", clickCount: 1 });
         lastMousePositions.set(tabId, { x: ex, y: ey });
-        return { dragged: true, from: { x: sx, y: sy }, to: { x: ex, y: ey } };
+        return { dragged: true, usedBrowserDrag, from: { x: sx, y: sy }, to: { x: ex, y: ey } };
       }
 
       case "key_press": {
@@ -1090,7 +1049,7 @@ async function executeCDPActionOnTab(tabId, action, params = {}) {
         const ty = Math.round(params.y || 350);
         const deltaX = Number(params.deltaX || 0);
         const deltaY = Number(params.deltaY || 320);
-        await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mouseMoved", x: tx, y: ty });
+        moveMouse(debugTarget, tx, ty);
         await delay(20);
         await sendCDPCommand(debugTarget, "Input.dispatchMouseEvent", { type: "mouseWheel", x: tx, y: ty, deltaX, deltaY });
         return { scrolledContainer: true, deltaX, deltaY, x: tx, y: ty };
@@ -1122,7 +1081,9 @@ async function executeCDPActionOnTab(tabId, action, params = {}) {
 
 async function dispatchDOMFallback(tabId, action, params) {
   const frameId = params?.frameId || 0;
-  const sendOptions = frameId !== 0 ? { frameId } : {};
+  const sendOptions = { frameId };
+  // The page script of a frame counts from that frame's own corner
+  if (params?.localX !== undefined) params = { ...params, x: params.localX, y: params.localY };
   return new Promise((resolve, reject) => {
     chrome.tabs.sendMessage(tabId, { action: "executeDOMAction", cdpAction: action, params }, sendOptions, (res) => {
       const err = chrome.runtime.lastError;
@@ -2352,11 +2313,11 @@ ACTION ENUM RULES:
 - DOUBLE_CLICK / RIGHT_CLICK / HOVER: set targetId to live "[tag_id]"
 - DRAG_AND_DROP: set targetId (source) and secondaryTargetId (destination)
 - SELECT: set targetId to live "[tag_id]" and value to exact option label
-- TYPE: set targetId to live "[tag_id]", value to text, pressEnter true/false
+- TYPE: set targetId to live "[tag_id]", value to text, pressEnter true/false. In an ordinary box the text replaces what is there, so always send the whole value. In a TEXTBOX (rich text) it is added at the end, unless the objective is to change or replace what is written. If a box shows [format: ...], use that format.
 - KEY_PRESS: set value to key name (e.g. "Enter", "Escape", "Tab", "ArrowDown")
 - SHORTCUT: set value to combo (e.g. "Ctrl+A", "Ctrl+C", "Ctrl+K")
 - SCROLL / SCROLL_CONTAINER: set value to "down" or "up" (optional targetId for SCROLL_CONTAINER)
-- NAVIGATE: set value to "https://..."
+- NAVIGATE: set value to "https://..." (the full address)
 - BACK / FORWARD / RELOAD: browser navigation controls
 - WAIT: set value to milliseconds (50..10000)
 - DIALOG_RESPONSE: set value to "accept", "accept:text", or "dismiss"
@@ -2575,7 +2536,7 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
 
         // Stuck-loop protection
         if (parsed.actionType !== "UNKNOWN" && parsed.actionType !== "FINISH" && parsed.actionType !== "ASK_USER") {
-          const domFp = `${domData?.interactiveElementsCount || 0}:${(domData?.visiblePageText || "").length}`;
+          const domFp = `${domData?.interactiveElementsCount || 0}:${(domData?.visiblePageText || "").length}:${domData?.scrollY || 0}`;
           const sig = Core
             ? Core.computeLoopSignature({
                 url: domData?.url || "",
@@ -2609,7 +2570,8 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
         this.lastActionType = parsed.actionType;
         this.actionInFlight = { actionType: parsed.actionType, targetId: parsed.targetId || parsed.actionArg || "page" };
         if (parsed.actionType && parsed.actionType !== "FINISH" && parsed.actionType !== "ASK_USER") {
-          recordLabTraceStep(this.tabId, parsed, this.lastDomElements, this.workingMemory?.scratchpad || []).catch(() => {});
+          const prints = await this.fingerprintTargets(parsed);
+          recordLabTraceStep(this.tabId, parsed, this.lastDomElements, this.workingMemory?.scratchpad || [], prints).catch(() => {});
         }
 
         if (parsed.actionType === "ASK_USER") {
@@ -2758,7 +2720,6 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
           this.recordActionOutcome(parsed.actionType, parsed.actionArg, keyVerify.verified ? `${parsed.actionType}_VERIFIED` : `${parsed.actionType}_UNVERIFIED`);
           this.lastActionFailure = keyVerify.verified ? null : { step: this.state.currentStep, actionType: parsed.actionType, targetId: parsed.actionArg, reason: keyVerify.reason };
           if (keyVerify.shouldPause && keyVerify.question) { await this.pauseWithQuestion(keyVerify.question); break; }
-          await delay(140);
         } else if (parsed.actionType === "DIALOG_RESPONSE") {
           const rawVal = String(parsed.actionArg || "dismiss").trim();
           const accept = /^accept/i.test(rawVal);
@@ -2805,10 +2766,11 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
           if (!coords || !coords.success) {
             this.lastActionFailure = { step: this.state.currentStep, actionType: parsed.actionType, targetId: parsed.targetId, reason: coords?.error || "Element missing" };
           } else {
-            const prePt = await this.captureTabStateSnapshot(parsed.targetId, coords.frameId || 0);
-            await executeCDPActionOnTab(this.tabId, parsed.actionType.toLowerCase(), { x: coords.x, y: coords.y, targetId: parsed.targetId, frameId: coords.frameId || 0 });
+            const ptId = this.pageIdOf(parsed.targetId);
+            const prePt = await this.captureTabStateSnapshot(ptId, coords.frameId || 0);
+            await executeCDPActionOnTab(this.tabId, parsed.actionType.toLowerCase(), { x: coords.x, y: coords.y, localX: coords.localX, localY: coords.localY, targetId: ptId, frameId: coords.frameId || 0 });
             await this.waitForTabSettled(coords.frameId || 0, 750);
-            const postPtRes = await this.verifyTabPostState(parsed.actionType.toLowerCase(), parsed.targetId, prePt, currentActiveStep?.expectedPostcondition || null, coords.frameId || 0);
+            const postPtRes = await this.verifyTabPostState(parsed.actionType.toLowerCase(), ptId, prePt, currentActiveStep?.expectedPostcondition || null, coords.frameId || 0);
             const ptVerify = this.evaluateAndRecordAction(parsed.actionType, {
               preState: prePt,
               postState: postPtRes?.postState || null,
@@ -2818,17 +2780,17 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
             this.lastActionFailure = ptVerify.verified ? null : { step: this.state.currentStep, actionType: parsed.actionType, targetId: parsed.targetId, reason: ptVerify.reason };
             if (ptVerify.shouldPause && ptVerify.question) { await this.pauseWithQuestion(ptVerify.question); break; }
           }
-          await delay(160);
         } else if (parsed.actionType === "DRAG_AND_DROP") {
           const fromC = await this.resolveTargetCoordinates(parsed.targetId);
           const toC = await this.resolveTargetCoordinates(parsed.secondaryTargetId);
           if (!fromC?.success || !toC?.success) {
             this.lastActionFailure = { step: this.state.currentStep, actionType: "DRAG_AND_DROP", targetId: parsed.targetId, reason: "Could not resolve drag source or drop target coordinates." };
           } else {
-            const preDrag = await this.captureTabStateSnapshot(parsed.secondaryTargetId || parsed.targetId, fromC.frameId || 0);
+            const dropId = this.pageIdOf(parsed.secondaryTargetId || parsed.targetId);
+            const preDrag = await this.captureTabStateSnapshot(dropId, fromC.frameId || 0);
             await executeCDPActionOnTab(this.tabId, "drag_and_drop", { fromX: fromC.x, fromY: fromC.y, toX: toC.x, toY: toC.y });
             await this.waitForTabSettled(fromC.frameId || 0, 800);
-            const postDragRes = await this.verifyTabPostState("drag_and_drop", parsed.secondaryTargetId || parsed.targetId, preDrag, currentActiveStep?.expectedPostcondition || null, fromC.frameId || 0);
+            const postDragRes = await this.verifyTabPostState("drag_and_drop", dropId, preDrag, currentActiveStep?.expectedPostcondition || null, fromC.frameId || 0);
             const dragVerify = this.evaluateAndRecordAction("DRAG_AND_DROP", {
               preState: preDrag,
               postState: postDragRes?.postState || null,
@@ -2838,7 +2800,6 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
             this.lastActionFailure = dragVerify.verified ? null : { step: this.state.currentStep, actionType: "DRAG_AND_DROP", targetId: parsed.targetId, reason: dragVerify.reason };
             if (dragVerify.shouldPause && dragVerify.question) { await this.pauseWithQuestion(dragVerify.question); break; }
           }
-          await delay(220);
         } else if (parsed.actionType === "SCROLL" || parsed.actionType === "SCROLL_CONTAINER") {
           const dirStr = String(parsed.actionArg || "down").toLowerCase();
           const deltaY = dirStr.includes("up") || dirStr.includes("top") ? -500 : 500;
@@ -2865,7 +2826,6 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
           this.recordActionOutcome(parsed.actionType, parsed.actionArg, scrollVerify.verified ? "SCROLL_VERIFIED" : "SCROLL_UNVERIFIED");
           this.lastActionFailure = scrollVerify.verified ? null : { step: this.state.currentStep, actionType: parsed.actionType, targetId: parsed.actionArg || "VIEWPORT", reason: scrollVerify.reason };
           if (scrollVerify.shouldPause && scrollVerify.question) { await this.pauseWithQuestion(scrollVerify.question); break; }
-          await delay(140);
         } else if (parsed.actionType === "SELECT") {
           const targetId = parsed.targetId;
           const optVal = parsed.actionArg;
@@ -2920,7 +2880,6 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
             };
             if (selVerify.shouldPause && selVerify.question) { await this.pauseWithQuestion(selVerify.question); break; }
           }
-          await delay(180);
         } else if (parsed.actionType === "CLICK" || parsed.actionType === "TYPE") {
           const targetId = parsed.targetId;
           // Vision-coordinate click fallback for canvas-heavy pages
@@ -3000,7 +2959,8 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
 
             if (parsed.actionType === "CLICK") {
               // Capture pre-state snapshot with timeout protection & lastError handling
-              const preState = await this.captureTabStateSnapshot(targetId, coords.frameId || 0);
+              const pageId = this.pageIdOf(targetId);
+              const preState = await this.captureTabStateSnapshot(pageId, coords.frameId || 0);
 
               const clickSentAt = Date.now();
               const clickResult = await executeCDPActionOnTab(this.tabId, "click", {
@@ -3009,7 +2969,7 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
                 localX: coords.localX,
                 localY: coords.localY,
                 frameOffset: coords.frameOffset,
-                targetId,
+                targetId: pageId,
                 frameId: coords.frameId || 0
               });
 
@@ -3040,7 +3000,7 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
               } else {
                 await this.waitForTabSettled(coords.frameId || 0, 1000);
                 const expectedPc = currentActiveStep?.expectedPostcondition || null;
-                let postVerification = await this.verifyTabPostState("click", targetId, preState, expectedPc, coords.frameId || 0);
+                let postVerification = await this.verifyTabPostState("click", pageId, preState, expectedPc, coords.frameId || 0);
 
                 const isNoOp = postVerification && (postVerification.mutated === false || postVerification.outcome === "no_op");
                 const isNavOrConsequential = Boolean(risk?.requiresApproval) || postVerification?.outcome === "navigation" || this.isNavigating;
@@ -3050,9 +3010,9 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
                 if (isNoOp && !isNavOrConsequential && await this.clickNeverArrived(clickSentAt, coords.frameId || 0)) {
                   this.addLog("warn", `CDP click on ${targetId} never reached the page. Triggering DOM fallback and RE-VERIFYING...`);
                   try {
-                    await dispatchDOMFallback(this.tabId, "click", { targetId, x: coords.x, y: coords.y, frameId: coords.frameId || 0 });
+                    await dispatchDOMFallback(this.tabId, "click", { targetId: pageId, x: coords.x, y: coords.y, localX: coords.localX, localY: coords.localY, frameId: coords.frameId || 0 });
                     await this.waitForTabSettled(coords.frameId || 0, 900);
-                    const fbVerifyRes = await this.verifyTabPostState("click", targetId, preState, expectedPc, coords.frameId || 0);
+                    const fbVerifyRes = await this.verifyTabPostState("click", pageId, preState, expectedPc, coords.frameId || 0);
                     const fbOutcome = this.evaluateAndRecordAction("CLICK", {
                       preState,
                       postState: fbVerifyRes?.postState || null,
@@ -3117,135 +3077,25 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
                 }
               }
             } else if (parsed.actionType === "TYPE") {
-              const expectedText = String(parsed.textToType || "");
-              const preType = await this.captureTabStateSnapshot(targetId, coords.frameId || 0);
-              await executeCDPActionOnTab(this.tabId, "type", {
-                x: coords.x,
-                y: coords.y,
-                text: expectedText,
-                pressEnter: parsed.pressEnter,
-                targetId,
-                frameId: coords.frameId || 0
-              });
-
-              // ALWAYS verify after TYPE — even when pressEnter is true!
-              await this.waitForTabSettled(coords.frameId || 0, parsed.pressEnter ? 1000 : 350);
-              const readBack = await this.readTabElementValue(targetId, coords.frameId || 0);
-              const postTypeRes = await this.verifyTabPostState("type", targetId, preType, currentActiveStep?.expectedPostcondition || null, coords.frameId || 0);
-              const mergedTypePost = postTypeRes?.postState
-                ? {
-                    ...postTypeRes.postState,
-                    inputValue: readBack?.success
-                      ? String(readBack.value ?? "")
-                      : postTypeRes.postState.inputValue
-                  }
-                : (readBack?.success ? { inputValue: String(readBack.value ?? "") } : null);
-              const mergedTypeCv = readBack?.blocked
-                ? { ...(postTypeRes || {}), blocked: true }
-                : {
-                    ...(postTypeRes || {}),
-                    value: readBack?.success ? String(readBack.value ?? "") : postTypeRes?.value
-                  };
-              const initialVerify = this.evaluateAndRecordAction("TYPE", {
-                expectedText,
+              const text = String(parsed.textToType || "");
+              const typed = await this.typeAndCheck({
+                tabId: this.tabId, targetId, coords, frameId: coords.frameId || 0, text,
                 pressEnter: Boolean(parsed.pressEnter),
-                preState: preType,
-                postState: mergedTypePost,
-                contentVerifyResult: mergedTypeCv,
-                expectedPostcondition: currentActiveStep?.expectedPostcondition || null
+                expectedPostcondition: currentActiveStep?.expectedPostcondition || null,
+                hint: parsed.thought
               });
-
-              if (initialVerify.verified) {
-                this.recordActionOutcome("TYPE", targetId, `TYPED_VERIFIED_${expectedText.slice(0, 15)}`);
-                this.lastActionFailure = null;
-              } else if (!parsed.pressEnter && !readBack?.blocked) {
-                this.addLog("warn", `TYPE verification mismatch on ${targetId}. Retrying once via native setter and RE-VERIFYING...`);
-                try {
-                  await dispatchDOMFallback(this.tabId, "type", {
-                    targetId,
-                    x: coords.x,
-                    y: coords.y,
-                    text: expectedText,
-                    pressEnter: false,
-                    frameId: coords.frameId || 0
-                  });
-                  await delay(140);
-                  const retryReadBack = await this.readTabElementValue(targetId, coords.frameId || 0);
-                  const retryPostRes = await this.verifyTabPostState("type", targetId, preType, currentActiveStep?.expectedPostcondition || null, coords.frameId || 0);
-                  const mergedRetryPost = retryPostRes?.postState
-                    ? {
-                        ...retryPostRes.postState,
-                        inputValue: retryReadBack?.success
-                          ? String(retryReadBack.value ?? "")
-                          : retryPostRes.postState.inputValue
-                      }
-                    : (retryReadBack?.success ? { inputValue: String(retryReadBack.value ?? "") } : null);
-                  const mergedRetryCv = retryReadBack?.blocked
-                    ? { ...(retryPostRes || {}), blocked: true }
-                    : {
-                        ...(retryPostRes || {}),
-                        value: retryReadBack?.success ? String(retryReadBack.value ?? "") : retryPostRes?.value
-                      };
-                  const retryVerify = this.evaluateAndRecordAction("TYPE", {
-                    expectedText,
-                    pressEnter: false,
-                    usedFallback: true,
-                    preState: preType,
-                    postState: mergedRetryPost,
-                    contentVerifyResult: mergedRetryCv,
-                    expectedPostcondition: currentActiveStep?.expectedPostcondition || null
-                  });
-                  if (retryVerify.verified) {
-                    this.recordActionOutcome("TYPE", targetId, `TYPED_NATIVE_RETRY_VERIFIED_${expectedText.slice(0, 15)}`);
-                    this.lastActionFailure = null;
-                  } else {
-                    this.recordActionOutcome("TYPE", targetId, "TYPE_NATIVE_RETRY_UNVERIFIED");
-                    this.lastActionFailure = {
-                      step: this.state.currentStep,
-                      actionType: "TYPE",
-                      targetId,
-                      blockedTargetId: targetId,
-                      reason: retryVerify.reason
-                    };
-                    if (retryVerify.shouldPause && retryVerify.question) { await this.pauseWithQuestion(retryVerify.question); break; }
-                  }
-                } catch (typeRetryErr) {
-                  const retryThrowVerify = this.evaluateAndRecordAction("TYPE", {
-                    expectedText,
-                    pressEnter: false,
-                    usedFallback: true,
-                    preState: preType,
-                    contentVerifyResult: {
-                      success: false,
-                      outcome: "type_retry_error",
-                      reason: `Native setter retry failed: ${typeRetryErr.message}`
-                    },
-                    expectedPostcondition: currentActiveStep?.expectedPostcondition || null
-                  });
-                  this.recordActionOutcome("TYPE", targetId, "TYPE_VERIFY_FAILED");
-                  this.lastActionFailure = {
-                    step: this.state.currentStep,
-                    actionType: "TYPE",
-                    targetId,
-                    blockedTargetId: targetId,
-                    reason: retryThrowVerify.reason || `Input ${targetId} did not accept typed text (${typeRetryErr.message}). Choose the editable input field directly.`
-                  };
-                  if (retryThrowVerify.shouldPause && retryThrowVerify.question) { await this.pauseWithQuestion(retryThrowVerify.question); break; }
-                }
-              } else {
-                this.recordActionOutcome("TYPE", targetId, "TYPE_UNVERIFIED");
-                this.lastActionFailure = {
-                  step: this.state.currentStep,
-                  actionType: "TYPE",
-                  targetId,
-                  blockedTargetId: readBack?.blocked ? null : targetId,
-                  reason: initialVerify.reason
-                };
-                if (initialVerify.shouldPause && initialVerify.question) { await this.pauseWithQuestion(initialVerify.question); break; }
-              }
+              this.addLog(typed.verified ? "success" : "warn", typed.reason);
+              this.recordActionOutcome("TYPE", targetId, typed.verified ? `TYPED_VERIFIED_${text.slice(0, 15)}` : "TYPE_UNVERIFIED");
+              this.lastActionFailure = typed.verified ? null : {
+                step: this.state.currentStep,
+                actionType: "TYPE",
+                targetId,
+                blockedTargetId: typed.failureType === "SENSITIVE_READBACK_BLOCKED" || typed.failureType === "WRONG_FORMAT" ? null : targetId,
+                reason: typed.reason
+              };
+              if (typed.shouldPause && typed.question) { await this.pauseWithQuestion(typed.question); break; }
             }
           }
-          await delay(160);
         }
 
         this.state.currentStep++;
@@ -3269,10 +3119,26 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
           break;
         }
 
+        this.errorsInARow = 0;
         await this.persistState();
-        await delay(120);
+        await delay(30);
       } catch (loopErr) {
         if (this.isStaleRun(myRunId, signal)) break; // stopped, or paused by a popup
+        // A wrong tab number, a page that would not open or a lost connection is something to tell the model, not the end
+        const failed = this.actionInFlight;
+        const tabIsThere = await chrome.tabs.get(this.tabId).then(() => true, () => false);
+        if (failed && tabIsThere && !/^Security Exception/.test(loopErr.message) && !loopErr.code && (this.errorsInARow = (this.errorsInARow || 0) + 1) <= 3) {
+          const reason = /debugger is not attached|no tab with id|detached/i.test(loopErr.message) && !/No tab with id/i.test(loopErr.message)
+            ? "The connection to the page was lost for a moment. Look at the page again."
+            : (/No tab with id/i.test(loopErr.message) ? `There is no tab ${failed.targetId}. Use LIST_TABS to see the open tabs and their numbers.` : loopErr.message);
+          this.addLog("warn", `${failed.actionType} failed: ${reason}`);
+          this.recordActionOutcome(failed.actionType, failed.targetId, "FAILED");
+          this.lastActionFailure = { step: this.state.currentStep, actionType: failed.actionType, targetId: failed.targetId, reason };
+          this.actionInFlight = null;
+          this.state.currentStep++;
+          await this.persistState();
+          continue;
+        }
         console.error("[AutonomousAgentEngine] Loop error:", loopErr);
         this.addLog("error", `Error in step ${this.state.currentStep}: ${loopErr.message}`);
         this.state.status = "ERROR";
@@ -3297,7 +3163,7 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
 
       // 1. Extract from top frame (frameId: 0)
       let topData = await new Promise((resolve) => {
-        chrome.tabs.sendMessage(this.tabId, { action: "EXTRACT_STRIPPED_DOM" }, { frameId: 0 }, (res) => {
+        chrome.tabs.sendMessage(this.tabId, { action: "EXTRACT_STRIPPED_DOM", goal: this.state.objective }, { frameId: 0 }, (res) => {
           if (chrome.runtime.lastError || !res || !res.success) {
             // Attempt script injection across all frames if content script not yet present
             chrome.scripting.executeScript({
@@ -3305,7 +3171,7 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
               files: ["content.js"]
             }).then(() => {
               delay(300).then(() => {
-                chrome.tabs.sendMessage(this.tabId, { action: "EXTRACT_STRIPPED_DOM" }, { frameId: 0 }, (retryRes) => {
+                chrome.tabs.sendMessage(this.tabId, { action: "EXTRACT_STRIPPED_DOM", goal: this.state.objective }, { frameId: 0 }, (retryRes) => {
                   resolve(retryRes?.data || null);
                 });
               });
@@ -3355,7 +3221,7 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
 
           try {
             const sfData = await new Promise((res) => {
-              chrome.tabs.sendMessage(this.tabId, { action: "EXTRACT_STRIPPED_DOM" }, { frameId: sf.frameId }, (response) => {
+              chrome.tabs.sendMessage(this.tabId, { action: "EXTRACT_STRIPPED_DOM", goal: this.state.objective }, { frameId: sf.frameId }, (response) => {
                 if (chrome.runtime.lastError || !response || !response.success) res(null);
                 else res(response.data);
               });
@@ -3415,22 +3281,12 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
         }
 
         // Re-generate elementsSummary with updated spatial coordinates and frame indicators
-        topData.elementsSummary = combinedElements
+        topData.elementsSummary = (combinedElements
           .map((item) => {
             const frameTag = item.inIframe ? " (in iframe)" : "";
-            const anchor = item.spatialAnchor || "Center Main Content";
-            let desc = `${item.id} ${item.kind.toUpperCase()}${frameTag}: "${item.text}" (x: ${item.x}, y: ${item.y}, w: ${item.width}, h: ${item.height}) [${anchor}]`;
-            if (item.options && item.options.length > 0) {
-              const optPreview = item.options.slice(0, 10).map((o) => `"${o.text || o.value}"`).join(", ");
-              desc += ` [Available Options: ${optPreview}]`;
-            } else if (item.value) {
-              desc += ` (value: "${item.value}")`;
-            }
-            if (item.checked) desc += ` [CHECKED]`;
-            if (item.disabled) desc += ` [DISABLED]`;
-            return desc;
+            return `${item.id} ${item.kind.toUpperCase()}${frameTag}: "${item.text}" (x: ${item.x}, y: ${item.y}, w: ${item.width}, h: ${item.height})${item.details || ""}`;
           })
-          .join("\n");
+          .join("\n")) + (topData.moreNote || "");
       }
 
       // Index interactive elements by ID for real metadata safety checks & select handling
@@ -3445,6 +3301,81 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
     }
   }
 
+  /** Describes the elements of a step the same way a replay will look for them. */
+  async fingerprintTargets(parsed) {
+    const ask = async (id) => {
+      const reg = this.frameElementRegistry.get(id);
+      const res = id ? await chrome.tabs.sendMessage(this.tabId, { action: "FINGERPRINT_ELEMENT", targetId: this.pageIdOf(id) }, { frameId: reg?.frameId || 0 }).catch(() => null) : null;
+      return res?.fingerprint ? { ...res.fingerprint, inFrame: Boolean(reg?.frameId) } : null;
+    };
+    return { target: await ask(parsed.targetId), secondary: await ask(parsed.secondaryTargetId) };
+  }
+
+  /** How the page script of its own frame knows this element. */
+  pageIdOf(targetId) {
+    return this.frameElementRegistry.get(targetId)?.origId || targetId || "";
+  }
+
+  /**
+   * Types, reads the box back, and only then presses Enter. If the text is not there, tries once more key by key.
+   * Returns the check's result.
+   */
+  async typeAndCheck({ tabId, targetId, coords, frameId = 0, text, pressEnter, expectedPostcondition, hint = "" }) {
+    const pageId = this.pageIdOf(targetId);
+    const replace = /\b(?:replace|change|rewrite|reword|rename|overwrite|clear|erase|correct|fix|edit|update|instead|shorten|translate)\b/i.test(`${this.state.objective} ${hint}`);
+    const before = await this.captureTabStateSnapshot(pageId, frameId);
+    const send = (more) => executeCDPActionOnTab(tabId, "type", {
+      x: coords?.x, y: coords?.y, localX: coords?.localX, localY: coords?.localY, text, targetId: pageId, frameId, replace, ...more
+    });
+    const look = async () => {
+      await this.waitForTabSettled(frameId, 350);
+      const box = await this.readTabElementValue(pageId, frameId);
+      const typed = Pipeline && box?.success ? Pipeline.typedTextMatches(String(box.value ?? ""), text, box.kind) : Boolean(box?.success);
+      return { box, typed };
+    };
+
+    let error = "";
+    let seen = { box: null, typed: false };
+    let usedFallback = false;
+    try {
+      await send();
+      seen = await look();
+      if (!seen.typed && !seen.box?.blocked && seen.box?.kind === "box" && text && text.length <= 200) {
+        this.addLog("warn", "The box does not hold the typed text yet. Typing it again key by key...");
+        usedFallback = true;
+        await send({ byKeys: true });
+        seen = await look();
+      }
+    } catch (err) {
+      if (err instanceof DialogOpenedError || /^Security Exception/.test(err.message)) throw err;
+      error = err.message;
+    }
+
+    let after = null;
+    let preEnter = before;
+    if (!error) {
+      if (pressEnter && seen.typed) {
+        preEnter = await this.captureTabStateSnapshot(pageId, frameId);
+        this.lastNavigationActionAt = Date.now();
+        await executeCDPActionOnTab(tabId, "key_press", { key: "Enter", frameId });
+        await this.waitForTabSettled(frameId, 1000);
+      }
+      after = await this.verifyTabPostState("type", pageId, preEnter, null, frameId);
+    }
+    const value = seen.box?.success ? String(seen.box.value ?? "") : undefined;
+    return this.evaluateAndRecordAction("TYPE", {
+      expectedText: text,
+      pressEnter: Boolean(pressEnter && seen.typed),
+      usedFallback,
+      preState: preEnter,
+      postState: after?.postState ? { ...after.postState, inputValue: value } : null,
+      contentVerifyResult: error
+        ? { success: false, outcome: "type_failed", reason: error, typeError: error }
+        : { ...(after || {}), kind: seen.box?.kind || "", value, blocked: Boolean(seen.box?.blocked) },
+      expectedPostcondition
+    });
+  }
+
   async resolveTargetCoordinates(targetId) {
     const reg = this.frameElementRegistry.get(targetId);
     let targetFrameId = reg ? reg.frameId : 0;
@@ -3453,7 +3384,7 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
       if (fMatch) targetFrameId = parseInt(fMatch[1], 10);
     }
     const sendId = reg ? reg.origId : targetId;
-    const sendOptions = targetFrameId !== 0 ? { frameId: targetFrameId } : {};
+    const sendOptions = { frameId: targetFrameId };
 
     return new Promise((resolve) => {
       chrome.tabs.sendMessage(this.tabId, { action: "GET_ELEMENT_COORDINATES", targetId: sendId }, sendOptions, (res) => {
@@ -3746,6 +3677,8 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
       secondaryTargetId: parsed.secondaryTargetId || "",
       liveKey: liveTargetKey(live),
       reason: diff ? diff.summary : risk.reason,
+      pageId: this.pageIdOf(parsed.targetId),
+      thought: String(parsed.thought || "").slice(0, 300),
       createdAt: Date.now()
     };
     this.addLog("warn", `Pausing for approval: ${parsed.actionType} on "${targetLabel}" (${dryRunGate ? "Dry-Run preview" : risk.reason})`);
@@ -3759,6 +3692,9 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
    * what they approved. Returns an error string if it is not.
    */
   async refreshApprovedTarget(approval, currentUrl) {
+    if (approval.frameId && approval.targetId && !this.frameElementRegistry.has(approval.targetId)) {
+      this.frameElementRegistry.set(approval.targetId, { frameId: approval.frameId, origId: approval.pageId, iframeOffset: approval.frameOffset });
+    }
     if (approval.domain && hostOfUrl(currentUrl) !== approval.domain) return `the tab moved from ${approval.domain} to another site`;
     const act = String(approval.actionType || "").toUpperCase();
     if (act === "KEY_PRESS" || act === "SHORTCUT") {
@@ -3854,8 +3790,10 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
         return;
       }
 
-      const preApprState = await this.captureTabStateSnapshot(approval.targetId || "", apprFrameId);
+      const apprPageId = this.pageIdOf(approval.targetId);
+      const preApprState = await this.captureTabStateSnapshot(apprPageId, apprFrameId);
       this.actionInFlight = { actionType: approval.actionType, targetId: approval.targetId || "page" };
+      let apprTyped = null;
       if (apprAct === "CLICK" || apprAct === "DOUBLE_CLICK" || apprAct === "RIGHT_CLICK") {
         if (apprAct === "CLICK") this.lastNavigationActionAt = Date.now();
         await executeCDPActionOnTab(targetTabId, apprAct.toLowerCase(), {
@@ -3864,20 +3802,16 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
           localX: approval.coords?.localX,
           localY: approval.coords?.localY,
           frameOffset: approval.frameOffset,
-          targetId: approval.targetId,
+          targetId: apprPageId,
           frameId: apprFrameId
         });
       } else if (apprAct === "TYPE") {
-        await executeCDPActionOnTab(targetTabId, "type", {
-          x: approval.coords?.x,
-          y: approval.coords?.y,
-          localX: approval.coords?.localX,
-          localY: approval.coords?.localY,
-          frameOffset: approval.frameOffset,
-          text: approval.textToType || "",
+        apprTyped = await this.typeAndCheck({
+          tabId: targetTabId, targetId: approval.targetId, coords: approval.coords, frameId: apprFrameId,
+          text: String(approval.textToType || ""),
           pressEnter: Boolean(approval.pressEnter),
-          targetId: approval.targetId,
-          frameId: apprFrameId
+          expectedPostcondition: (Pipeline && this.planLedger ? Pipeline.getActiveStep(this.planLedger) : null)?.expectedPostcondition || null,
+          hint: approval.thought
         });
       } else if (apprAct === "SELECT" || apprAct === "SELECT_OPTION") {
         await executeCDPActionOnTab(targetTabId, "select_option", {
@@ -3903,48 +3837,20 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
       if (this.isStaleRun(myRunId)) return;
       // Unified post-action verification on approved consequential actions too!
       await this.waitForTabSettled(apprFrameId, 1100);
-      const apprReadBack = apprAct === "TYPE"
-        ? await this.readTabElementValue(approval.targetId || "", apprFrameId)
-        : null;
       const activeApprStep = Pipeline && this.planLedger ? Pipeline.getActiveStep(this.planLedger) : null;
       const apprExpectedPc = activeApprStep?.expectedPostcondition || null;
-      const apprVerifyAction = apprAct === "TYPE"
-        ? "type"
-        : (apprAct === "SELECT" || apprAct === "SELECT_OPTION"
+      const apprVerifyAction = (apprAct === "SELECT" || apprAct === "SELECT_OPTION"
           ? "select"
           : (apprAct === "PRESS_KEY" || apprAct === "HOTKEY" || apprAct === "KEY_PRESS" || apprAct === "SHORTCUT"
             ? "key_press"
             : "click"));
-      const apprPostRes = await this.verifyTabPostState(
-        apprVerifyAction,
-        approval.targetId || "",
-        preApprState,
-        apprExpectedPc,
-        apprFrameId
-      );
-      const mergedApprPost = apprPostRes?.postState
-        ? {
-            ...apprPostRes.postState,
-            inputValue: apprReadBack?.success
-              ? String(apprReadBack.value ?? "")
-              : apprPostRes.postState.inputValue
-          }
-        : (apprReadBack?.success ? { inputValue: String(apprReadBack.value ?? "") } : null);
-      const mergedApprCv = apprReadBack?.blocked
-        ? { ...(apprPostRes || {}), blocked: true }
-        : {
-            ...(apprPostRes || {}),
-            value: approval.actionType === "TYPE" && apprReadBack?.success
-              ? String(apprReadBack.value ?? "")
-              : apprPostRes?.value
-          };
-      const apprVerify = this.evaluateAndRecordAction(approval.actionType, {
+      const apprPostRes = apprTyped ? null : await this.verifyTabPostState(apprVerifyAction, apprPageId, preApprState, apprExpectedPc, apprFrameId);
+      const apprVerify = apprTyped || this.evaluateAndRecordAction(approval.actionType, {
         preState: preApprState,
-        postState: mergedApprPost,
-        contentVerifyResult: mergedApprCv,
+        postState: apprPostRes?.postState || null,
+        contentVerifyResult: apprPostRes || null,
         expectedPostcondition: apprExpectedPc,
-        expectedText: approval.textToType || "",
-        pressEnter: Boolean(approval.pressEnter)
+        expectedOption: apprVerifyAction === "select" ? String(approval.actionArg || approval.textToType || "") : undefined
       });
       this.recordActionOutcome(approval.actionType, approval.targetId || "APPROVED", apprVerify.verified ? "APPROVED_VERIFIED" : "APPROVED_UNVERIFIED");
       this.lastActionFailure = apprVerify.verified ? null : {
@@ -5817,7 +5723,7 @@ async function readSavedChats() {
 }
 
 // Record agent steps across page navigations + non-sensitive checkpoint automatically
-async function recordLabTraceStep(tabId, parsed, domElements, scratchpad) {
+async function recordLabTraceStep(tabId, parsed, domElements, scratchpad, prints = {}) {
   if (!Lab || !parsed) return;
   try {
     const tab = await chrome.tabs.get(tabId);
@@ -5845,8 +5751,8 @@ async function recordLabTraceStep(tabId, parsed, domElements, scratchpad) {
       idHint: d.idAttr || d.domId || "",
       nameAttr: d.name || ""
     });
-    const fp = el ? toFp(el) : {};
-    const secondaryFingerprint = secEl ? toFp(secEl) : null;
+    const fp = prints.target || (el ? toFp(el) : {});
+    const secondaryFingerprint = prints.secondary || (secEl ? toFp(secEl) : null);
 
     const store = await chrome.storage.local.get(["sidekickLabLastTrace", "sidekickLabCheckpoints"]);
     // Retain steps across same-session navigations (do NOT wipe trace on URL change)
@@ -5863,6 +5769,8 @@ async function recordLabTraceStep(tabId, parsed, domElements, scratchpad) {
       ...(secondaryFingerprint ? { secondaryFingerprint } : {}),
       targetName: el?.text || el?.name || parsed.targetId || "",
       value: typeof parsed.actionArg === "string" ? parsed.actionArg.slice(0, 400) : "",
+      pressEnter: Boolean(parsed.pressEnter),
+      inFrame: Boolean(prints.target?.inFrame),
       url
     });
     if (trace.steps.length > 40) trace.steps = trace.steps.slice(-40);
@@ -6048,6 +5956,9 @@ async function continueMacroRun(run) {
     if (["OPEN_TAB", "SWITCH_TAB", "CLOSE_TAB", "DIALOG_RESPONSE"].includes(act)) {
       throw new Error(`Step ${i + 1} (${act}) works with other tabs or popups, which macros cannot replay. Stopped before it.`);
     }
+    if (step.inFrame) {
+      throw new Error(`Step ${i + 1} is inside a page embedded in this one, which macros cannot replay. Stopped before it.`);
+    }
     if (run.hosts.length > 0 && !run.hosts.includes(host)) {
       throw new Error(`"${macro.name}" was recorded on ${run.hosts.join(", ")}, but this tab is on ${host || "another page"}. Stopped before step ${i + 1}.`);
     }
@@ -6127,7 +6038,7 @@ async function continueMacroRun(run) {
     let candidates = [];
     let match = { matched: false, score: 0 };
     for (const lookUntil = Date.now() + 4000; ;) {
-      const fpRes = await chrome.tabs.sendMessage(tab.id, { action: "CAPTURE_FINGERPRINTS", maxItems: 180 }, { frameId: 0 }).catch(() => null);
+      const fpRes = await chrome.tabs.sendMessage(tab.id, { action: "CAPTURE_FINGERPRINTS", maxItems: 800 }, { frameId: 0 }).catch(() => null);
       candidates = Array.isArray(fpRes?.candidates) ? fpRes.candidates : [];
       match = Lab.findBestFingerprintMatch(candidates, step.fingerprint, Lab.DEFAULT_MATCH_CONFIDENCE);
       if (match.matched || Date.now() > lookUntil) break;
@@ -6167,6 +6078,9 @@ async function continueMacroRun(run) {
     }
 
     const target = match.candidate;
+    // Brings it into view and says where it is now
+    const spot = dryRun ? null : await chrome.tabs.sendMessage(tab.id, { action: "GET_ELEMENT_COORDINATES", targetId: target.targetId }, { frameId: 0 }).catch(() => null);
+    if (spot?.success) Object.assign(target, { x: spot.x, y: spot.y });
     const targetLabel = target.fingerprint?.accessibleName || target.fingerprint?.label || target.fingerprint?.tag || "";
     const isTextStep = ["TYPE", "SELECT", "SELECT_OPTION"].includes(act);
     const live = await inspectLiveTarget(tab.id, { x: target.x, y: target.y });
@@ -6202,7 +6116,14 @@ async function continueMacroRun(run) {
     if (act === "CLICK" || act === "HOVER" || act === "DOUBLE_CLICK" || act === "RIGHT_CLICK") {
       await executeCDPActionOnTab(tab.id, act.toLowerCase(), { x: target.x, y: target.y, targetId: target.targetId });
     } else if (act === "TYPE") {
-      await executeCDPActionOnTab(tab.id, "type", { x: target.x, y: target.y, text: String(step.resolvedValue || ""), targetId: target.targetId });
+      const text = String(step.resolvedValue || "");
+      await executeCDPActionOnTab(tab.id, "type", { x: target.x, y: target.y, text, targetId: target.targetId, replace: true });
+      await delayAbortable(120, signal);
+      const box = await chrome.tabs.sendMessage(tab.id, { action: "READ_ELEMENT_VALUE", targetId: target.targetId }, { frameId: 0 }).catch(() => null);
+      if (box?.success && Pipeline && !Pipeline.typedTextMatches(String(box.value ?? ""), text, box.kind)) {
+        throw new Error(`Step ${i + 1}: "${targetLabel}" did not take the text. It now holds "${String(box.value).slice(0, 60)}". Stopped.`);
+      }
+      if (step.pressEnter) await executeCDPActionOnTab(tab.id, "key_press", { key: "Enter" });
     } else if (act === "SELECT" || act === "SELECT_OPTION") {
       await executeCDPActionOnTab(tab.id, "select_option", { targetId: target.targetId, value: String(step.resolvedValue || "") });
     } else if (act === "SCROLL_CONTAINER") {
@@ -6304,7 +6225,7 @@ async function computeContextBudgetFrame(draft = "", attachmentsText = "", exclu
     const tab = await getActiveLabTab();
     const ctx = await readCanonicalTabContext(tab.id);
     pageText = ctx.bodyText;
-    const domRes = await chrome.tabs.sendMessage(tab.id, { action: "EXTRACT_STRIPPED_DOM" }).catch(() => null);
+    const domRes = await chrome.tabs.sendMessage(tab.id, { action: "EXTRACT_STRIPPED_DOM" }, { frameId: 0 }).catch(() => null);
     if (domRes?.data?.interactiveElements) {
       domText = JSON.stringify(domRes.data.interactiveElements.slice(0, 120));
     }

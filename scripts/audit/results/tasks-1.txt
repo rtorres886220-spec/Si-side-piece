@@ -1,21 +1,18 @@
 
 ### fill the signup form (empty and prefilled fields), then submit
-  result: {"fullname":"Ana Silva","city":"SpringfieldPorto","country":"Portugal","date":"","qty":"13","notes":"","plan":"pro","bio":""}
-  status: COMPLETED | 3.7 s | model calls 7 (right answer needs 7) | approvals 0 | Sidekick's own time between calls: 500, 525, 532, 492, 688, 748 ms
+  result: {"fullname":"Ana Silva","city":"Porto","country":"Portugal","date":"","qty":"3","notes":"","plan":"pro","bio":""}
+  status: COMPLETED | 2.1 s | model calls 7 (right answer needs 7) | approvals 0 | Sidekick's own time between calls: 264, 270, 265, 410, 379, 255 ms
 
 ### type a delivery date
   result: date field = "2027-02-14" (want 2027-02-14)
-  status: COMPLETED | 0.8 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 642 ms
+  status: COMPLETED | 0.5 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 291 ms
 
 ### write in a rich text box (like Gmail or Slack)
-  result: box = "" (want "Hello there"); box offered to the model: false
-  status: COMPLETED | 1.3 s | model calls 4 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 354, 355, 354 ms
-  told the model: Step 1: TYPE on NONE FAILED. TYPE requires a valid live [tag_id] from INTERACTIVE ELEMENTS.
-                  Step 2: FINISH on PLAN FAILED. Cannot finish yet. Unverified step(s) remain: Step 1: "Write Hello there in the About you box". Complete and verify each step (or ASK_USER if blocked/missing info).
-                  Step 3: FINISH on PLAN FAILED. Cannot finish yet. Unverified step(s) remain: Step 1: "Write Hello there in the About you box". Complete and verify each step (or ASK_USER if blocked/missing info).
+  result: box = "Hello there" (want "Hello there"); box offered to the model: true
+  status: COMPLETED | 0.5 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 285 ms
 
 ### search from a box that already has words in it
-  result: box = "old search worblue kettleds", no search ran
-  status: RUNNING | 40.1 s | model calls 1 (right answer needs 2) | approvals 0 | Sidekick's own time between calls:  ms
+  result: searched for "blue kettle" (want "blue kettle")
+  status: COMPLETED | 0.6 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 355 ms
 
 problems [] []

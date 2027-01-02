@@ -172,6 +172,10 @@ export interface VerificationInput {
     value?: string;
     selectedValue?: string;
     selectedLabel?: string;
+    /** What kind of text box was read: "box", "rich", "tag" or "picker". */
+    kind?: string;
+    /** Why nothing could be typed. */
+    typeError?: string;
   } | null;
   usedFallback?: boolean;
   pressEnter?: boolean;
@@ -218,7 +222,26 @@ export interface DomElementLite {
 }
 
 const MAX_ATTEMPTS_PER_STEP = 2;
-const MAX_FINISH_REJECTIONS = 2;
+const MAX_FINISH_REJECTIONS = 1;
+
+/**
+ * Is the typed text what the box now holds? The whole value counts, so text added to leftover text is a mismatch.
+ * Sites may re-format it: "4155550132" becoming "(415) 555-0132" is fine.
+ */
+export function typedTextMatches(actual: string, expected: string, kind = ""): boolean {
+  const tidy = (s: string) => s.replace(/[\u00a0\u200b\ufeff]/g, " ").replace(/\s+/g, " ").trim();
+  const a = tidy(actual);
+  const e = tidy(expected);
+  if (kind === "tag" || kind === "picker") return true; // the page script checked these itself
+  if (!e) return a === "";
+  if (a === e) return true;
+  if (kind === "rich") return a.includes(e);
+  const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  if (bare(e) && bare(a) === bare(e)) return true;
+  const digits = (s: string) => s.replace(/\D/g, "");
+  if (digits(e).length >= 7 && !/\p{L}/u.test(a + e) && (digits(a).endsWith(digits(e)) || (digits(a).length >= 7 && digits(e).endsWith(digits(a))))) return true;
+  return /^[-+]?[\d.,\s]+$/.test(e) && a !== "" && Number(a.replace(/,/g, "")) === Number(e.replace(/[,\s]/g, ""));
+}
 
 const MULTI_STEP_CUE_RE =
   /\b(then|and then|after that|afterwards|next|finally|both|first|second|third|steps?|each|every|all of|fill out|complete|check out|checkout|sign up|register|submit|compare|find .+ and|search .+ and|open .+ and|go to .+ and|scroll .+ and|click .+ and|type .+ and|select .+ and)\b/i;
@@ -909,6 +932,17 @@ export function evaluatePostActionVerification(input: VerificationInput): Verifi
   if (action === "TYPE") {
     const expectedText = String(input.expectedText ?? expected?.expectedValue ?? "");
     const needle = expectedText.slice(0, 40);
+    const boxKind = cv?.kind || "";
+
+    if (cv?.typeError) {
+      return {
+        verified: false,
+        outcome: "type_failed",
+        reason: cv.typeError,
+        evidence: "",
+        failureType: /Send the value as|It needs/.test(cv.typeError) ? "WRONG_FORMAT" : "TYPE_VERIFY_FAILED",
+      };
+    }
 
     // Sensitive fields (password/card) intentionally block plaintext readback
     if (cv?.blocked) {
@@ -922,7 +956,7 @@ export function evaluatePostActionVerification(input: VerificationInput): Verifi
     }
 
     const actualVal = cv?.value !== undefined ? String(cv.value) : (post?.inputValue !== undefined ? String(post.inputValue) : null);
-    const valueMatches = actualVal !== null && (needle.length === 0 ? actualVal.length === 0 : actualVal.includes(needle));
+    const valueMatches = actualVal !== null && typedTextMatches(actualVal, expectedText, boxKind);
     const urlChanged = Boolean(pre?.url && post?.url && post.url !== pre.url);
     const domChanged = Boolean(
       (pre?.mutationVersion !== undefined && post?.mutationVersion !== undefined && post.mutationVersion > pre.mutationVersion) ||
@@ -982,7 +1016,9 @@ export function evaluatePostActionVerification(input: VerificationInput): Verifi
     return {
       verified: false,
       outcome: "text_mismatch",
-      reason: `Expected input containing "${needle}", observed "${(actualVal ?? "unreadable").slice(0, 40)}"${fallbackNote}.`,
+      reason: actualVal === null
+        ? `Typed "${needle}", but the box could not be read afterwards${fallbackNote}.`
+        : `The box should hold "${needle}" but holds "${actualVal.slice(0, 60)}"${fallbackNote}.`,
       evidence: (actualVal ?? "").slice(0, 40),
       failureType: "TEXT_MISMATCH",
     };

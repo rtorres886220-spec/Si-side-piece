@@ -1,30 +1,27 @@
 
 ### type and click inside an embedded frame (same site)
-  result: joined = undefined
-  status: PAUSED_FOR_USER | 0.4 s | model calls 1 (right answer needs 3) | approvals 0 | Sidekick's own time between calls:  ms
-  asked the user: Step 1 ("Join the newsletter as Ana") could not be verified after 2 attempts: Expected input containing "Ana", observed "unreadable" (after fallback). How should I proceed?
+  result: joined = Ana
+  status: COMPLETED | 0.7 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 270, 242 ms
 
 ### type and click inside an embedded frame (other site)
-  result: joined = undefined
-  status: PAUSED_FOR_USER | 0.4 s | model calls 1 (right answer needs 3) | approvals 0 | Sidekick's own time between calls:  ms
-  asked the user: Step 1 ("Join the newsletter as Ana") could not be verified after 2 attempts: Expected input containing "Ana", observed "unreadable" (after fallback). How should I proceed?
+  result: joined = Ana
+  status: COMPLETED | 0.7 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 265, 268 ms
 
 ### click that opens an alert
   result: see status
-  status: COMPLETED | 1.3 s | model calls 4 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 354, 355, 354 ms
+  status: COMPLETED | 0.4 s | model calls 3 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 57, 57 ms
   told the model: Step 2: FINISH on PLAN FAILED. Cannot finish yet. Unverified step(s) remain: Step 1: "Press Show alert". Complete and verify each step (or ASK_USER if blocked/missing info).
-                  Step 3: FINISH on PLAN FAILED. Cannot finish yet. Unverified step(s) remain: Step 1: "Press Show alert". Complete and verify each step (or ASK_USER if blocked/missing info).
 
 ### click that opens a yes/no dialog
   result: answer = false
-  status: COMPLETED | 0.6 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 356 ms
+  status: COMPLETED | 0.3 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 65 ms
 
 ### drag a card to another column
-  result: moved = undefined
-  status: COMPLETED | 0.9 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 722 ms
+  result: moved = 1
+  status: COMPLETED | 0.5 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 277 ms
 
 ### link that opens a new tab, then read it
   result: summary: Spade price seen: $39.00
-  status: COMPLETED | 1.2 s | model calls 3 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 354, 601 ms
+  status: COMPLETED | 0.6 s | model calls 3 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 54, 251 ms
 
 problems [] []

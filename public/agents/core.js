@@ -1320,7 +1320,10 @@
       return { ok: true, code: "OK", reason: "" };
     }
     if (actionType === "NAVIGATE" || actionType === "OPEN_TAB") {
-      if (!/^https?:\/\//i.test(String(actionArg || "").trim())) {
+      const address = String(actionArg || "").trim();
+      const bareSite = /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$/i.test(address);
+      if (bareSite) decision.actionArg = `https://${address}`;
+      else if (!/^https?:\/\//i.test(address)) {
         return { ok: false, code: "INVALID_URL", reason: `${actionType} requires an http:// or https:// URL.` };
       }
       return { ok: true, code: "OK", reason: "" };
