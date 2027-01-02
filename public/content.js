@@ -19,6 +19,14 @@
     window.__SIDEKICK_CONTENT_INITIALIZED__ = true;
   }
 
+  // When the page last received a click, so Sidekick never repeats one that arrived
+  let lastClickAt = 0;
+  const noteClick = () => { lastClickAt = Date.now(); };
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("pointerdown", noteClick, true);
+    window.addEventListener("click", noteClick, true);
+  }
+
   // Message Dispatcher
   const messageHandler = (message, sender, sendResponse) => {
     const isTopFrame = typeof window !== "undefined" && window.top === window.self;
@@ -26,6 +34,11 @@
     // Immediate System Doctor PING responder
     if (message.action === "PING" || message.type === "PING") {
       sendResponse({ status: "PONG", version: "1.2.0", timestamp: Date.now() });
+      return false;
+    }
+
+    if (message.action === "CLICK_ARRIVED_SINCE") {
+      sendResponse({ success: true, arrived: lastClickAt >= Number(message.since || 0) });
       return false;
     }
 
@@ -195,7 +208,8 @@
               found = {
                 selector: `[data-sidekick-id="${sid}"]`,
                 label: sanitizeString(label || "Next").slice(0, 60),
-                href: el.tagName.toLowerCase() === "a" ? sanitizeUrl(el.href || "") : "",
+                // A link whose address would be altered by redaction is clicked instead of opened
+                href: el.tagName.toLowerCase() === "a" && sanitizeUrl(el.href) === el.href ? el.href : "",
                 x: Math.round(r.left + r.width / 2),
                 y: Math.round(r.top + r.height / 2)
               };
@@ -1696,6 +1710,8 @@
   if (typeof window !== "undefined") {
     window.__SIDEKICK_CLEANUP__ = () => {
       teardownMutationTracking();
+      window.removeEventListener("pointerdown", noteClick, true);
+      window.removeEventListener("click", noteClick, true);
       cleanupSidekickOverlays(false);
     };
   }

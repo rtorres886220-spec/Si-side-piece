@@ -28,7 +28,9 @@
     "test:plan": "npx --yes tsx --test scripts/test-plan-verify-loop.ts",
     "test:models": "npx --yes tsx --test scripts/test-free-tier-models.ts",
     "test:security": "npx --yes tsx --test scripts/test-security-gates.ts",
-    "test": "npm run test:security && npm run test:models && npm run test:plan && npm run test:chromebook && npm run test:pipeline && npm run test:capabilities && npm run test:lab && npm run test:doctor && npm run test:apikey && npm run test:grounding && npm run test:benchmark && npm run test:tokens && npm run test:scope && npm run test:pack"
+    "test:regressions": "npx --yes tsx --test scripts/test-audit-regressions.ts",
+    "test:bugs": "npx --yes tsx --test scripts/test-automation-bugs.ts",
+    "test": "npm run test:security && npm run test:bugs && npm run test:regressions && npm run test:models && npm run test:plan && npm run test:chromebook && npm run test:pipeline && npm run test:capabilities && npm run test:lab && npm run test:doctor && npm run test:apikey && npm run test:grounding && npm run test:benchmark && npm run test:tokens && npm run test:scope && npm run test:audit && npm run test:red-team && npm run test:pack"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",
@@ -52,7 +54,7 @@
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.0",
     "jsdom": "^30.1.2",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2"

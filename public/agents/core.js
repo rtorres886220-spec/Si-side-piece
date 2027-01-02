@@ -841,14 +841,33 @@
     return LOCKED_MODEL;
   }
 
+  /** Expects a hostname already normalised by URL(), which also converts forms like 0x7f.1 to 127.0.0.1. */
+  function isPrivateHost(rawHost) {
+    const host = String(rawHost || "").toLowerCase().replace(/\.$/, "");
+    if (host.startsWith("[")) {
+      // Only ordinary public IPv6 (2000::/3) is allowed. That excludes loopback, local, and IPv4-mapped addresses.
+      return !/^\[[23][0-9a-f]{3}:/.test(host) || /^\[2002:/.test(host) || /^\[2001:(0:|:|db8:)/.test(host);
+    }
+    const v4 = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+    if (v4) {
+      const [a, b, c] = v4.slice(1).map(Number);
+      return a === 0 || a === 10 || a === 127 || a >= 224
+        || (a === 100 && b >= 64 && b <= 127)
+        || (a === 169 && b === 254)
+        || (a === 172 && b >= 16 && b <= 31)
+        || (a === 192 && (b === 168 || (b === 0 && c === 0)))
+        || (a === 198 && (b === 18 || b === 19));
+    }
+    return !host.includes(".") || /\.(localhost|local|internal|intranet|lan|home|corp|home\.arpa)$/.test(host);
+  }
+
   function isSafeHttpUrl(urlStr) {
     try {
       const parsed = new URL(String(urlStr || "").trim());
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
       const host = parsed.hostname.toLowerCase();
       if (!host) return false;
-      if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]" || host === "0.0.0.0" || host === "169.254.169.254") return false;
-      if (/^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) || /^169\.254\./.test(host)) return false;
+      if (isPrivateHost(host)) return false;
       return true;
     } catch {
       return false;

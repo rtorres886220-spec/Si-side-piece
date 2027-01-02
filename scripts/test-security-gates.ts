@@ -9,73 +9,7 @@ import http from "node:http";
 import { spawn, type ChildProcess } from "node:child_process";
 import WebSocket from "ws";
 
-// ---------------------------------------------------------------- background worker
-function loadWorker() {
-  const world: any = {
-    url: "https://shop.example/checkout",
-    point: null,
-    focus: { kind: "none" },
-    candidates: [],
-    store: {} as Record<string, any>,
-    cdp: [] as string[],
-    listeners: [] as any[],
-  };
-  const noopEvent = { addListener() {}, removeListener() {} };
-  const pick = (keys: any) => Object.fromEntries((Array.isArray(keys) ? keys : [keys]).filter((k) => k in world.store).map((k) => [k, world.store[k]]));
-  const area = { get: async (k: any) => pick(k), set: async (v: any) => void Object.assign(world.store, v), remove: async () => {} };
-  const reply = (msg: any) => {
-    if (msg.action === "inspectPoint") return { success: true, element: world.point };
-    if (msg.action === "inspectFocus") return { success: true, element: world.focus };
-    if (msg.action === "CAPTURE_FINGERPRINTS") return { success: true, candidates: world.candidates };
-    if (msg.action === "GET_ELEMENT_COORDINATES") return { success: true, x: 10, y: 10 };
-    return { success: true };
-  };
-  const known: any = {
-    runtime: { id: "x", getURL: (p: string) => `chrome-extension://x/${p}`, onMessage: { addListener: (f: any) => world.listeners.push(f) }, onConnect: noopEvent, onInstalled: noopEvent, onStartup: noopEvent, lastError: undefined, sendMessage: async () => {} },
-    storage: { local: area, session: area, sync: area, onChanged: noopEvent },
-    tabs: {
-      get: async (id: number) => ({ id, url: world.url, title: "Shop", groupId: -1 }),
-      query: async () => [{ id: 1, url: world.url, title: "Shop" }],
-      sendMessage: (_id: number, msg: any, ...rest: any[]) => {
-        const cb = rest.find((r) => typeof r === "function");
-        return cb ? void setTimeout(() => cb(reply(msg)), 0) : Promise.resolve(reply(msg));
-      },
-      onUpdated: noopEvent, onRemoved: noopEvent, onActivated: noopEvent,
-    },
-    debugger: {
-      attach: async () => {}, detach: async () => {}, onDetach: noopEvent, onEvent: noopEvent,
-      sendCommand: (_t: any, method: string, params: any, cb?: any) => {
-        world.cdp.push(params?.type ? `${method}:${params.type}` : method);
-        return cb ? void cb({}) : Promise.resolve({});
-      },
-    },
-  };
-  // Any chrome API the worker touches at load time but these tests do not care about
-  const stub = (): any => new Proxy(function () {}, { get: (_t, k) => (k === "then" ? undefined : stub()), apply: () => Promise.resolve(undefined) });
-  const chrome = new Proxy(known, { get: (t, k) => (k in t ? t[k as string] : stub()) });
-  const ctx: any = vm.createContext({ chrome, console: { ...console, debug() {}, log() {}, warn() {} }, setTimeout, clearTimeout, setInterval: (f: any, ms: number) => setInterval(f, ms).unref(), clearInterval, URL, AbortController, AbortSignal, DOMException, TextDecoder, TextEncoder, crypto: globalThis.crypto, fetch: async () => { throw new Error("offline"); }, performance });
-  ctx.self = ctx;
-  ctx.globalThis = ctx;
-  const load = (f: string) => vm.runInContext(fs.readFileSync(path.resolve("public", f), "utf8"), ctx, { filename: f });
-  ctx.importScripts = (...files: string[]) => files.forEach(load);
-  load("background.js");
-  const engine = vm.runInContext("activeAgentEngine", ctx);
-  engine.persistState = async () => {};
-  const gate = async (action: any, scanned: Record<string, any> = {}) => {
-    engine.tabId = 1;
-    engine.runId = 1;
-    engine.state.status = "RUNNING";
-    engine.state.pendingApproval = null;
-    engine.lastDomElements = new Map(Object.entries(scanned));
-    const targeted = ["CLICK", "TYPE"].includes(action.actionType) && action.targetId;
-    return targeted
-      ? (await engine.gateAtPoint(action, { coords: { x: 10, y: 10 }, scannedMeta: scanned[action.targetId], targetId: action.targetId, domData: {}, myRunId: 1 })).waiting
-      : engine.gateAction(action, {}, 1, undefined);
-  };
-  const send = (msg: any, url = "chrome-extension://x/sidepanel.html") =>
-    new Promise<any>((resolve) => world.listeners.forEach((f: any) => f(msg, { id: "x", url }, resolve)));
-  return { world, engine, gate, send };
-}
+import { loadWorker } from "./worker-harness";
 
 const button = (text: string, extra = {}) => ({ kind: "element", tag: "button", role: "button", text, isButton: true, ...extra });
 const field = (extra = {}) => ({ kind: "element", tag: "input", role: "input", text: "", isInput: true, ...extra });

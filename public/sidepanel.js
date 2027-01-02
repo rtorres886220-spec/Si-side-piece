@@ -307,6 +307,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
 
   // Safety Gate Modal Elements
   const safetyModal = document.getElementById("safetyModal");
+  let activePendingJsDialog = null;
   const safetyStepBadge = document.getElementById("safetyStepBadge");
   const safetyActionDesc = document.getElementById("safetyActionDesc");
   const approveActionBtn = document.getElementById("approveActionBtn");
@@ -551,7 +552,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     if (isActive || isPausedForUser) {
       if (emptyState) emptyState.classList.add("hidden");
       if (emergencyStopBtn) emergencyStopBtn.classList.toggle("hidden", !isActive);
-      if (resumePausedBtn) resumePausedBtn.classList.toggle("hidden", !isPausedForUser);
+      if (resumePausedBtn) resumePausedBtn.classList.toggle("hidden", !isPausedForUser || Boolean(state.pendingDialog));
       setSendBusy(isActive);
     } else {
       if (emergencyStopBtn) emergencyStopBtn.classList.add("hidden");
@@ -596,7 +597,10 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     }
 
     // Consequential Safety Gate Modal (rich real-target details)
-    if (safetyModal) {
+    if (state.pendingDialog) activePendingJsDialog = state.pendingDialog; // the panel may have opened after the popup
+    if (activePendingJsDialog) {
+      renderPageDialog();
+    } else if (safetyModal) {
       if (isWaitingApproval && state.pendingApproval) {
         safetyModal.classList.remove("hidden");
         if (safetyStepBadge) safetyStepBadge.textContent = `Step ${state.currentStep || 1}`;
@@ -1326,19 +1330,35 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     chrome.runtime.sendMessage({ type: "STOP_AGENT_LOOP" }, (res) => {
       if (res?.state) renderAgentState(res.state);
     });
-    showToast("Autonomous loop stopped");
+    showToast("Automation stopped");
   }
 
   if (emergencyStopBtn) emergencyStopBtn.addEventListener("click", stopAgentLoop);
 
   // Consequential Approval & JS Dialog Actions
+  function renderPageDialog() {
+    if (!safetyModal || !activePendingJsDialog) return;
+    if (safetyActionDesc) safetyActionDesc.textContent = `The page is asking: "${activePendingJsDialog.message}"`;
+    if (safetyStepBadge) safetyStepBadge.textContent = "Popup";
+    if (approveActionBtn) approveActionBtn.textContent = "Accept (OK)";
+    if (denyActionBtn) denyActionBtn.textContent = "Dismiss (Cancel)";
+    safetyModal.classList.remove("hidden");
+  }
+
+  function closePageDialog() {
+    if (!activePendingJsDialog) return;
+    activePendingJsDialog = null;
+    if (approveActionBtn) approveActionBtn.textContent = "Approve & Execute";
+    if (denyActionBtn) denyActionBtn.textContent = "Deny Action";
+    safetyModal?.classList.add("hidden");
+    // An approval may have been waiting underneath
+    if (currentAgentState) renderAgentState({ ...currentAgentState, pendingDialog: null });
+  }
+
   if (approveActionBtn) {
     approveActionBtn.addEventListener("click", () => {
       if (activePendingJsDialog) {
-        chrome.runtime.sendMessage({ type: "RESPOND_TO_DIALOG", tabId: activePendingJsDialog.tabId, accept: true }, () => {
-          activePendingJsDialog = null;
-          safetyModal?.classList.add("hidden");
-        });
+        chrome.runtime.sendMessage({ type: "RESPOND_TO_DIALOG", tabId: activePendingJsDialog.tabId, accept: true }, closePageDialog);
         return;
       }
       chrome.runtime.sendMessage({ type: "APPROVE_CONSEQUENTIAL_ACTION" });
@@ -1348,10 +1368,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
   if (denyActionBtn) {
     denyActionBtn.addEventListener("click", () => {
       if (activePendingJsDialog) {
-        chrome.runtime.sendMessage({ type: "RESPOND_TO_DIALOG", tabId: activePendingJsDialog.tabId, accept: false }, () => {
-          activePendingJsDialog = null;
-          safetyModal?.classList.add("hidden");
-        });
+        chrome.runtime.sendMessage({ type: "RESPOND_TO_DIALOG", tabId: activePendingJsDialog.tabId, accept: false }, closePageDialog);
         return;
       }
       chrome.runtime.sendMessage({ type: "DENY_CONSEQUENTIAL_ACTION" });
@@ -2428,22 +2445,9 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       }
       if (msg.type === "JS_DIALOG_OPENING" && msg.dialog) {
         activePendingJsDialog = msg.dialog;
-        if (safetyModal && safetyActionDesc) {
-          safetyActionDesc.textContent = `Browser ${msg.dialog.type} dialog: "${msg.dialog.message}"`;
-          if (safetyStepBadge) safetyStepBadge.textContent = "JS Dialog";
-          if (approveActionBtn) approveActionBtn.textContent = "Accept (OK)";
-          if (denyActionBtn) denyActionBtn.textContent = "Dismiss (Cancel)";
-          safetyModal.classList.remove("hidden");
-        }
+        renderPageDialog();
       }
-      if (msg.type === "JS_DIALOG_CLOSED") {
-        activePendingJsDialog = null;
-        if (safetyModal && safetyStepBadge?.textContent === "JS Dialog") {
-          safetyModal.classList.add("hidden");
-          if (approveActionBtn) approveActionBtn.textContent = "Approve & Execute";
-          if (denyActionBtn) denyActionBtn.textContent = "Deny Action";
-        }
-      }
+      if (msg.type === "JS_DIALOG_CLOSED") closePageDialog();
       if (msg.type === "EXTERNAL_PROMPT" && msg.prompt) {
         promptInput.value = msg.prompt;
         chatForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
@@ -2693,7 +2697,6 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
   // ==========================================================================
   // 7. v1.2.0 CAPABILITIES: STREAMING, EXPORTS, TTS/STT, DOCS, WORKFLOWS & COMMANDS
   // ==========================================================================
-  let activePendingJsDialog = null;
   let activeAttachment = null;
   let activeSpeechRecognition = null;
 
@@ -2841,7 +2844,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     });
   }
 
-  function runStreamingAnswer({ prompt, systemInstruction = "", screenshotDataUrl, verifyWeb = false }) {
+  function runStreamingAnswer({ prompt, systemInstruction = "", screenshotDataUrl, verifyWeb = false, allowFlaggedContent }) {
     if (!chrome?.runtime?.connect) {
       appendAssistantMessage("Streaming port unavailable in this preview context.", `str_err_${Date.now()}`, true);
       return;
@@ -2880,11 +2883,21 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
         isLocalRequestBusy = false;
         setSendBusy(false);
         row.remove();
-        appendAssistantMessage(`Error: ${m.error || "Streaming failed"}`, msgId, true);
+        if (m.flaggedContent) {
+          const title = "Hidden instructions found";
+          const removeCard = () => messagesList.querySelector(`[data-diag-title="${title}"]`)?.remove();
+          removeCard();
+          appendDiagnosticCard(title, m.error, "Answer anyway", () => {
+            removeCard();
+            runStreamingAnswer({ prompt, systemInstruction, screenshotDataUrl, verifyWeb, allowFlaggedContent: m.flaggedContent });
+          }, true);
+        } else {
+          appendAssistantMessage(`Error: ${m.error || "Streaming failed"}`, msgId, true);
+        }
         try { port.disconnect(); } catch {}
       }
     });
-    port.postMessage({ type: "START_STREAM", requestId, prompt, systemInstruction, screenshotDataUrl, verifyWeb });
+    port.postMessage({ type: "START_STREAM", requestId, prompt, systemInstruction, screenshotDataUrl, verifyWeb, allowFlaggedContent });
   }
 
   // Composer Attachment + Drag & Drop
@@ -3214,7 +3227,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
   if (syncPushBtn) {
     syncPushBtn.addEventListener("click", () => {
       chrome.runtime.sendMessage({ type: "SYNC_SETTINGS", direction: "push" }, (res) => {
-        showToast(res?.success ? `Synced ${(res.keys || []).length} preference keys (no API keys).` : (res?.error || "Sync failed"));
+        showToast(res?.success ? `Synced ${(res.keys || []).length} preference keys (no API keys).${res.skipped?.length ? ` Too large to sync: ${res.skipped.map((k) => k.replace("sidekick", "")).join(", ")}.` : ""}` : (res?.error || "Sync failed"));
       });
     });
   }
@@ -3561,7 +3574,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       showToast(`Extracting up to ${maxPages} pages…`);
       chrome.runtime.sendMessage({ type: "RUN_PAGINATION_EXTRACT", tabId: tab.id, maxPages }, (res) => {
         if (!res?.success) return appendAssistantMessage(`Pagination failed: ${res?.error}`, `pg_${Date.now()}`, true);
-        appendAssistantMessage(`Crawled ${res.pagesVisited} page(s) and extracted ${(res.rows || []).length} deduplicated row(s).`, `pg_${Date.now()}`);
+        appendAssistantMessage(`${res.stopped ? "Stopped early. " : ""}Crawled ${res.pagesVisited} page(s) and extracted ${(res.rows || []).length} deduplicated row(s).`, `pg_${Date.now()}`);
         if (res.csv) downloadTextFile(`paginated-${Date.now()}.csv`, res.csv, "text/csv;charset=utf-8");
       });
       return true;
