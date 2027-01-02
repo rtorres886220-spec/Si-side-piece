@@ -1,0 +1,18 @@
+
+### fill the signup form (empty and prefilled fields), then submit
+  result: {"fullname":"Ana Silva","city":"Porto","country":"Portugal","date":"","qty":"3","notes":"","plan":"pro","bio":""}
+  status: COMPLETED | 2.2 s | model calls 7 (right answer needs 7) | approvals 1 | Sidekick's own time between calls: 261, 262, 266, 403, 380, 226 ms
+
+### type a delivery date
+  result: date field = "2027-02-14" (want 2027-02-14)
+  status: COMPLETED | 0.5 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 274 ms
+
+### write in a rich text box (like Gmail or Slack)
+  result: box = "Hello there" (want "Hello there"); box offered to the model: true
+  status: COMPLETED | 0.5 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 278 ms
+
+### search from a box that already has words in it
+  result: searched for "blue kettle" (want "blue kettle")
+  status: COMPLETED | 0.7 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 453 ms
+
+problems [] []

@@ -1,0 +1,12 @@
+keys Chrome assigned: _execute_action: Ctrl+Shift+Space, emergency-stop: Alt+Shift+K, quick-summarize: Alt+Shift+S
+
+Alt+Shift+S (summarize): panel opened after 26 ms, model calls ["summarize"]
+address bar, "si" then a question: panel opened after 24 ms, model calls ["answer"]
+panel closes with its key: true
+Ctrl+Shift+Space: panel opened after 27 ms, usable after 90 ms, cursor already in the box: true
+   questions in the chat after opening it again: ["/summarize","what does it cost"]
+Alt+Shift+S with the panel already open: model calls ["summarize"]
+
+microphone button, first use: messages ["Allow the microphone in the tab that just opened. You only do this once."], recording false, permission prompt (Chrome showed no question)
+
+right click on a word > Sidekick > Ask: panel opened after 24 ms, model calls ["answer"]

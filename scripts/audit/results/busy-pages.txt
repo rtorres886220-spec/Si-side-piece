@@ -1,0 +1,9 @@
+page busy for 15 s: answer after 8.7 s
+page showing an alert: answer after 8.7 s: Reply to "what is the code on this page?". Title seen: Alert page. Price seen: none.
+   after pressing stop: ["Reply to \"what is the code on this page?\". Title seen: Alert page. Price seen: none."] busy: false
+new tab page: question -> Reply to "what is the capital of France?". Title seen: . Price seen: none. (calls 1)
+   task -> Doctor Diagnostic Agent Paused Security Exception: This is a blank new tab. Navigate to any website to begin. Run System Doctor Open Doctor
+extensions page: question -> Reply to "what is the capital of France?". Title seen: . Price seen: none. (calls 1)
+   task -> Doctor Diagnostic Agent Paused Security Exception: You are on chrome://extensions. Open a regular website (e.g. Wikipedia) to use Sidekick. Run System Doctor Open Doctor
+blank page: question -> Reply to "what is the capital of France?". Title seen: . Price seen: none. (calls 1)
+   task -> Doctor Diagnostic Agent Paused Security Exception: This is a blank new tab. Navigate to any website to begin. Run System Doctor Open Doctor

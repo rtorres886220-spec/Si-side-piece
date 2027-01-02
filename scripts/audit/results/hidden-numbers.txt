@@ -1,0 +1,36 @@
+
+## secret keys: each line should be hidden
+   Title: Keys
+   URL: http://shop.test:46799/keys
+   # Keys
+   Anthropic [REDACTED_SECRET_KEY]
+   Stripe [REDACTED_SECRET_KEY]
+   OpenAI [REDACTED_SECRET_KEY]
+   Slack [REDACTED_SLACK_TOKEN]
+   Private key [REDACTED_PRIVATE_KEY]
+   Password: [REDACTED_PASSWORD]
+   2FA code: [REDACTED_CODE]
+
+## ordinary numbers: nothing should be hidden
+   Title: Numbers
+   URL: http://shop.test:46799/numbers
+   # Spec sheet
+   Screen widths 320 480 1024 and 1280 are supported.
+   Build 100.20.3000 shipped on 2026-11-04.
+   Order number 482913377 is ready. ISBN 978-0-306-40615-7.
+   Tracking 9400 1000 0000 0000 0000 00.
+   Parts 212 555 2019 and 212-555-2019 are in stock.
+   [Table: tbl-1]
+   | Model | Watts | Cores | Points |
+   | A1 | 125 | 16 | 2950 |
+   | B2 | 253 | 240 | 3120 |
+   [End Table: tbl-1]
+   Sales were 120 45 2024 in the old report.
+
+## a plumber's contact page: what the model sees
+   Title: Oakwood Plumbing
+   URL: http://shop.test:46799/contact
+   # Oakwood Plumbing
+   Call us: (415) 555-0132. Email: hello@oakwoodplumbing.test. Open 8 to 5.
+   Email us Call now
+   is the model told what [REDACTED…] means?  - [REDACTED_

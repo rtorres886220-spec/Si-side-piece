@@ -1,0 +1,14 @@
+alert: after 0.4 s status PAUSED_FOR_USER; asks: The page is asking: "Session expired". Answer it to continue.; dialog waiting true; error -
+   buttons offered: ["Accept (OK)","Dismiss (Cancel)"]
+   after accepting: {"success":true,"result":{"handled":true,"accept":true}}; page answer undefined; status COMPLETED
+yes/no dialog: after 0.4 s status PAUSED_FOR_USER; asks: The page is asking: "Leave the list?". Answer it to continue.; dialog waiting true; error -
+   buttons offered: ["Accept (OK)","Dismiss (Cancel)"]
+   after accepting: {"success":true,"result":{"handled":true,"accept":true}}; page answer true; status COMPLETED
+typing in an embedded frame (same site): box now holds "Ana", status COMPLETED: 
+   clicking in it: joined = Bo, status COMPLETED
+typing in an embedded frame (other site): box now holds "Ana", status COMPLETED: 
+   clicking in it: joined = Bo, status COMPLETED
+drag a card (browser drag and drop): moved = 1, status COMPLETED ""
+drag with plain mouse events: moved = 1, status COMPLETED
+control: the same drag done by Playwright: moved = 1
+problems [] []

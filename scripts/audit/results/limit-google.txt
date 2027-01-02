@@ -1,0 +1,2 @@
+Gemini asked for a 7 s wait. Sidekick tried again after 8.0 s. Answer after 8.1 s: Reply to "what does the rake cost?". Title seen: Garden tools shop. Price seen: 
+shown to the user while waiting: ["Waiting for Google's limit, 8 s…","Waiting for Google's limit, 7 s…","Waiting for Google's limit, 6 s…","Waiting for Google's limit, 5 s…","Waiting for Google's limit, 4 s…","Waiting for Google's limit, 3 s…","Waiting for Google's limit, 2 s…","Waiting for Google's limit, 1 s…"]

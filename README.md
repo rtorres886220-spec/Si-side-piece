@@ -31,6 +31,18 @@ Enterprise-grade browser companion with Just-In-Time (JIT) CDP hardware automati
 - **Chrome Protected Pages**: Chrome strictly prohibits all extensions from automating internal pages like `chrome://extensions`, `chrome://settings`, or the Chrome Web Store. Navigate to any regular website (e.g., Wikipedia, GitHub, news) to activate Sidekick.
 - **Chromebook Apps**: Sidekick controls Chrome browser tabs. It cannot interact with separate Android apps from Google Play or Linux Crostini desktop apps.
 
+## Updating
+
+1. Download and extract the new `sidekick-extension.zip` over the old folder.
+2. Press the reload button on Sidekick's card at `chrome://extensions`. Settings and chats stay.
+3. Open `chrome://extensions/shortcuts` and check that **Emergency stop** has the key Alt+Shift+K. Chrome does not change keys of an extension you already have.
+
+## Good to know
+
+- **Stop a task:** Esc (on the page or in Sidekick), the Stop button, or Alt+Shift+K from any window.
+- **What Gemini sees:** the page's text, frames and PDFs included, with phone numbers and email addresses. Passwords, login codes, card, bank and social security numbers and API keys are hidden.
+- **Asks first:** buttons that buy, book, send, delete or sign you up, in the main European languages, Chinese, Japanese and Korean, and buttons without a name.
+
 ## 🔒 Running the optional server
 
 The server spends your own `GEMINI_API_KEY`, so it only answers callers it can trust:

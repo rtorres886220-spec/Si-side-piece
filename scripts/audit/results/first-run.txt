@@ -1,0 +1,13 @@
+first screen: S uper I ntelligence Si · 0 tabs + New Tab No Gemini API key is configured in Sidekick settings. Configure API Key Doctor Sidekick chat A little clarity A new perspective Where would you like to begin? FIRST-TIME SETUP Welcome to Sidekick Connect your free Gemini API key to start summarizing pages, verifying claims, and dispatching automation. Connect Key Get a free key in Google AI Studio ↗ Engineered for Agentic In
+question with no key: Doctor Diagnostic Gemini API Key Missing Gemini API Key is not configured. Please open Sidekick Settings (or Doctor) and enter your Google AI Studio API key. Configure API Key Open Doctor
+paste nonsense: {"toast":"Gemini key verified & connected!","card":false}
+paste a key Google refuses: {"toast":"","card":false}
+paste a good key: {"toast":"Gemini key verified & connected!","card":false}
+question after setup: Reply to "what is this page?". Title seen: Garden tools shop. Price seen: none.
+run a recipe with {{target}}: [] | box:  | toast: Recipe saved
+watch clock page: nothing changed on purpose -> clock page 5m No change · Jan 2, 05:12 AM Check Now Delete | toast: Watcher scheduled / No change
+   after "sold out" became "TICKETS AVAILABLE" -> clock page 5m Now says: "Status: TICKETS AVAILABLE" · Jan 2, 05:12 AM Check Now Delete | toast: Watcher changed: clock page / Now says: "Status: TICKETS AVAILABLE"
+watch script page: nothing changed on purpose -> script page 5m No change · Jan 2, 05:12 AM Check Now Delete | toast: Watcher scheduled / No change
+   after "sold out" became "TICKETS AVAILABLE" -> script page 5m Now says: "Status: TICKETS AVAILABLE (drawn by script)" · Jan 2, 05:12 AM Check Now Delete | toast: Watcher changed: script page / Now says: "Status: TICKETS AVAILABLE (drawn by script)"
+desktop notifications showing: 1
+problems ["panel console: Failed to load resource: the server responded with a status of 400 (Bad Request)"] []

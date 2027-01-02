@@ -1,0 +1,17 @@
+{"cmd":"hello","page":"/","secs":0.1,"calls":"","newReplies":["Ready. Ask a question about this tab, summarize it, audit fees with /sludge-audit, or give me a task to automate on the page."],"toasts":[],"downloads":[],"open":[],"agent":"","check":""}
+{"cmd":"/summarize","page":"/article","secs":0.1,"calls":"summarize","newReplies":["A short overview of the page.First point"],"toasts":[],"downloads":[],"open":[],"agent":"","check":""}
+{"cmd":"/summarize tldr","page":"","secs":0.1,"calls":"summarize","newReplies":["A short overview of the page.First point"],"toasts":[],"downloads":[],"open":[],"agent":"","check":""}
+{"cmd":"/summarize deep","page":"","secs":0.1,"calls":"summarize","newReplies":["A short overview of the page.First point"],"toasts":[],"downloads":[],"open":[],"agent":"","check":""}
+{"cmd":"/cite the cost of the spade","page":"/","secs":0.1,"calls":"answer","newReplies":["Reply to \"Provide verbatim supporting quotes from this page for: the cost of the spade\". Title seen: Garden tools shop. Price seen: none."],"toasts":[],"downloads":[],"open":[],"agent":"","check":""}
+{"cmd":"/explain shipping","page":"","secs":0.1,"calls":"answer","newReplies":["Reply to \"Explain this clearly in plain English with zero jargon: shipping\". Title seen: Garden tools shop. Price seen: none."],"toasts":[],"downloads":[],"open":[],"agent":"","check":""}
+{"cmd":"/actions","page":"","secs":0.3,"calls":"plan,agent,agent","newReplies":["Done."],"toasts":[],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
+{"cmd":"/copy","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["Copied last reply"],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
+{"cmd":"/copy last","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["Copied last reply"],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
+{"cmd":"/copy all","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["Copied the whole chat"],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
+{"cmd":"/copy md","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["Copied the whole chat"],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
+{"cmd":"/copy json","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["Exported sidekick-chat-1798866724561.json"],"downloads":["sidekick-chat-1798866724561.json"],"open":[],"agent":"COMPLETED","check":""}
+{"cmd":"/copy csv","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["No HTML tables found on this page."],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
+{"cmd":"/help","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":[],"downloads":[],"open":["helpModal"],"agent":"COMPLETED","check":""}
+{"cmd":"/notacommand","page":"","secs":0.1,"calls":"answer","newReplies":["Reply to \"/notacommand\". Title seen: Garden tools shop. Price seen: none."],"toasts":[],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
+{"cmd":"/clear","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["Fresh session started"],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
+PROBLEMS tier1 [] []

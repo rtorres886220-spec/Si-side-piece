@@ -1,8 +1,26 @@
-# STATUS: security fixes (2027-01-01), dead code removal and bug fixes, answer quality (2027-01-02)
+# STATUS: security fixes (2027-01-01), dead code removal and bug fixes, answer quality, full test and its fixes (2027-01-02)
 
 Locks not loaded (no DECISIONS.md or DESIGN_SPEC.md in repo).
 
 ## PROVEN
+
+### Full test of the extension, and the fixes (2027-01-02)
+Before and after, per problem, with the test that shows it: `docs/AUDIT_2027-01-02.md`. Reproduce with `scripts/audit/run.sh all` (61 tests in real Chrome 159, about 12 minutes here). Raw output: `scripts/audit/results/`.
+
+- All 17 ranked problems and the smaller issues are fixed in the packed extension and the server.
+- Project tests: 138 pass, 0 fail, 1 skipped (needs a key), plus 50 of 50 packaging checks. `npm run test:fixes` is new: 11 tests for these fixes. `tsc` and build clean.
+- Three audit tests were corrected after the full run because the test was outdated, then run again: `tasks-3`, `screen-fix-ideas`, `screen-shortcuts`.
+
+Behaviour that changed on purpose:
+- Phone numbers and email addresses on pages now reach Gemini (the owner's decision). The privacy page and manual say so.
+- Typing replaces what a box held. In message and document editors it adds.
+- Stop key is Alt+Shift+K. Chrome may keep the old setting after an update: check chrome://extensions/shortcuts.
+- Many more buttons ask first, and more banks and wallets are blocked.
+- New permission `unlimitedStorage`. The microphone asks once, in a tab.
+- Watchers open pages that are drawn by scripts in a muted background tab for a few seconds per check.
+- The profile goes along with questions and tasks.
+
+### Security fixes
 Reproduce with `npx tsx --test scripts/test-security-gates.ts` (17 tests: runs the real background worker against a stubbed Chrome API, and the real server). The approval cases were also replayed in Chromium with the built extension zip.
 
 - Every agent action and macro step goes through one approval check (`assessActionRisk` in public/agents/core.js). Double-click, right-click, drag, click by position, Enter/Space, dropdowns, accepting dialogs and closing the user's tabs are now covered.
@@ -18,7 +36,7 @@ Reproduce with `npx tsx --test scripts/test-security-gates.ts` (17 tests: runs t
 17 test scripts exit 0. eval-flash-lite-live was not run (needs a key). tsc and build clean.
 
 ### Answer quality
-Reproduce with `npm run test:answers` (11 tests on the real background worker). Items marked * were also compared in Chromium, old build against new, with a stand-in model server.
+Reproduce with `npm run test:answers` (12 tests on the real background worker). Items marked * were also compared in Chromium, old build against new, with a stand-in model server.
 
 - * Questions reach the answer model. Before, the page reader was called with its arguments swapped, crashed every time, and all 15 test questions fell through to the click agent. That agent ran on minimal thinking and was told each question was a step that must change the page.
 - * The model gets the conversation so far, so follow-ups work. Before, every message was sent alone.
@@ -30,6 +48,7 @@ Reproduce with `npm run test:answers` (11 tests on the real background worker). 
 - Cut-off, blocked and empty replies are shown as errors. Before, they could appear as an answer.
 - `/cite`, `/factcheck`, `/explain` and `/verify` now get the page text.
 - The hidden-text firewall, pinned notes and Lab exclusions apply to answers too.
+- * Estimates (2027-01-02, from a user's chat): "what would this site cost to build?" got "The page does not contain this answer" and a wide range three times. The cause was our own rule telling the model to say that. The rules now separate facts on the page from judgment, ask for one figure with its parts, and ask for deeper work when the user objects. The model also gets how the site is built (tools, sections, 3D, forms, linked pages) and a screenshot. On the real site from that chat the page text is only 226 characters, so image descriptions, control labels and CSS 3D are sent too. Only the visible screen is captured, not the whole scroll. Replayed in Chromium: all three messages send this, in one model call each. What real Gemini then answers is UNPROVEN.
 - Old settings asserted in 4 test files were updated to the new ones. No test was removed.
 
 ### Dead code removal
@@ -55,6 +74,9 @@ Reproduce with `npm run test:bugs` (14 tests on the real background worker). Ite
 - `npm test` now includes the audit, red-team and regression scripts. All 18 scripts exit 0 when run one by one.
 
 ## UNPROVEN
+- How much faster real answers feel now that text appears as it is written: depends on how long Gemini thinks first.
+- Shortcut keys and side panel behaviour on Windows, Mac and Chromebook: tested on Linux only.
+- Microphone and live voice with real speech.
 - How good real Gemini answers are after this change: `GEMINI_API_KEY=... npm run eval:answers` asks 10 questions and prints the answers.
 - Conversation history through a hosted server with real Gemini (only the request was checked).
 - Very slow answers (over 30 s) in Chrome when a server proxy is used.
@@ -64,18 +86,20 @@ Reproduce with `npm run test:bugs` (14 tests on the real background worker). Ite
 - Live voice after sign-in, against real Gemini.
 
 ## BLOCKED
-- Live Gemini behaviour: no API key here. Run `npm run eval:answers` and scripts/eval-flash-lite-live.ts where GEMINI_API_KEY is set.
+- Live Gemini behaviour and speed: no API key here. All timings are Sidekick's own time. Run `npm run eval:answers` and scripts/eval-flash-lite-live.ts where GEMINI_API_KEY is set.
 
 ## FAKE
-- Test keys and tokens in scripts/ are placeholders.
+- Test keys and tokens in scripts/ are placeholders. The pages, people, keys and the stand-in for Gemini in scripts/audit/ are invented.
 
 ## STILL OPEN
-- Macros cannot replay steps that open, switch or close tabs, or answer popups. They stop with a message saying so.
-- `.aistudio/` and the reports in docs/ are left for the owner to decide.
+- Small leftovers are listed under "Still not perfect" in `docs/AUDIT_2027-01-02.md`.
+- Macros cannot replay steps in frames, steps that open, switch or close tabs, or answer popups. They stop with a message saying so.
+- `.aistudio/` and the older reports in docs/ are left for the owner to decide.
 
 ## LOCKS TOUCHED
 None.
 
 ## NEXT ACTION
+Update the extension in Chrome, check the stop key at chrome://extensions/shortcuts, and use it with a real key for a day.
 Run `npm run eval:answers` with a Gemini key and read the answers.
 Before redeploying a hosted server, set SIDEKICK_PROXY_SECRET and enter it in Settings.

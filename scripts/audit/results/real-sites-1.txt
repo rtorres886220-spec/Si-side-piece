@@ -1,0 +1,9 @@
+https://github.com/facebook/react [200] 2216 elements, 7567 chars of text, 0 frames
+   question: read 51 ms, sends 7664 chars (~2343 tokens) | agent step: read 29 ms, sends 28948 chars (~7237 tokens, 250 elements) | scan 6 ms, hidden blocks 5
+https://nodejs.org/api/fs.html [200] 26082 elements, 220991 chars of text, 0 frames
+   question: read 664 ms, sends 266292 chars (~66806 tokens) | agent step: read 237 ms, sends 64555 chars (~16139 tokens, 250 elements) | scan 77 ms, hidden blocks 18
+https://pypi.org/search/?q=http [200] 35 elements, 83 chars of text, 0 frames
+   question: read 6 ms, sends 60 chars (~145 tokens) | agent step: read 3 ms, sends 724 chars (~181 tokens, 5 elements) | scan 1 ms, hidden blocks 1
+   form fields 1, no name sent for 0
+https://promptworkstudio.com/ [200] 366 elements, 302 chars of text, 0 frames
+   question: read 12 ms, sends 226 chars (~333 tokens) | agent step: read 7 ms, sends 2709 chars (~677 tokens, 31 elements) | scan 2 ms, hidden blocks 2

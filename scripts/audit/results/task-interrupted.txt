@@ -1,0 +1,6 @@
+user switches to another tab: COMPLETED  after 2.9 s; last step pressed: 5; other tab brought back or changed: visible /two
+user closes the tab: STOPPED  after 0.1 s; model calls after closing: 0
+page reloads: COMPLETED ; last step pressed after reload: 5
+stop button: STOPPED  after 67 ms, calls after stop 0, pressed since: undefined, panel: ["All five pressed."]
+question during a task: All five pressed. (5.6 s); task is now COMPLETED; box holds ""
+worker killed mid-task: stored status PAUSED_FOR_USER Paused after browser sleep or background restart.; steps pressed before 2, after 2; panel says ["All five pressed."]; stop bar visible false

@@ -86,6 +86,32 @@ test("correct answers are left alone, made-up quotes and figures get one fact-ch
   assert.equal((await flaky.ask("how much is the 14?")).text, "It costs $749.", "a failed check does not lose the answer");
 });
 
+// From a real chat: three asks for a build cost got "The page does not contain this answer" and a wide range each time.
+test("asking what a site would cost to build sends how it is built, a look at it, and the earlier asks", async () => {
+  const asks = ["tell me how much promptworkstudio.com would cost to have built by someone else, analyze the website", "I'm asking you to do some thinking and tell me what it would cost", "give me a more exact price"];
+  const history: any[] = [];
+  for (const q of asks) {
+    const { ask, calls, world } = setup([answer("My estimate is $9,400.", ["Price: $899"])]);
+    const respond = world.respond;
+    world.respond = (m: any) => { const r = respond(m); if (r?.context) r.context.buildFacts = "Tools detected: Three.js (3D)\nPages linked from here on the same site: 6"; return r; };
+    world.screenshot = "data:image/jpeg;base64,AAAA";
+    const res = await ask(q, { history: [...history] });
+    assert.equal(res.text, "My estimate is $9,400.", "an estimate is not sent back for correction");
+    assert.equal(calls.length, 1, q);
+    assert.match(sent(calls[0]), /SITE_BUILD[\s\S]*Three\.js/, q);
+    assert.ok(calls[0].contents.at(-1).parts.some((p: any) => p.inlineData), `a screenshot goes with: ${q}`);
+    assert.equal(calls[0].contents.length, history.length + 1);
+    const rules = calls[0].systemInstruction.parts[0].text;
+    assert.doesNotMatch(rules, /When the page does not contain the answer, say so/);
+    assert.match(rules, /commit to one figure/);
+    history.push({ role: "user", text: q }, { role: "assistant", text: res.text });
+  }
+  const plain = setup([answer("45 days.")]);
+  plain.world.screenshot = "data:image/jpeg;base64,AAAA";
+  await plain.ask("how long do I have to return it?");
+  assert.ok(!plain.calls[0].contents.at(-1).parts.some((p: any) => p.inlineData), "ordinary questions send no screenshot");
+});
+
 test("failures are reported as failures, not as answers", async () => {
   const thoughtOnly = setup([{ parts: [{ thought: true, text: "hmm" }], finishReason: "MAX_TOKENS" }]);
   const cut = await thoughtOnly.ask("why is it cheaper?");

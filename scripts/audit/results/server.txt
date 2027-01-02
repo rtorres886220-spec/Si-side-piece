@@ -1,0 +1,23 @@
+starts in 280 ms, memory 111 MB
+
+streamed answer: Google sent 10 pieces, the client received 10, done true, first piece after 37 ms
+user closes the panel during an answer: slots in use 1, 1.5 s after leaving 0; call to Google stopped: true
+8 questions at once: statuses 429, 429, 200, 200, 200, 200, 200, 429; refusal text: {"error":"Concurrency limit reached: Maximum 5 concurrent Gemini inference streams in progress. Please retry in a moment.","fallback":false}; slots after 0
+Google says "retry in 7 s": 5 ms, Google called 1 times, client gets event: error data: {"error":"429 You exceeded your current quota. Please retry in 7.2s.","status":429} 
+plain answer route: 200 {"success":true,"rawResponse":{"id":"x","status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"hello from google"}]}],"outputs":
+
+broken JSON: 400 application/json; charset=utf-8 {"error":"The request is not valid JSON."}
+11 MB request: 413 {"error":"This request is too large (limit 10 MB)."}
+unknown API address: 404 application/json; charset=utf-8
+malformed address: 400 <!DOCTYPE html> <html lang="en"> <head> <meta charset="utf-8"> <title>Error</title> </head> <body> <pre>Bad Request</pre> </body> </html> 
+another website asking: 403
+request passed on from the internet: 403
+voice sockets: rubbish frame and 12 idle sockets -> slots used 0, after they drop 0; server still running
+   /: 200, 1 KB, compressed: gzip, browser may keep it: public, max-age=0
+   /assets/city-diorama.webp: 200, 46 KB, compressed: NO, browser may keep it: public, max-age=0
+   /assets/index-7Wjd37bx.css: 200, 38 KB, compressed: gzip, browser may keep it: public, max-age=31536000, immutable
+   /assets/index-BgF1j1KG.js: 200, 414 KB, compressed: gzip, browser may keep it: public, max-age=31536000, immutable
+   /manual: 200, 141 KB, compressed: gzip, browser may keep it: public, max-age=0
+   /sidekick-extension.zip: 200, 399 KB, compressed: NO, browser may keep it: public, max-age=0
+2,000 small requests: 4320 a second, memory 125 -> 149 MB
+server log lines: 14; shows a key: false

@@ -1,0 +1,4 @@
+PANEL ALREADY OPEN: user messages 1 | replies [ 'REAL ANSWER' ] | model calls 1 | cancelled 0 | toasts []
+one broadcast: copies over runtime messages 1 | plus one per open port, ports open 1
+PANEL OPENED BY THE MENU: replies [ 'REAL ANSWER', 'REAL ANSWER' ] | model calls 1 | toasts []
+problems [] []

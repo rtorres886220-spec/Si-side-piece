@@ -1,0 +1,11 @@
+
+## frame, same site
+[f4_input_1] INPUT (in iframe): "Newsletter name" (x: 359, y: 181, w: 223, h: 40) [Center Main Content]
+[f4_button_2] BUTTON (in iframe): "Join list" (x: 155, y: 233, w: 85, h: 44) [Left Sidebar / Column]
+
+## frame, other site
+[f6_input_1] INPUT (in iframe): "Newsletter name" (x: 359, y: 181, w: 223, h: 40) [Center Main Content]
+[f6_button_2] BUTTON (in iframe): "Join list" (x: 155, y: 233, w: 85, h: 44) [Left Sidebar / Column]
+
+## scroll a long static article: COMPLETED after 11 turns, 3.0 s; page at 5000 of 8901
+   Read it.

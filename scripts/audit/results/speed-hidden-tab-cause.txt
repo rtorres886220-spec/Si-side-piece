@@ -1,0 +1,18 @@
+
+in front: COMPLETED in 0.6 s
+   WAIT_FOR_PAGE_SETTLED: 3 times, median 212 ms, longest 212 ms
+   EXTRACT_STRIPPED_DOM: 4 times, median 2 ms, longest 6 ms
+   GET_ELEMENT_COORDINATES: 3 times, median 1 ms, longest 3 ms
+   UPDATE_CURSOR_POSITION: 3 times, median 1 ms, longest 3 ms
+   CLEANUP_OVERLAYS: 1 times, median 3 ms, longest 3 ms
+   inspectPoint: 3 times, median 1 ms, longest 2 ms
+   capturePreState: 3 times, median 1 ms, longest 2 ms
+
+hidden: COMPLETED in 0.6 s
+   WAIT_FOR_PAGE_SETTLED: 3 times, median 211 ms, longest 212 ms
+   EXTRACT_STRIPPED_DOM: 4 times, median 2 ms, longest 2 ms
+   GET_ELEMENT_COORDINATES: 3 times, median 1 ms, longest 2 ms
+   SNAPSHOT_FORM_STATE: 3 times, median 1 ms, longest 2 ms
+   inspectPoint: 3 times, median 1 ms, longest 2 ms
+   verifyPostState: 3 times, median 1 ms, longest 2 ms
+   CLEANUP_OVERLAYS: 1 times, median 2 ms, longest 2 ms

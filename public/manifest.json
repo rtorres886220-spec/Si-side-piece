@@ -12,6 +12,7 @@
     "webNavigation",
     "scripting",
     "storage",
+    "unlimitedStorage",
     "debugger",
     "alarms",
     "contextMenus",
@@ -42,8 +43,8 @@
     },
     "emergency-stop": {
       "suggested_key": {
-        "default": "Alt+Shift+X",
-        "mac": "Alt+Shift+X"
+        "default": "Alt+Shift+K",
+        "mac": "Alt+Shift+K"
       },
       "description": "Emergency stop active autonomous agent loop"
     }
@@ -53,7 +54,7 @@
     "https://generativelanguage.googleapis.com/*"
   ],
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; connect-src https://generativelanguage.googleapis.com https: http:; img-src 'self' data: blob:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; base-uri 'none';"
+    "extension_pages": "default-src 'self'; connect-src https://generativelanguage.googleapis.com https: http: wss: ws:; img-src 'self' data: blob:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; base-uri 'none';"
   },
   "side_panel": {
     "default_path": "sidepanel.html"
@@ -62,9 +63,7 @@
     {
       "matches": ["<all_urls>"],
       "js": ["content.js"],
-      "run_at": "document_idle",
-      "all_frames": true,
-      "match_about_blank": true
+      "run_at": "document_idle"
     }
   ],
   "background": {

@@ -1,0 +1,7 @@
+Enter pressed twice (120 ms apart): reply ["GOOD ANSWER"], cancelled calls 0 of 1, toast undefined
+second question sent during the first: calls 2, questions shown 2, box still holds "", last reply ["GOOD ANSWER"]
+compare running: panel shows "Thinking…", busy true
+question asked during compare: first new reply after 7.3 s: AB$42.50$39.00Cheaper: Second shop
+compare result as shown: ["AB$42.50$39.00Cheaper: Second shop","GOOD ANSWER"]
+two panels: the slow one shows ["Slow streamed answer that takes a while to arrive.","Quick."]; busy false
+worker killed during an answer: after 6.4 s the panel shows ["GOOD ANSWER"]

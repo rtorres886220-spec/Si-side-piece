@@ -185,7 +185,8 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         what: "Temporary action buttons that only appear when Sidekick is busy working on multi-step tasks or paused waiting for your go-ahead.",
         why: "Keeps you in full control — you can stop anything immediately with one click or the Esc key, and pick right back up with Resume when ready.",
         how: [
-          "Press the Esc key or click 'Stop · Esc' to halt an active task immediately.",
+          "Press Esc, on the page or in Sidekick, or click 'Stop · Esc' to halt an active task immediately.",
+          "From any window, press Alt+Shift+K.",
           "Click 'Resume' if a task paused for your attention and you want it to continue.",
         ],
         example: "/stop",
@@ -295,9 +296,9 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         what: "Turns your spoken words into text right inside the message box.",
         why: "Faster and easier on your hands when asking longer questions.",
         how: [
-          "Click the microphone icon and allow mic access if your browser asks.",
-          "Speak naturally — your words will appear in the typing box.",
-          "Click the icon again or stop talking, then press Enter to send.",
+          "Click the microphone icon. The first time, a tab opens where Chrome asks for permission. You only do this once.",
+          "Click the microphone again and speak. Your words appear in the box after you stop.",
+          "Click the icon again when you are done, check the text, then press Enter to send.",
         ],
       },
       {
@@ -358,8 +359,9 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         how: [
           "Open Workflows → Watchers.",
           "Add an optional label and paste a web address (leave blank to watch your current tab).",
-          "Pick how many minutes between checks and click 'Watch'. Use 'Check' to compare right away.",
+          "Pick how many minutes between checks and click 'Watch'. Use 'Check Now' to compare right away.",
         ],
+        tip: "Clocks, today's date and other parts that change by themselves are ignored. Some pages are empty until their scripts run: Sidekick opens those in a muted background tab for a few seconds at each check.",
         example: "/watch 60",
       },
       {
@@ -372,7 +374,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
           "Open Workflows → Profile.",
           "Fill in only non-sensitive preferences and click 'Save Profile'.",
         ],
-        tip: "For your safety, Profile automatically refuses passwords, credit card numbers, Social Security numbers, and API keys.",
+        tip: "Your profile goes along with every question and task. For your safety, Profile automatically refuses passwords, credit card numbers, Social Security numbers, and API keys.",
       },
       {
         id: "wf-memory",
@@ -591,7 +593,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "cmd-fill",
         title: "/fill — Type into a box",
         badge: "Doing things · Alias: /type",
-        what: "Types text into a named input box on the page.",
+        what: "Types text into a named input box on the page. It replaces what the box held. In message and document editors, the text is added instead.",
         why: "Saves repetitive typing when filling out search bars or simple forms.",
         how: ["Type /fill <box name> = <what to type>."],
         example: "/fill Search = headphones",
@@ -775,7 +777,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         badge: "Safety",
         what: "Immediately stops any multi-step task Sidekick is currently performing.",
         why: "Peace of mind that you can hit the brakes anytime with a single command or the Esc key.",
-        how: ["Type /stop — or simply tap the Esc key on your keyboard."],
+        how: ["Type /stop, tap the Esc key, or press Alt+Shift+K from any window."],
         example: "/stop",
       },
     ],
@@ -866,7 +868,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
       {
         id: "safe-banks",
         title: "Sensitive-site blocking",
-        what: "Automatic lockouts on high-sensitivity financial sites (like major banks and payment processors).",
+        what: "Automatic lockouts on high-sensitivity financial sites (like major banks, brokers, crypto wallets and payment processors in many countries).",
         why: "Stops hands-free automation from ever touching your money or login screens.",
         how: [
           "If a site is locked, you can still read it yourself normally; automation stays safely disabled.",
@@ -875,7 +877,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
       {
         id: "safe-privacy",
         title: "Automatic hiding of private info",
-        what: "Before sending page text to be analyzed, Sidekick automatically scrubs sensitive details like passwords, credit card numbers, Social Security numbers, and API keys.",
+        what: "Before sending page text to be analyzed, Sidekick automatically scrubs passwords, login codes, credit card numbers, Social Security numbers, bank account numbers and API keys. Phone numbers and email addresses are not hidden, so that you can ask about them.",
         why: "Protects personal data from leaving your computer when you summarize a webpage.",
         how: [
           "This runs automatically on every page — no setup required. Type /audit anytime to review what's protected.",
@@ -887,7 +889,8 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         what: "A universal panic brake that cancels everything in flight the moment you press Esc.",
         why: "You never have to hunt for a tiny button if Sidekick starts clicking in the wrong place.",
         how: [
-          "Press Esc on your keyboard, click 'Stop · Esc', or type /stop.",
+          "Press Esc on the page or in Sidekick, click 'Stop · Esc', or type /stop.",
+          "Alt+Shift+K works from any Chrome window. If it does nothing, set the key at chrome://extensions/shortcuts: Chrome keeps the old key after an update.",
         ],
       },
     ],

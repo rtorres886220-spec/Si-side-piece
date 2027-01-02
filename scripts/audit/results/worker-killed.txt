@@ -1,0 +1,9 @@
+1 s after the worker was stopped: pressed [1,2] (before: [1,2])
+   panel: {"stopBar":true,"resume":[],"text":" press all six steps "}
+7 s after the worker was stopped: pressed [1,2] (before: [1,2])
+   panel: {"stopBar":false,"resume":["Resume"],"text":" press all six steps "}
+25 s after the worker was stopped: pressed [1,2] (before: [1,2])
+   panel: {"stopBar":false,"resume":["Resume"],"text":" press all six steps "}
+stored status: PAUSED_FOR_USER Paused after browser sleep or background restart.
+after pressing Resume: pressed [1,2,3,4,5,6], status COMPLETED, last reply "Done."
+problems []

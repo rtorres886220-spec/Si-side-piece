@@ -87,6 +87,8 @@ export async function validateAndPackExtension(options: {
     "privacy.js",
     "manual.html",
     "manual.js",
+    "microphone.html",
+    "microphone.js",
   ];
 
   for (const relFile of rootRequiredFiles) {
@@ -155,6 +157,7 @@ export async function validateAndPackExtension(options: {
   const requiredAgents = [
     "core.js",
     "docparser.js",
+    "markdown.js",
     "lab.js",
     "doctor.js",
     "pcm-worklet.js",

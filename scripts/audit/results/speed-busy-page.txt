@@ -1,0 +1,6 @@
+page changing 50 cells, 60 times a second. Processor use: before Sidekick 10.0%, in the 10 s after a question 9.1%, later 9.6%. Page updates a second: 63, 63, 63. Answer took 47 ms
+
+60 questions on a 5,000-element page: first five 128 ms, last five 131 ms
+   memory: page 0.8 -> 1.8 MB, panel 1.7 -> 1.8 MB, worker 0 -> 0 MB; panel nodes 1606 -> 3166, listeners 123 -> 483
+   size of what is sent: question 1 49 KB, question 60 50 KB (15 turns)
+   messages kept: 122 of 120

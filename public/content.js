@@ -22,9 +22,16 @@
   // When the page last received a click, so Sidekick never repeats one that arrived
   let lastClickAt = 0;
   const noteClick = () => { lastClickAt = Date.now(); };
+  // Esc on the page stops a task, just like Esc in the panel
+  const noteEscape = (e) => {
+    if (e.key === "Escape" && e.isTrusted && !e.repeat) {
+      try { chrome.runtime.sendMessage({ type: "ESC_ON_PAGE" }).catch(() => {}); } catch {}
+    }
+  };
   if (typeof window !== "undefined" && window.addEventListener) {
     window.addEventListener("pointerdown", noteClick, true);
     window.addEventListener("click", noteClick, true);
+    window.addEventListener("keydown", noteEscape, true);
   }
 
   // Message Dispatcher
@@ -61,7 +68,7 @@
     // DOM Stripper for Autonomous Browser Agent & Gemini Reasoning
     if (message.action === "EXTRACT_STRIPPED_DOM" || message.type === "EXTRACT_STRIPPED_DOM") {
       try {
-        const data = stripAndExtractDOM();
+        const data = stripAndExtractDOM(message.goal);
         sendResponse({ success: true, data: { ...data, isTopFrame } });
       } catch (e) {
         sendResponse({ success: false, error: e.message, isTopFrame });
@@ -138,7 +145,7 @@
     if (message.action === "GET_SELECTION_TEXT" || message.type === "GET_SELECTION_TEXT") {
       try {
         const rawSel = window.getSelection ? String(window.getSelection().toString() || "").trim() : "";
-        const sanitized = rawSel ? sanitizeString(rawSel).slice(0, 1200) : "";
+        const sanitized = rawSel ? sanitizeString(rawSel).slice(0, 12000) : "";
         sendResponse({ success: true, text: sanitized, hasSelection: sanitized.length > 0 });
       } catch {
         sendResponse({ success: true, text: "", hasSelection: false });
@@ -146,21 +153,36 @@
       return false;
     }
 
-    // Dedicated sanitized frame text snippet for background cross-origin iframe aggregation
+    // Visible text of one embedded frame
     if (message.action === "extractFrameSnippet") {
       try {
-        const raw = document.body ? String(document.body.innerText || "") : "";
-        const clean = sanitizeString(raw).replace(/\s+/g, " ").trim().slice(0, 4000);
+        const limit = Math.min(60000, Number(message.limit) || 4000);
+        const { formattedBody, truncated } = extractStructuredEvidence(document.body, limit);
         sendResponse({
           success: true,
           isTopFrame,
           url: sanitizeUrl(window.location.href || ""),
           title: sanitizeString(document.title || ""),
-          text: clean
+          width: window.innerWidth,
+          height: window.innerHeight,
+          truncated,
+          text: redactLabelledSecrets(formattedBody)
         });
       } catch (e) {
         sendResponse({ success: false, error: e.message });
       }
+      return false;
+    }
+
+    if (message.action === "extractLinks") {
+      const seen = new Map();
+      for (const a of document.querySelectorAll("a[href]")) {
+        if (!/^https?:$/.test(a.protocol) || !isVisible(a)) continue;
+        const url = sanitizeUrl(a.href);
+        const text = sanitizeString(a.innerText || a.getAttribute("aria-label") || a.title || a.querySelector("img")?.alt || "").slice(0, 120);
+        if (!seen.has(url) || (!seen.get(url) && text)) seen.set(url, text);
+      }
+      sendResponse({ success: true, links: Array.from(seen, ([url, text]) => ({ url, text: text || url })) });
       return false;
     }
 
@@ -351,22 +373,20 @@
       return false;
     }
 
-    if (message.action === "READ_ELEMENT_VALUE") {
+    if (message.action === "READ_ELEMENT_VALUE" || message.action === "BEGIN_TYPING" || message.action === "PREPARE_TYPING") {
       try {
-        const el = resolveTargetElement(message.selector || message.targetId);
-        if (!el) {
-          sendResponse({ success: false, error: "Element not found" });
-          return false;
-        }
-        if (el.type === "password" || isPaymentWidgetOrSensitiveField(el)) {
-          sendResponse({ success: false, blocked: true, error: "Sensitive field read blocked" });
-          return false;
-        }
-        const val = ("value" in el) ? String(el.value || "") : String(el.innerText || el.textContent || "");
-        sendResponse({ success: true, value: val.slice(0, 1000) });
+        const id = message.targetId || message.selector;
+        sendResponse(message.action === "BEGIN_TYPING" ? beginTyping(id, String(message.text || ""))
+          : (message.action === "PREPARE_TYPING" ? prepareTyping(id, { replace: Boolean(message.replace), text: String(message.text || "") }) : readTypedBox(id)));
       } catch (e) {
         sendResponse({ success: false, error: e.message });
       }
+      return false;
+    }
+
+    if (message.action === "FINGERPRINT_ELEMENT") {
+      const el = resolveTargetElement(message.targetId);
+      sendResponse({ success: Boolean(el), fingerprint: el ? buildFingerprintForElement(el) : null });
       return false;
     }
 
@@ -574,20 +594,22 @@
         const vh = window.innerHeight || 800;
         const targetX = Math.round(fp.relativeCoords.xPct * vw);
         const targetY = Math.round(fp.relativeCoords.yPct * vh);
-        const atPoint = document.elementFromPoint(targetX, targetY);
+        const atPoint = deepElementFromPoint(targetX, targetY);
         if (atPoint && atPoint.isConnected && isElementStrippedVisible(atPoint)) {
-          const interactive = atPoint.closest("button, a, input, select, [role='button'], [tabindex]") || atPoint;
-          interactive.setAttribute("data-sidekick-id", rawId);
-          sidekickElementMap.set(normalizedKey, interactive);
-          sidekickElementMap.set(cleanId, interactive);
-          return interactive;
+          const interactive = atPoint.closest(fp.tag || "button, a, input, select, [role='button'], [tabindex]");
+          if (interactive) {
+            interactive.setAttribute("data-sidekick-id", rawId);
+            sidekickElementMap.set(normalizedKey, interactive);
+            sidekickElementMap.set(cleanId, interactive);
+            return interactive;
+          }
         }
       }
     }
 
     // 5. Hint coordinates fallback
     if (hintCoords && typeof hintCoords.x === "number" && typeof hintCoords.y === "number") {
-      const atPoint = document.elementFromPoint(hintCoords.x, hintCoords.y);
+      const atPoint = deepElementFromPoint(hintCoords.x, hintCoords.y);
       if (atPoint && atPoint.isConnected) {
         const interactive = atPoint.closest("button, a, input, select, [role='button'], [tabindex]") || atPoint;
         return interactive;
@@ -653,6 +675,213 @@
       }
       curr = walker.nextNode();
     }
+  }
+
+  const FIELD_SELECTOR = "input:not([type='hidden']), textarea, select, [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only'], [role='textbox']";
+
+  /** Words shown in `node`, leaving out what is inside boxes, drop-downs and scripts. */
+  function wordsIn(node) {
+    if (!node) return "";
+    if (node.nodeType === Node.TEXT_NODE) return node.nodeValue || "";
+    if (node.nodeType !== Node.ELEMENT_NODE || /^(?:SELECT|TEXTAREA|SCRIPT|STYLE|NOSCRIPT|SVG|IFRAME)$/i.test(node.tagName)) return "";
+    return Array.from(node.childNodes, wordsIn).join(" ");
+  }
+
+  /** The name a person would give this box: its label, its hint, or the words just before it. */
+  function fieldLabel(el) {
+    const tidy = (s) => String(s || "").replace(/\s+/g, " ").replace(/[\s:*]+$/, "").trim();
+    const root = el.getRootNode?.() || document;
+    const labelledBy = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean)
+      .map((id) => wordsIn(root.getElementById ? root.getElementById(id) : document.getElementById(id))).join(" ");
+    const own = tidy(labelledBy) || tidy(el.getAttribute("aria-label")) ||
+      tidy(Array.from(el.labels || [], wordsIn).join(" ")) || tidy(el.getAttribute("placeholder") || el.getAttribute("data-placeholder") || el.getAttribute("aria-placeholder")) || tidy(el.getAttribute("title"));
+    if (own) return own.slice(0, 160);
+
+    // Words before it in the same row, cell or group, as long as no other box comes in between
+    let node = el;
+    for (let depth = 0; depth < 4 && node && node !== document.body; depth++) {
+      for (let prev = node.previousSibling; prev; prev = prev.previousSibling) {
+        if (prev.nodeType === Node.ELEMENT_NODE && (prev.matches(FIELD_SELECTOR) || prev.querySelector(FIELD_SELECTOR))) { node = null; break; }
+        const words = tidy(wordsIn(prev));
+        if (words) {
+          if (words.length <= 120) return words;
+          node = null;
+          break;
+        }
+      }
+      node = node && node.parentElement;
+    }
+    const cell = el.closest?.("td");
+    const head = cell?.closest("table")?.querySelector("tr");
+    if (cell && head && !head.contains(cell)) {
+      const words = tidy(wordsIn(head.cells?.[cell.cellIndex]));
+      if (words) return words.slice(0, 120);
+    }
+    const coded = el.getAttribute("name") || el.id || "";
+    if (/^[a-z][a-z0-9_\-. ]{1,40}$/i.test(coded) && !/\d{3,}/.test(coded)) {
+      return tidy(coded.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_\-.]+/g, " ").toLowerCase());
+    }
+    return "";
+  }
+
+  // ---- Typing into the right box, without touching anything else on the page ----
+  const PICKER_FORMATS = {
+    date: "YYYY-MM-DD", time: "HH:MM (24 hours)", "datetime-local": "YYYY-MM-DDTHH:MM", month: "YYYY-MM",
+    week: "YYYY-Www", color: "#rrggbb", range: "a number"
+  };
+
+  function isTextBox(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.tagName === "TEXTAREA") return true;
+    if (el.tagName === "INPUT") return !/^(?:hidden|checkbox|radio|button|submit|reset|image|file|date|time|datetime-local|month|week|color|range)$/.test(el.type);
+    return Boolean(el.isContentEditable);
+  }
+
+  /** The outermost element of a rich text box. */
+  function richBoxOf(el) {
+    let host = el;
+    while (host.parentElement?.isContentEditable) host = host.parentElement;
+    return host;
+  }
+
+  /** The box to type in: the element itself, its label's box, or the only box inside it. Null if it is not a box. */
+  function textBoxFor(el) {
+    if (!el) return null;
+    if (isTextBox(el)) return "value" in el ? el : richBoxOf(el);
+    if (el.tagName === "LABEL" && isTextBox(el.control)) return el.control;
+    const inside = getPiercedElements(el, "input, textarea, [contenteditable]").filter((e) => isTextBox(e) && e.getClientRects().length);
+    return inside.length === 1 ? inside[0] : null;
+  }
+
+  function focusedElement() {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    return el && el !== document.body ? el : null;
+  }
+
+  function setNativeValue(el, value) {
+    const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  const two = (n) => String(n).padStart(2, "0");
+
+  /** Turns "Feb 14, 2027" or "3:30 pm" into what a date or time box stores. Null if it is unclear. */
+  function pickerValue(type, raw) {
+    const text = String(raw || "").trim();
+    const day = () => {
+      let m = text.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+      if (m) return [m[1], m[2], m[3]];
+      m = text.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})\b/);
+      if (m) return +m[1] > 12 ? [m[3], m[2], m[1]] : (+m[2] > 12 || m[1] === m[2] ? [m[3], m[1], m[2]] : null); // 03/04/2027 could be either
+      const d = /[a-z]{3}/i.test(text) && /\d{4}/.test(text) ? new Date(text.replace(/(\d)(?:st|nd|rd|th)\b/gi, "$1").replace(/\bat\b/i, "")) : null;
+      return d && !isNaN(d) ? [d.getFullYear(), d.getMonth() + 1, d.getDate()] : null;
+    };
+    const clock = () => {
+      const m = text.match(/\b(\d{1,2})(?::(\d{2}))(?::\d{2})?\s*([ap]\.?m\.?)?/i) || text.match(/\b(\d{1,2})()\s*([ap]\.?m\.?)/i);
+      if (!m) return null;
+      let h = +m[1];
+      if (/^p/i.test(m[3] || "") && h < 12) h += 12;
+      if (/^a/i.test(m[3] || "") && h === 12) h = 0;
+      return h < 24 ? `${two(h)}:${m[2] || "00"}` : null;
+    };
+    const d = type === "date" || type === "datetime-local" || type === "month" ? day() : null;
+    if (type === "date") return d && `${d[0]}-${two(+d[1])}-${two(+d[2])}`;
+    if (type === "time") return clock();
+    if (type === "datetime-local") { const t = clock(); return d && t && `${d[0]}-${two(+d[1])}-${two(+d[2])}T${t}`; }
+    if (type === "month") {
+      if (/^\d{4}-\d{2}$/.test(text)) return text;
+      const named = d || (/^[a-z]{3,9}\.? \d{4}$/i.test(text) ? [text.slice(-4), new Date(`1 ${text}`).getMonth() + 1] : null);
+      return named && named[1] ? `${named[0]}-${two(+named[1])}` : null;
+    }
+    if (type === "week") return /^\d{4}-W\d{2}$/.test(text) ? text : null;
+    if (type === "color") return /^#[0-9a-f]{6}$/i.test(text) ? text.toLowerCase() : null;
+    return Number.isFinite(parseFloat(text)) ? String(parseFloat(text)) : null;
+  }
+
+  // The box Sidekick typed in last, so the check afterwards reads that box and not a look-alike
+  let typing = null;
+  const isSecretBox = (el) => el.type === "password" || isPaymentWidgetOrSensitiveField(el);
+
+  /**
+   * Before the click: remembers what had focus, and fills date, time, colour and slider boxes directly.
+   */
+  function beginTyping(targetId, text) {
+    const target = resolveTargetElement(targetId);
+    if (!target) return { success: false, error: "That box is no longer on the page." };
+    const control = target.tagName === "LABEL" && target.control ? target.control : target;
+    if (isSecretBox(control)) return { success: false, blocked: true, error: "Security Exception: Automated typing into password or payment fields is strictly blocked." };
+    typing = { targetId, box: null, text, focusedBefore: focusedElement() };
+    if (control.tagName === "SELECT") return { success: false, error: "This is a drop-down list. Use SELECT with one of its options." };
+    if (control.tagName === "INPUT" && PICKER_FORMATS[control.type]) {
+      if (control.disabled || control.readOnly) return { success: false, error: "This box cannot be changed right now." };
+      const value = text ? pickerValue(control.type, text) : "";
+      if (value === null) return { success: false, error: `This is a ${control.type} box. Send the value as ${PICKER_FORMATS[control.type]}.` };
+      typing.box = control;
+      control.focus({ preventScroll: true });
+      setNativeValue(control, value);
+      if (value && control.type !== "range" && control.value !== value) return { success: false, error: `The ${control.type} box did not accept "${value}". It needs ${PICKER_FORMATS[control.type]}.` };
+      typing.text = control.value;
+      return { success: true, filled: true, kind: control.type, value: control.value };
+    }
+    const box = textBoxFor(target);
+    return { success: true, focused: Boolean(box && box === typing.focusedBefore && document.hasFocus()) };
+  }
+
+  /** After the click: finds the box, and puts the cursor so that what is typed replaces or continues its text. */
+  function prepareTyping(targetId, { replace = false, text = "" } = {}) {
+    const target = resolveTargetElement(targetId);
+    const focused = focusedElement();
+    let box = textBoxFor(target);
+    // Some drop-downs open their search box elsewhere on the page when clicked
+    if (!box && focused && focused !== typing?.focusedBefore && isTextBox(focused)) box = "value" in focused ? focused : richBoxOf(focused);
+    if (!box) return { success: false, error: "This is not a box that takes text. Choose the input box itself, or CLICK it first if it opens one." };
+    if (isSecretBox(box)) return { success: false, blocked: true, error: "Security Exception: Automated typing into password or payment fields is strictly blocked." };
+    if (box.disabled || box.readOnly) return { success: false, error: "This box cannot be typed in. If it opens a calendar or a list, CLICK it and choose there." };
+    if (focusedElement() !== box && !box.contains(focusedElement())) box.focus({ preventScroll: true });
+
+    const rich = !("value" in box);
+    const old = rich ? (box.innerText || "") : box.value;
+    let insert = String(text);
+    if (box.type === "number") insert = insert.replace(/[^\d.,eE+-]/g, "").replace(/,(?=\d{3}\b)/g, "");
+    if (!rich) {
+      box.select();
+    } else if (old.trim() && !replace) {
+      // A blank first line is where a mail is meant to start, above the signature or quoted text
+      const first = box.firstElementChild;
+      const startsBlank = first && first === box.firstChild && !first.textContent.trim() && box.children.length > 1;
+      const range = document.createRange();
+      range.selectNodeContents(startsBlank ? first : box);
+      range.collapse(Boolean(startsBlank));
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      if (!startsBlank && !/\s$/.test(old) && !/^\s/.test(insert)) insert = ` ${insert}`;
+    } else {
+      window.getSelection().selectAllChildren(box);
+    }
+    const around = [];
+    for (let p = box.parentNode || null; p && p !== document.body && around.length < 4; p = p.parentNode || p.host) around.push({ node: p, had: String(p.innerText || p.textContent || "").includes(text) });
+    typing = { targetId, box, text, around, kind: rich ? "rich" : (box.type || "textarea"), focusedBefore: typing?.focusedBefore };
+    return { success: true, kind: typing.kind, text: insert, hadText: Boolean(old) };
+  }
+
+  /** What the box holds now. A name that turned into a tag next to the box counts as entered. */
+  function readTypedBox(targetId) {
+    const mine = typing && typing.targetId === targetId ? typing : null;
+    const box = mine?.box || textBoxFor(resolveTargetElement(targetId)) || resolveTargetElement(targetId);
+    if (!box) return { success: false, error: "Element not found" };
+    if (isSecretBox(box)) return { success: false, blocked: true, error: "Sensitive field read blocked" };
+    const value = box.isConnected ? String("value" in box ? box.value : (box.innerText || box.textContent || "")) : "";
+    if (mine?.text && !value.includes(mine.text)) {
+      const place = (mine.around || []).find((a) => a.node.isConnected);
+      if (place && !place.had && !value.trim() && String(place.node.innerText || place.node.textContent || "").includes(mine.text)) {
+        return { success: true, value: mine.text, kind: "tag" };
+      }
+    }
+    return { success: true, value: value.slice(0, 20000), kind: "value" in box ? (PICKER_FORMATS[box.type] ? "picker" : "box") : "rich" };
   }
 
   function findAssociatedLabel(el) {
@@ -786,6 +1015,7 @@
     const role = (el.getAttribute("role") || "").toLowerCase();
     const type = (el.getAttribute("type") || "").toLowerCase();
 
+    if (el.isContentEditable) return el.parentElement?.isContentEditable ? null : "textbox";
     if (tag === "button" || role === "button") return "button";
     if (tag === "a" && (el.hasAttribute("href") || role === "link")) return "link";
     if (tag === "input") {
@@ -1243,7 +1473,33 @@
     };
   }
 
-  function stripAndExtractDOM() {
+  const MAX_LISTED = 250;
+
+  /** What follows the name and position of an element in the list the model reads. */
+  function listedDetails(item, goalWords) {
+    let desc = ` [${item.spatialAnchor}]`;
+    if (item.layer) desc += item.layer;
+    if (item.icon) desc += ` [picture: ${item.icon}]`;
+    if (item.group) desc += ` [in "${item.group}"]`;
+    if (item.isSensitive) return `${desc} [PROTECTED_FIELD]`;
+    if (item.options && item.options.length > 0) {
+      const name = (o) => o.text || o.value;
+      const shown = item.options.filter((o, i) => i < 10 || goalWords.some((w) => name(o).toLowerCase().includes(w))).slice(0, 25);
+      desc += ` [Available Options: ${shown.map((o) => `"${name(o)}"`).join(", ")}${item.options.length > shown.length ? `, ... (+${item.options.length - shown.length} more)` : ""}]`;
+      if (item.selectedText) desc += ` [Current: "${item.selectedText}"]`;
+    } else if (item.value) {
+      desc += ` (value: "${item.value}")`;
+    }
+    if (item.format) desc += ` [format: ${item.format}]`;
+    if (item.checked) desc += " [CHECKED]";
+    if (item.disabled) desc += " [DISABLED]";
+    if (item.readOnly) desc += " [READ ONLY]";
+    return desc;
+  }
+
+  function stripAndExtractDOM(goal = "") {
+    const goalWords = Array.from(new Set(String(goal).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []))
+      .filter((w) => !/^(?:the|and|for|from|with|this|that|then|into|page|click|press|type|open|find|please|you|can|all|any|not|are|was|its|button|link)$/.test(w)).slice(0, 30);
     sidekickElementMap.clear();
     sidekickFingerprints.clear();
     const interactiveList = [];
@@ -1301,14 +1557,32 @@
 
     if (typeof ensureMutationTracking === "function") ensureMutationTracking();
 
+    const found = [];
     walkAllNodes(root, (el) => {
       if (!isElementStrippedVisible(el)) return;
       const kind = isInteractiveCandidate(el);
       if (!kind) return;
-
       tagCounts[kind] = (tagCounts[kind] || 0) + 1;
-      const tagId = `[${kind}_${tagCounts[kind]}]`;
-      const cleanId = `${kind}_${tagCounts[kind]}`;
+      found.push({ el, kind, n: tagCounts[kind] });
+    });
+
+    // On a very long page list what is in view, what the task names and what is nearby. The rest shows up after scrolling.
+    let listed = found;
+    if (found.length > MAX_LISTED) {
+      found.forEach((f, i) => {
+        const r = f.el.getBoundingClientRect();
+        const away = r.bottom < 0 ? -r.bottom : Math.max(0, r.top - viewportH);
+        const words = goalWords.length ? `${f.el.textContent.slice(0, 200)} ${f.el.getAttribute("aria-label") || ""} ${f.el.name || ""}`.toLowerCase() : "";
+        const named = goalWords.filter((w) => words.includes(w)).length;
+        f.order = i;
+        f.rank = (activeModal?.contains(f.el) ? 1e7 : 0) + (away === 0 ? 1e6 : 0) + named * 2e5 - Math.min(away, 1e5);
+      });
+      listed = [...found].sort((a, b) => b.rank - a.rank || a.order - b.order).slice(0, MAX_LISTED).sort((a, b) => a.order - b.order);
+    }
+
+    listed.forEach(({ el, kind, n }) => {
+      const tagId = `[${kind}_${n}]`;
+      const cleanId = `${kind}_${n}`;
 
       // Assign simplified attribute and register
       el.setAttribute("data-sidekick-id", cleanId);
@@ -1318,7 +1592,8 @@
       const tagName = el.tagName.toLowerCase();
       const inputType = String(el.type || "").toLowerCase();
       const isSensitive = isPaymentWidgetOrSensitiveField(el);
-      const omitRawValue = isSensitive || inputType === "password" || inputType === "hidden" || inputType === "email" || inputType === "tel";
+      const omitRawValue = isSensitive || inputType === "password" || inputType === "hidden";
+      const isField = el.matches(FIELD_SELECTOR);
 
       const ariaLabel = sanitizeString(el.getAttribute("aria-label") || "").slice(0, 80);
       const titleAttr = sanitizeString(el.getAttribute("title") || "").slice(0, 80);
@@ -1331,8 +1606,13 @@
       const nearbyLabel = assocEl ? sanitizeString(assocEl.innerText || assocEl.textContent || "").slice(0, 80) : "";
 
       // Extract accurate text / label / placeholder with redaction
+      const isChoice = inputType === "radio" || inputType === "checkbox";
       let label = isSensitive ? "[PROTECTED_FIELD]" : sanitizeString(
+        (isChoice ? nearbyLabel : "") ||
+        (isField && !/^(?:submit|button|reset|image)$/.test(inputType) ? fieldLabel(el) : "") ||
+        (isField && inputType !== "submit" && inputType !== "button" ? " " : "") ||
         ariaLabel ||
+        (tagName === "input" ? el.value : "") ||
         el.getAttribute("placeholder") ||
         titleAttr ||
         el.innerText ||
@@ -1377,7 +1657,9 @@
         });
       }
 
-      const safeValue = omitRawValue ? "" : sanitizeString(String(el.value || "")).slice(0, 50);
+      const rawValue = String(kind === "textbox" ? el.innerText || "" : el.value || "").replace(/\s+/g, " ").trim();
+      const safeValue = omitRawValue || isChoice || kind === "button" ? "" : sanitizeString(rawValue).slice(0, 120);
+      const group = isChoice ? sanitizeString(wordsIn(el.closest("fieldset")?.querySelector("legend")) || el.closest("[role='radiogroup'], [role='group']")?.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 80) : "";
 
       const inActiveModal = activeModal ? (activeModal.contains(el) || el === activeModal) : false;
       const isBehindModal = activeModal ? !inActiveModal : false;
@@ -1402,7 +1684,12 @@
         options: selectOptions,
         selectedText: selectSelectedText,
         checked: Boolean(el.checked || el.getAttribute("aria-checked") === "true"),
-        disabled: Boolean(el.disabled || el.getAttribute("aria-disabled") === "true"),
+        disabled: Boolean(el.matches(":disabled") || el.getAttribute("aria-disabled") === "true"),
+        readOnly: Boolean(el.readOnly && isTextBox(el)),
+        group,
+        icon: !label && (kind === "button" || kind === "link") ? iconHint(el).replace("harmless", "") : "",
+        format: PICKER_FORMATS[inputType] || "",
+        layer: activeModal ? (inActiveModal ? " [FRONT_MODAL_LAYER - CLICKABLE]" : " [BEHIND_MODAL_OVERLAY - OCCLUDED]") : "",
         inActiveModal,
         isBehindModal,
         x: cx,
@@ -1429,27 +1716,12 @@
       .filter((line) => line.length > 0);
     const cleanBodyText = rawBodyLines.join("\n").slice(0, 40000);
 
+    for (const item of interactiveList) item.details = listedDetails(item, goalWords);
+    const notListed = found.length - interactiveList.length;
+    const moreNote = notListed > 0 ? `\n(${notListed} more controls further up or down this page are not listed. SCROLL to bring another part of the page into this list.)` : "";
     const elementsSummary = interactiveList
-      .map((item) => {
-        let layerTag = "";
-        if (activeModal) {
-          layerTag = item.inActiveModal ? " [FRONT_MODAL_LAYER - CLICKABLE]" : " [BEHIND_MODAL_OVERLAY - OCCLUDED]";
-        }
-        let desc = `${item.id} ${item.kind.toUpperCase()}: "${item.text}" (x: ${item.x}, y: ${item.y}, w: ${item.width}, h: ${item.height}) [${item.spatialAnchor}]${layerTag}`;
-        if (item.isSensitive) {
-          desc += ` [PROTECTED_FIELD]`;
-        } else if (item.options && item.options.length > 0) {
-          const optPreview = item.options.slice(0, 10).map((o) => `"${o.text || o.value}"`).join(", ");
-          desc += ` [Available Options: ${optPreview}${item.options.length > 10 ? `, ... (+${item.options.length - 10} more)` : ""}]`;
-          if (item.selectedText) desc += ` [Current: "${item.selectedText}"]`;
-        } else if (item.value) {
-          desc += ` (value: "${item.value}")`;
-        }
-        if (item.checked) desc += ` [CHECKED]`;
-        if (item.disabled) desc += ` [DISABLED]`;
-        return desc;
-      })
-      .join("\n");
+      .map((item) => `${item.id} ${item.kind.toUpperCase()}: "${item.text}" (x: ${item.x}, y: ${item.y}, w: ${item.width}, h: ${item.height})${item.details}`)
+      .join("\n") + moreNote;
 
     // Discover embedded subframes in top frame (with border/padding inset offsets)
     const iframeEntries = [];
@@ -1501,9 +1773,12 @@
       title: sanitizeString(document.title || ""),
       hasActiveModal: Boolean(activeModal),
       isCanvasHeavy,
-      interactiveElementsCount: interactiveList.length,
+      interactiveElementsCount: found.length,
       interactiveElements: interactiveList,
       elementsSummary,
+      moreNote,
+      scrollY: Math.round(window.scrollY || 0),
+      scrollMax: Math.max(0, Math.round((document.documentElement?.scrollHeight || 0) - viewportH)),
       visiblePageText: cleanBodyText,
       iframes: iframeEntries,
       viewport: viewportMeta
@@ -1582,12 +1857,11 @@
 
       for (const pt of samplePoints) {
         if (pt.x < 0 || pt.y < 0 || pt.x > (window.innerWidth || 1920) || pt.y > (window.innerHeight || 1080)) continue;
-        const topEl = document.elementFromPoint(pt.x, pt.y);
+        const topEl = deepElementFromPoint(pt.x, pt.y);
         if (!topEl) continue;
 
-        const isHit = topEl === targetElForClick || topEl === el ||
-                      targetElForClick.contains(topEl) || topEl.contains(targetElForClick) ||
-                      el.contains(topEl) || topEl.contains(el) ||
+        const isHit = holds(targetElForClick, topEl) || holds(topEl, targetElForClick) ||
+                      holds(el, topEl) || holds(topEl, el) ||
                       topEl.tagName === "IFRAME" ||
                       (targetElForClick.closest && topEl.closest &&
                        targetElForClick.closest("button, a, label, [role='button'], [role='tab'], li, [role='option'], .card") ===
@@ -1644,11 +1918,8 @@
     };
   }
 
-  // Cache & Lazy Mutation Tracking (auto-disconnects after 10s idle to save Chromebook battery)
-  let cachedContext = null;
+  // Counts page changes so a click can be checked afterwards (switches off after 10 idle seconds)
   let docMutationVersion = 1;
-  let cachedContextVersion = 0;
-  let lastSelectedText = "";
   let lazyObserver = null;
   let lazyIdleTimer = null;
   let scrollResizeAttached = false;
@@ -1712,6 +1983,7 @@
       teardownMutationTracking();
       window.removeEventListener("pointerdown", noteClick, true);
       window.removeEventListener("click", noteClick, true);
+      window.removeEventListener("keydown", noteEscape, true);
       cleanupSidekickOverlays(false);
     };
   }
@@ -1721,21 +1993,20 @@
     if (!rawUrl) return "";
     try {
       const u = new URL(rawUrl);
-      const sensitiveKeys = [
-        "token", "access_token", "auth", "code", "secret", "key", "api_key",
-        "apikey", "password", "pwd", "sig", "signature", "session", "session_id",
-        "refresh_token", "verification_token", "email", "ssn"
-      ];
       for (const k of Array.from(u.searchParams.keys())) {
-        if (sensitiveKeys.some((s) => k.toLowerCase().includes(s))) {
+        if (/token|secret|passw|pwd|signature|api_?key|ssn|session/i.test(k) || /^(?:key|code|auth|sig|sid|email)$/i.test(k)) {
           u.searchParams.set(k, "[REDACTED]");
         }
       }
+      u.hash = u.hash.replace(/((?:token|code|secret|key)=)[^&]+/gi, "$1[REDACTED]");
       return u.toString();
     } catch {
       return rawUrl.split("?")[0];
     }
   }
+
+  // About 75,000 tokens: long enough for almost any page
+  const PAGE_TEXT_LIMIT = 300000;
 
   /**
    * 1. Invisible & Off-Screen DOM Stripper + Structured Evidence Extraction + PII Redaction
@@ -1745,52 +2016,114 @@
     const startTime = typeof performance !== "undefined" ? performance.now() : Date.now();
     const selection = window.getSelection() ? window.getSelection().toString().trim() : "";
 
-    // Check cache validity against document mutation version
-    if (cachedContext && cachedContextVersion === docMutationVersion) {
-      const sanitizedSelection = sanitizeString(selection);
-      if (sanitizedSelection === lastSelectedText) {
-        return {
-          ...cachedContext,
-          extractionTimeMs: (typeof performance !== "undefined" ? performance.now() : Date.now()) - startTime,
-          fromCache: true
-        };
-      }
-      lastSelectedText = sanitizedSelection;
-      return {
-        ...cachedContext,
-        selectedText: sanitizedSelection,
-        extractionTimeMs: (typeof performance !== "undefined" ? performance.now() : Date.now()) - startTime,
-        fromCache: true
-      };
-    }
-
     const metadata = extractDocumentMetadata();
-    const { structuredUnits, structuredTables, formattedBody } = extractStructuredEvidence(document.body, 100000);
+    const { structuredUnits, structuredTables, formattedBody, truncated } = extractStructuredEvidence(document.body, PAGE_TEXT_LIMIT);
     const interactiveElements = indexInteractiveElements();
     const sanitizedSelection = sanitizeString(selection);
-    lastSelectedText = sanitizedSelection;
 
-    if (typeof ensureMutationTracking === "function") ensureMutationTracking();
-    const result = {
+    return {
       title: sanitizeString(document.title || "Untitled"),
       url: sanitizeUrl(window.location.href || ""),
       author: metadata.author || "",
       date: metadata.date || "",
       selectedText: sanitizedSelection,
-      bodyText: formattedBody,
+      bodyText: redactLabelledSecrets(formattedBody),
+      truncated,
+      contentType: document.contentType || "",
+      filledFields: listFilledFields(),
+      buildFacts: describeBuild(),
       structuredEvidence: structuredUnits,
       tables: structuredTables,
       charCount: formattedBody.length,
       interactiveElements: interactiveElements.slice(0, 80),
       surveyData: null,
       extractionTimeMs: (typeof performance !== "undefined" ? performance.now() : Date.now()) - startTime,
-      fromCache: false,
       mutationVersion: docMutationVersion
     };
+  }
 
-    cachedContext = result;
-    cachedContextVersion = docMutationVersion;
-    return result;
+  /** Boxes the user has filled in. The worker passes the values on only when the question is about them. */
+  function listFilledFields() {
+    const out = [];
+    walkAllNodes(document.body, (el) => {
+      if (out.length >= 40 || !/^(?:INPUT|TEXTAREA)$/.test(el.tagName || "")) return;
+      if (el.tagName === "INPUT" && !/^(?:text|search|email|tel|url|number|date|time|month|week|datetime-local)$/.test(el.type)) return;
+      const value = String(el.value || "").trim();
+      if (!value || !isVisible(el)) return;
+      const hidden = isPaymentWidgetOrSensitiveField(el);
+      out.push({ label: sanitizeString(fieldLabel(el)).slice(0, 80) || "unnamed box", chars: value.length, value: hidden ? null : sanitizeString(value).slice(0, 8000) });
+    });
+    return out;
+  }
+
+  /**
+   * How the site is put together, for questions its words cannot answer (what it would cost to build,
+   * what it runs on, how complex it is). Counts and known tool names only, never form values or full links.
+   */
+  function describeBuild() {
+    try {
+      const count = (sel) => document.querySelectorAll(sel).length;
+      const urls = [
+        ...Array.from(document.querySelectorAll("script[src], link[href], img[src], source[src], iframe[src]"), (e) => e.src || e.href),
+        ...performance.getEntriesByType("resource").map((e) => e.name)
+      ].filter((u) => /^https?:/i.test(u));
+      const loaded = urls.join("\n").toLowerCase();
+      const made = (document.querySelector('meta[name="generator"]')?.getAttribute("content") || "").slice(0, 60);
+      const has = (sel) => Boolean(document.querySelector(sel));
+      const tools = [
+        ["Next.js", has("#__next, script#__NEXT_DATA__") || loaded.includes("/_next/")],
+        ["Nuxt", has("#__nuxt")],
+        ["Astro", has("astro-island") || loaded.includes("/_astro/")],
+        ["SvelteKit", loaded.includes("/_app/immutable/")],
+        ["Angular", has("[ng-version]")],
+        ["Webflow", has("html[data-wf-site]")],
+        ["Framer", has("[data-framer-name], [data-framer-component-type]") || loaded.includes("framerusercontent.com")],
+        ["Wix", loaded.includes("static.wixstatic.com") || loaded.includes("parastorage.com")],
+        ["Squarespace", loaded.includes("squarespace.com")],
+        ["Shopify", loaded.includes("cdn.shopify.com")],
+        ["WordPress", loaded.includes("/wp-content/")],
+        ["Three.js (3D)", has('canvas[data-engine*="three" i]') || /three(?:\.module)?(?:\.min)?\.js/.test(loaded)],
+        ["Spline (3D)", has("spline-viewer") || loaded.includes("spline.design") || loaded.includes(".splinecode")],
+        ["3D model files", has("model-viewer") || /\.(?:glb|gltf)(?:[?#\n]|$)/.test(loaded)],
+        ["GSAP animation", has(".pin-spacer") || /gsap|scrolltrigger/.test(loaded)],
+        ["Lottie animation", has("lottie-player, dotlottie-player") || loaded.includes("lottie")],
+        ["Stripe payments", loaded.includes("js.stripe.com")],
+        ["Tailwind CSS", loaded.includes("tailwind")]
+      ].filter(([, found]) => found).map(([name]) => name);
+
+      const paths = new Set();
+      for (const a of document.querySelectorAll("a[href]")) {
+        if (a.origin !== location.origin) continue;
+        const parts = a.pathname.split("/").filter(Boolean).slice(0, 2).filter((p) => p.length <= 40 && !/\d{4,}|%|@/.test(p));
+        paths.add(`/${parts.join("/")}`);
+      }
+      const canvases = Array.from(document.querySelectorAll("canvas")).filter((c) => c.clientWidth * c.clientHeight > 10000).length;
+      const screens = Math.max(1, Math.round(document.documentElement.scrollHeight / Math.max(1, window.innerHeight)));
+      const animations = typeof document.getAnimations === "function" ? document.getAnimations().length : 0;
+      // 3D made with plain CSS has no canvas or library to spot
+      const layers3d = Array.from(document.body.querySelectorAll("*")).slice(0, 4000).filter((e) => {
+        const style = getComputedStyle(e);
+        return style.transformStyle === "preserve-3d" || style.transform.startsWith("matrix3d");
+      }).length;
+      const ownCode = performance.getEntriesByType("resource")
+        .filter((e) => e.name.startsWith(location.origin) && /\.m?js(?:[?#]|$)/.test(e.name))
+        .reduce((sum, e) => sum + (e.decodedBodySize || 0), 0);
+      // Picture-led sites keep their content in image descriptions and control labels, which page text leaves out
+      const labels = new Set();
+      for (const e of document.querySelectorAll("img[alt], [aria-label]")) {
+        const label = (e.getAttribute("alt") || e.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 80);
+        if (label.length > 2) labels.add(label);
+      }
+      return [
+        `Tools detected: ${tools.join(", ") || "none recognised (bundled code can hide them)"}${made ? `. Generator tag: ${made}` : ""}`,
+        `This page: about ${screens} screens tall, ${count("section, main > div, main > article")} sections, ${count("h1, h2, h3")} headings, ${count("img, picture")} images, ${count("video")} videos, ${count("svg")} SVG graphics`,
+        `Interactive: ${canvases} large canvases (3D or custom drawing), ${layers3d} elements in CSS 3D, ${animations} animations running now, ${count("form")} forms, ${count("input, select, textarea")} fields, ${count("button, [role=button]")} buttons, ${count("iframe")} embeds, ${Math.round(ownCode / 1024)} KB of its own JavaScript`,
+        `Image descriptions and control labels: ${Array.from(labels).slice(0, 40).join("; ") || "none"}`,
+        `Pages linked from here on the same site: ${paths.size}${paths.size ? ` (${Array.from(paths).slice(0, 25).join(", ")})` : ""}`
+      ].map(sanitizeString).join("\n");
+    } catch {
+      return "";
+    }
   }
 
   /**
@@ -1986,7 +2319,7 @@
   /**
    * Structured Evidence Extraction
    */
-  function extractStructuredEvidence(rootNode, maxChars = 100000) {
+  function extractStructuredEvidence(rootNode, maxChars = PAGE_TEXT_LIMIT) {
     const structuredUnits = [];
     const structuredTables = [];
     const textChunks = [];
@@ -2017,7 +2350,7 @@
       }
 
       if (nodeName === "IFRAME") {
-        return; // A1: Do not traverse or incorporate child iframes
+        return; // Frames are read on their own (extractFrameSnippet), so they can never pass as the page itself
       }
 
       if (node.nodeType === Node.ELEMENT_NODE) {
@@ -2200,14 +2533,29 @@
     return {
       structuredUnits,
       structuredTables,
+      truncated: totalLength >= maxChars,
       formattedBody: textChunks.join("").slice(0, maxChars).trim()
     };
   }
 
   /**
-   * PII, Credential & Unicode Injection Sanitizer
-   * A4: Strips all Unicode Tag Characters and zero-width smugglers
-   * A15: Comprehensive redaction covering Bearer, JWT, API keys, AWS, GitHub PATs, CC, Amex, SSN, emails, phone
+   * Secrets that are only recognisable by the words next to them. Runs on single pieces of text and once more
+   * on the whole page, where the label and the value can sit in different table cells.
+   */
+  function redactLabelledSecrets(text) {
+    return String(text || "")
+      .replace(/\b\d{3}[- .]?\d{2}[- .]?\d{4}\b/g, (match, offset, full) =>
+        /^(?!000|666|9)\d{3}-(?!00)\d{2}-(?!0000)\d{4}$/.test(match) || /\bssn\b|social.?security|\bitin\b/i.test(full.slice(Math.max(0, offset - 40), offset)) ? "[REDACTED_SSN]" : match)
+      .replace(/\b([a-z][a-z0-9+.-]{1,20}:\/\/[^\s:@/]{0,60}):[^\s@/]{1,200}@/gi, "$1:[REDACTED_PASSWORD]@")
+      .replace(/\b(pass(?:word|phrase|code)|pwd|contraseña|senha|mot de passe|passwort|kennwort)(\s*(?:[:=|]|\bis\b)\s*)(?=\S*[\d!@#$%^&*_-])(?!\[REDACTED)\S{4,}/gi, "$1$2[REDACTED_PASSWORD]")
+      .replace(/\b((?:verification|security|login|log-in|sign-?in|one[- ]time|authentication|two-factor|2fa|otp)\s+(?:code|passcode|pin|password)\b[^\d\n]{0,25})(?:[A-Z]-)?\d(?:[ -]?\d){2,8}\b/gi, "$1[REDACTED_CODE]")
+      .replace(/\b(?:[A-Z]-)?\d{4,8}(?=\s+is your\b[^.\n]{0,40}\bcode\b)/g, "[REDACTED_CODE]")
+      .replace(/\b((?:recovery|backup)\s+(?:code|key)s?\b\s*(?:is|are)?\s*[:=|]?\s*)(?:(?=[\w-]*\d)[\w-]{6,}[\s,]*)+/gi, "$1[REDACTED_CODE] ");
+  }
+
+  /**
+   * Removes invisible characters used to smuggle instructions, and hides credentials: keys, tokens, passwords,
+   * login codes, card and bank numbers, social security numbers. Emails and phone numbers stay: people ask for them.
    */
   function sanitizeString(str) {
     if (!str) return "";
@@ -2233,6 +2581,10 @@
     // 3. Google API keys (ending with letter, digit, underscore or dash)
     cleaned = cleaned.replace(/\bAIza[0-9A-Za-z\-_]{35}(?=[^\w\-]|\b|$)/g, "[REDACTED_API_KEY]");
 
+    cleaned = cleaned.replace(/-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)/g, "[REDACTED_PRIVATE_KEY]");
+    cleaned = cleaned.replace(/\bxox[a-z]-[A-Za-z0-9-]{10,}|\bxapp-[A-Za-z0-9-]{10,}/g, "[REDACTED_SLACK_TOKEN]");
+    cleaned = cleaned.replace(/(hooks\.slack\.com\/services\/)[A-Za-z0-9/]{10,}/g, "$1[REDACTED_SLACK_TOKEN]");
+
     // 4. GitHub PATs and Classic tokens
     cleaned = cleaned.replace(/\bgithub_pat_[a-zA-Z0-9_]{30,}\b/g, "[REDACTED_GITHUB_TOKEN]");
     cleaned = cleaned.replace(/\bgh[pousr]_[a-zA-Z0-9]{36,}\b/g, "[REDACTED_GITHUB_TOKEN]");
@@ -2243,24 +2595,8 @@
     // 6. AWS Access Keys
     cleaned = cleaned.replace(/\bAKIA[0-9A-Z]{16}\b/g, "[REDACTED_AWS_KEY]");
 
-    // 7. Emails
-    cleaned = cleaned.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "[REDACTED_EMAIL]");
-
-    // 8. US & International Phone Numbers (requires formatting delimiters to prevent corrupting raw 10-digit order IDs)
-    cleaned = cleaned.replace(/(?:^|[^\w+])(?:\+?1[-. ]?)?(?:\(\d{3}\)[-. ]|\d{3}[-. ])\d{3}[-. ]\d{4}\b/g, (m) => {
-      const prefix = m.startsWith(" ") ? " " : "";
-      return `${prefix}[REDACTED_PHONE]`;
-    });
-
-    // 9. US Social Security Numbers (dashed, spaced, dot, or unformatted 9-digit with SSN context)
-    cleaned = cleaned.replace(/\b\d{3}[- \.]\d{2}[- \.]\d{4}\b/g, "[REDACTED_SSN]");
-    cleaned = cleaned.replace(/\b\d{9}\b/g, (match, offset, fullStr) => {
-      const preceding = fullStr.substring(Math.max(0, offset - 20), offset).toLowerCase();
-      if (preceding.includes("ssn") || preceding.includes("social") || preceding.includes("security")) {
-        return "[REDACTED_SSN]";
-      }
-      return match;
-    });
+    // 7. Social security numbers, passwords and login codes, by the words next to them
+    cleaned = redactLabelledSecrets(cleaned);
 
     // 10. International Bank Account Numbers (IBAN with ISO 7064 Mod-97 checksum validation)
     cleaned = cleaned.replace(/\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/g, (match) => {
@@ -2517,6 +2853,7 @@
     if (!el) return false;
     const t = String(el.type || "").toLowerCase();
     if (t === "password") return true;
+    if (/^(?:INPUT|TEXTAREA)$/.test(el.tagName || "") && /(?:recovery|backup|verification|security|login|sms|2fa|otp|mfa)\s*code|secret|passcode|password|social security|card number|\bcv[vc]\b|\bpin\b/i.test(fieldLabel(el))) return true;
 
     let current = el;
     let depth = 0;
@@ -2548,13 +2885,19 @@
         attrs.includes("exp-date") ||
         attrs.includes("exp-month") ||
         attrs.includes("exp-year") ||
-        /\b(password|ssn|social.?security|routing|iban|pin|secret|token|one-time-code)\b/i.test(attrs)
+        /\b(password|ssn|social.?security|routing|iban|pin|secret|token|one-time-code)\b|(?:recovery|backup|verification|security|login|auth\w*|sms|2fa|otp|mfa|reset)[\s_-]*(?:code|key|phrase)|\b(?:otp|mfa|2fa|passcode|seed.?phrase|api.?key)\b/i.test(attrs)
       ) {
         return true;
       }
       current = current.parentElement;
       depth++;
     }
+    return false;
+  }
+
+  /** Like a.contains(b), also when b is inside a web component. */
+  function holds(a, b) {
+    for (let n = b; n; n = n.parentNode || n.host) if (n === a) return true;
     return false;
   }
 
@@ -2574,6 +2917,22 @@
     const raw = (isInputButton ? (el.value || el.alt) : "") || el.innerText || el.textContent
       || el.getAttribute("aria-label") || el.getAttribute("title") || "";
     return sanitizeString(String(raw).replace(/\s+/g, " ").trim()).slice(0, 100);
+  }
+
+  const HARMLESS_ICON_RE = /\b(?:close|dismiss|menu|hamburger|nav|search|magnif\w*|next|prev\w*|arrow|chevron|caret|angle|play|pause|mute|volume|expand|collapse|more|ellipsis|dots|kebab|back|forward|up|down|left|right|toggle|dropdown|drop|info|help|question|zoom|fullscreen|calendar|date|clock|eye|filter|sort|home|settings?|gear|cog|theme|dark|light|sun|moon|refresh|reload|copy|plus|minus|slide|carousel|swiper|accordion|tab)\b/i;
+  const TELLING_ICON_RE = /\b(?:trash|delete|remove|bin|send|paper\s?plane|submit|pay\w*|credit|cart|basket|bag|buy|checkout|heart|like|share|download|upload|edit|pencil|user|log\s?out|sign\s?out|power|lock|archive|star|bell|reply|check|tick|save)\b/i;
+
+  /** What the picture on a nameless button suggests: a word, "harmless", or nothing. */
+  function iconHint(el) {
+    const bits = [];
+    for (const e of [el, ...Array.from(el.querySelectorAll("*")).slice(0, 12)]) {
+      bits.push(typeof e.className === "string" ? e.className : (e.getAttribute("class") || ""), e.id || "", e.getAttribute("data-testid") || "", e.getAttribute("data-icon") || "",
+        e.getAttribute("alt") || "", e.getAttribute("name") || "", (e.getAttribute("href") || e.getAttribute("xlink:href") || "").replace(/^.*#/, ""), e.tagName === "title" ? e.textContent : "");
+    }
+    const words = bits.join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_\-./]+/g, " ");
+    const telling = words.match(TELLING_ICON_RE);
+    if (telling) return telling[0].toLowerCase();
+    return HARMLESS_ICON_RE.test(words) || el.hasAttribute("aria-expanded") || el.hasAttribute("aria-haspopup") ? "harmless" : "";
   }
 
   const SUBMIT_LIKE_LABEL_RE = /^\W*(?:send|post|reply|comment|publish|submit|pay|buy|order|purchase|place|check\s?out|confirm|transfer|donate|subscribe)\b/i;
@@ -2632,7 +2991,12 @@
       isComposer,
       submitLabel,
       formHasPayment: Boolean(form && form.querySelector('[autocomplete*="cc-"], [name*="cardnumber" i], [name*="card_number" i], [name*="card-number" i], [name*="cvc" i], [name*="cvv" i], iframe[src*="stripe" i], iframe[src*="braintree" i], iframe[src*="paypal" i]')),
+      formHasAddress: Boolean(form && form.querySelector('[autocomplete*="street-address"], [autocomplete*="address-line"], [name*="address1" i], [name*="address_1" i], [name*="address-line" i], [name*="addressline" i], [name*="street" i]')),
       isPayment: isPaymentWidgetOrSensitiveField(el),
+      opensPage: tag === "a" && /^https?:/.test(el.href || "") && !el.hasAttribute("onclick") && role !== "button",
+      aboutCookies: isButton && Boolean(el.closest('[id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [class*="gdpr" i]')
+        || (/cookie/i.test(el.closest('dialog, [role="dialog"], [role="alertdialog"], [class*="banner" i], [class*="modal" i], [class*="popup" i]')?.innerText || ""))),
+      iconHint: isButton && !isInput ? iconHint(el) : "",
       type
     };
   }
@@ -2783,7 +3147,7 @@
   function getLiveCoordinates(selector, fallbackX, fallbackY) {
     if (fallbackX !== undefined && fallbackY !== undefined) {
       try {
-        const elAtPoint = document.elementFromPoint(fallbackX, fallbackY);
+        const elAtPoint = deepElementFromPoint(fallbackX, fallbackY);
         if (isPaymentWidgetOrSensitiveField(elAtPoint)) {
           return { x: fallbackX, y: fallbackY, verified: false, blocked: true, reason: "Payment widget lockout" };
         }
@@ -2866,12 +3230,11 @@
 
           for (const pt of samplePoints) {
             if (pt.x < 0 || pt.y < 0 || pt.x > (window.innerWidth || 1920) || pt.y > (window.innerHeight || 1080)) continue;
-            let topEl = document.elementFromPoint(pt.x, pt.y);
+            let topEl = deepElementFromPoint(pt.x, pt.y);
             if (!topEl) continue;
 
-            let isHit = topEl === targetElForCoords || topEl === el ||
-                        targetElForCoords.contains(topEl) || topEl.contains(targetElForCoords) ||
-                        el.contains(topEl) || topEl.contains(el) ||
+            let isHit = holds(targetElForCoords, topEl) || holds(topEl, targetElForCoords) ||
+                        holds(el, topEl) || holds(topEl, el) ||
                         topEl.tagName === "IFRAME" ||
                         (targetElForCoords.closest && topEl.closest &&
                          targetElForCoords.closest("button, a, label, [role='button'], [role='tab'], li, [role='option'], .card") ===
@@ -2883,8 +3246,8 @@
                 rect = targetElForCoords.getBoundingClientRect();
                 liveX = Math.round(rect.left + rect.width / 2);
                 liveY = Math.round(rect.top + rect.height / 2);
-                topEl = document.elementFromPoint(liveX, liveY);
-                if (topEl && (topEl === targetElForCoords || targetElForCoords.contains(topEl) || topEl.contains(targetElForCoords))) {
+                topEl = deepElementFromPoint(liveX, liveY);
+                if (topEl && (holds(targetElForCoords, topEl) || holds(topEl, targetElForCoords))) {
                   isHit = true;
                 }
               } catch {}
@@ -2931,6 +3294,20 @@
   /**
    * Captures a comprehensive pre-action state snapshot for truthful post-action verification.
    */
+  function coverOf(el) {
+    try {
+      const rect = el?.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) return "";
+      const topEl = deepElementFromPoint(Math.round(rect.left + rect.width / 2), Math.round(rect.top + rect.height / 2));
+      if (!topEl || holds(el, topEl) || holds(topEl, el)) return "";
+      const over = topEl.matches('.modal-backdrop, .overlay, [role="dialog"], [role="alertdialog"], .sticky-header, header, .banner, [class*="modal"], [class*="overlay"]') ||
+        window.getComputedStyle(topEl).position === "fixed";
+      return over ? topEl.tagName.toLowerCase() + (topEl.className ? "." + String(topEl.className).split(" ")[0] : "") : "";
+    } catch {
+      return "";
+    }
+  }
+
   function capturePreStateSnapshot(selector) {
     let el = null;
     if (selector) {
@@ -2954,6 +3331,7 @@
       title: document.title || "",
       mutationVersion: docMutationVersion,
       openModalCount: openModals.length,
+      coveredBy: coverOf(el),
       inputValue: el && ("value" in el) && !isSensitiveField ? String(el.value || "") : undefined,
       selectedValue: el && el.tagName === "SELECT" ? String(el.value || "") : undefined,
       selectedLabel,
@@ -2991,31 +3369,16 @@
     currentPostState.atScrollBoundary = isAtTop || isAtBottom;
     const withPost = (obj) => ({ ...obj, postState: currentPostState });
 
-    // Overlay interception check
-    if (el) {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        const cx = Math.round(rect.left + rect.width / 2);
-        const cy = Math.round(rect.top + rect.height / 2);
-        if (cx >= 0 && cx <= window.innerWidth && cy >= 0 && cy <= window.innerHeight) {
-          try {
-            const topEl = document.elementFromPoint(cx, cy);
-            if (topEl && topEl !== el && !el.contains(topEl) && !topEl.contains(el)) {
-              const isOver = topEl.matches?.('.modal-backdrop, .overlay, [role="dialog"], [role="alertdialog"], .sticky-header, header, .banner, [class*="modal"], [class*="overlay"]') ||
-                window.getComputedStyle(topEl).position === "fixed";
-              if (isOver) {
-                return withPost({
-                  success: false,
-                  outcome: "intercepted",
-                  isIntercepted: true,
-                  interceptedBy: topEl.tagName.toLowerCase() + (topEl.className ? "." + String(topEl.className).split(" ")[0] : ""),
-                  reason: `Click intercepted by pointer overlay (${topEl.tagName.toLowerCase()})`
-                });
-              }
-            }
-          } catch {}
-        }
-      }
+    // Something already lay over it before the click. (If the click itself opened it, the click worked.)
+    const cover = preState?.coveredBy ? coverOf(el) : "";
+    if (cover) {
+      return withPost({
+        success: false,
+        outcome: "intercepted",
+        isIntercepted: true,
+        interceptedBy: cover,
+        reason: `Click intercepted by pointer overlay (${cover})`
+      });
     }
 
     // Explicit postcondition verification
@@ -3212,6 +3575,12 @@
    */
   function executeDOMFallback(cdpAction, params) {
     params = params || {};
+    const pressEnterIn = (box) => {
+      const key = (type) => box.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true }));
+      const wanted = key("keydown") && key("keypress");
+      key("keyup");
+      if (wanted && box.tagName === "INPUT" && box.form) box.form.requestSubmit();
+    };
     function resolveFallbackElement(p) {
       p = p || {};
       let el = resolveTargetElement(p.selector || p.targetId, { x: p.x, y: p.y });
@@ -3222,7 +3591,7 @@
         } catch {}
       }
       if (!el && p.x !== undefined && p.y !== undefined && !isNaN(p.x) && !isNaN(p.y)) {
-        el = document.elementFromPoint(p.x, p.y);
+        el = deepElementFromPoint(p.x, p.y);
       }
       return el;
     }
@@ -3359,39 +3728,27 @@
     }
 
     if (cdpAction === "type") {
-      if (targetEl) {
-        // A10: Prevent typing into password or payment fields
-        if (targetEl.type === "password" || isPaymentWidgetOrSensitiveField(targetEl)) {
-          throw new Error("Security Exception: Automated typing into password or payment fields is strictly blocked.");
-        }
-        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
-        if (typeof targetEl.focus === "function") targetEl.focus();
-        const txt = params.text || "";
-        if ("value" in targetEl) {
-          const isTextarea = (typeof window.HTMLTextAreaElement !== "undefined" && targetEl instanceof window.HTMLTextAreaElement) || targetEl.tagName === "TEXTAREA";
-          const proto = isTextarea ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
-          const nativeSetter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-          if (nativeSetter) {
-            nativeSetter.call(targetEl, txt);
-          } else {
-            targetEl.value = txt;
-          }
-        } else {
-          targetEl.innerText = txt;
-        }
-        targetEl.dispatchEvent(new Event("input", { bubbles: true }));
-        targetEl.dispatchEvent(new Event("change", { bubbles: true }));
-        if (params.pressEnter) {
-          targetEl.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
-          targetEl.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
-          if (targetEl.form && typeof targetEl.form.dispatchEvent === "function") {
-            targetEl.form.dispatchEvent(new Event("submit", { bubbles: true }));
-          }
-        }
-        showActionIndicator(params.x || 100, params.y || 100, `Typed: ${txt.slice(0, 20)}`);
-        return { typed: true, textLength: txt.length, domFallback: true };
-      }
-      throw new Error("Target element not found for DOM type fallback");
+      const id = params.targetId || params.selector;
+      const txt = String(params.text || "");
+      const begun = beginTyping(id, txt);
+      if (!begun.success) throw new Error(begun.error);
+      if (begun.filled) return { typed: true, kind: begun.kind, domFallback: true };
+      resolveTargetElement(id)?.click?.();
+      const ready = prepareTyping(id, { replace: params.replace, text: txt });
+      if (!ready.success) throw new Error(ready.error);
+      const box = typing.box;
+      if ("value" in box) setNativeValue(box, ready.text);
+      else if (!document.execCommand(txt ? "insertText" : "delete", false, ready.text)) throw new Error("This text box did not accept the text.");
+      if (params.pressEnter) pressEnterIn(box);
+      showActionIndicator(params.x || 100, params.y || 100, `Typed: ${txt.slice(0, 20)}`);
+      return { typed: true, textLength: txt.length, kind: ready.kind, domFallback: true };
+    }
+
+    if (cdpAction === "key_press" && params.key === "Enter") {
+      const box = focusedElement();
+      if (!box) throw new Error("Nothing has keyboard focus.");
+      pressEnterIn(box);
+      return { keyPressed: "Enter", domFallback: true };
     }
 
     if (cdpAction === "scroll") {
@@ -3735,17 +4092,9 @@
     const role = (el.getAttribute("role") || "").toLowerCase();
     const type = (el.getAttribute("type") || "").toLowerCase();
     const aria = el.getAttribute("aria-label") || "";
-    let label = "";
-    if (el.id) {
-      try {
-        const lbl = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
-        if (lbl) label = (lbl.innerText || lbl.textContent || "").trim();
-      } catch {}
-    }
-    if (!label && el.closest("label")) {
-      label = (el.closest("label").innerText || "").trim();
-    }
-    const text = (el.innerText || el.value || el.getAttribute("title") || "").replace(/\s+/g, " ").trim();
+    const isField = el.matches(FIELD_SELECTOR);
+    const label = isField ? fieldLabel(el) : "";
+    const text = isField ? "" : (el.innerText || (el.tagName === "INPUT" ? el.value : "") || el.getAttribute("title") || "").replace(/\s+/g, " ").trim();
     const neighborText = (el.parentElement?.innerText || "").replace(/\s+/g, " ").trim().slice(0, 120);
     let hrefHost = "";
     if (tag === "a" && el.href) {
@@ -3767,7 +4116,7 @@
   }
 
   function captureInteractiveFingerprints(maxItems = 160) {
-    const els = getPiercedElements(document, 'a, button, input, select, textarea, [role="button"], [role="link"], [role="tab"], [role="checkbox"], [role="menuitem"]');
+    const els = getPiercedElements(document, 'a, button, input, select, textarea, [role="button"], [role="link"], [role="tab"], [role="checkbox"], [role="menuitem"], [contenteditable]');
     const out = [];
     for (const el of els) {
       if (out.length >= maxItems) break;

@@ -1,0 +1,2 @@
+watched 250 s with nothing happening: worker started 1 times, awake 11% of the time, CPU used by the extension process 70 ms
+wakes at 0s, sleeps at 27s

@@ -242,13 +242,12 @@ test("content.js PII redaction, URL param stripping (incl. email/ssn), and sensi
   assert.ok(helpers, "Expected __SIDEKICK_PRIVACY_HELPERS__ to be exposed");
 
   const redactedText = helpers.sanitizeString(
-    "Email jane.doe@example.com SSN 123-45-6789 Card 4111-1111-1111-1111 Bearer abcdefghijklmnopqrstuvwxyz12345"
+    "Call (555) 010-4477 or email jane.doe@example.com. SSN 123-45-6789 Card 4111-1111-1111-1111 Bearer abcdefghijklmnopqrstuvwxyz12345"
   );
-  assert.ok(!redactedText.includes("jane.doe@example.com"));
+  assert.match(redactedText, /\(555\) 010-4477 or email jane\.doe@example\.com/, "contact details on a page stay readable");
   assert.ok(!redactedText.includes("123-45-6789"));
   assert.ok(!redactedText.includes("4111-1111-1111-1111"));
   assert.ok(!redactedText.includes("abcdefghijklmnopqrstuvwxyz12345"));
-  assert.match(redactedText, /\[REDACTED_EMAIL\]/);
   assert.match(redactedText, /\[REDACTED_SSN\]/);
   assert.match(redactedText, /\[REDACTED_CREDIT_CARD\]/);
   assert.match(redactedText, /\[REDACTED_AUTH_TOKEN\]/);
@@ -362,7 +361,8 @@ test("background.js regression checks: urlLower scope, WAITING_APPROVAL keep-ali
   assert.match(sp, /f\.detectedText/);
   assert.match(sp, /f\.type === "prechecked_opt_in"/);
   assert.match(sp, /step\.status === "complete" \|\| step\.status === "completed"/);
-  assert.match(sp, /\.slice\(0,\s*100000\)/);
+  // Page text is cut in one place only, far above the length of an ordinary page
+  assert.match(fs.readFileSync(path.resolve("public/content.js"), "utf8"), /const PAGE_TEXT_LIMIT = 300000;/);
   assert.match(sp, /keyFingerprint:\s*fp/);
   assert.match(sp, /if \(isAgentActivelyRunning\(\)\)\s*\{\s*stopAgentLoop\(\);/);
 });

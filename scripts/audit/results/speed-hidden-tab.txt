@@ -1,0 +1,2 @@
+tab in front: COMPLETED in 1.8 s, time per step 262 ms (all: 275, 262, 262, 508, 260), screenshots sent 1 of 6
+tab behind another tab: COMPLETED in 1.8 s, time per step 264 ms (all: 262, 262, 264, 514, 269), screenshots sent 1 of 6

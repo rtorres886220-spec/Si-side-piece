@@ -1,0 +1,5 @@
+reload button on chrome://extensions: reloaded; extension is ENABLED, errors 0/0
+settings kept after the reload: true
+question about a tab that was open before: price reaches Gemini true, 341 ms
+task on another tab that was open before: pressed [1], reply "Pressed."
+problems [] []

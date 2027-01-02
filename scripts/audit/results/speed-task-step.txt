@@ -1,0 +1,4 @@
+6-step form: WAITING_APPROVAL, 6 model calls, Sidekick's own time per step 263 ms (max 514), first call after 186 ms
+   per step: 3.3 session saves (9 KB), 4.3 disk saves (20 KB), 3.5 messages to the panel; text sent 1580 tokens, screenshots on 1 of 6 calls (26 KB each)
+3 clicks on a page with 10,000 elements: COMPLETED, 4 model calls, Sidekick's own time per step 396 ms (max 401), first call after 355 ms
+   per step: 3.5 session saves (7 KB), 4.5 disk saves (21 KB), 4.3 messages to the panel; text sent 16650 tokens, screenshots on 3 of 4 calls (82 KB each)

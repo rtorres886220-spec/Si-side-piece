@@ -1,0 +1,5 @@
+as shipped             _execute_action: Ctrl+Shift+Space, emergency-stop: Alt+Shift+K, quick-summarize: Alt+Shift+S   (159.0.8154.112)
+stop on Alt+Shift+Q    _execute_action: Ctrl+Shift+Space, emergency-stop: Alt+Shift+Q, quick-summarize: Alt+Shift+S   (159.0.8154.112)
+stop on Alt+Shift+K    _execute_action: Ctrl+Shift+Space, emergency-stop: Alt+Shift+K, quick-summarize: Alt+Shift+S   (159.0.8154.112)
+stop on Alt+Shift+C    _execute_action: Ctrl+Shift+Space, emergency-stop: NO KEY, quick-summarize: Alt+Shift+S   (159.0.8154.112)
+the two keys swapped   _execute_action: Ctrl+Shift+Space, emergency-stop: Alt+Shift+S, quick-summarize: NO KEY   (159.0.8154.112)

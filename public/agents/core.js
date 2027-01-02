@@ -89,7 +89,7 @@
         retryable: true,
         message: isProxy
           ? `Server Proxy (${proxyUrl || "configured URL"}) timed out. Verify the proxy is responsive.`
-          : "Gemini API request timed out after 30s. Check your internet connection."
+          : "Gemini did not answer in time. It may be busy: please try again."
       };
     }
     if (status === 404 || lower.includes("not found") || lower.includes("not_found")) {
@@ -104,6 +104,24 @@
         code: "PROXY_AUTH_REQUIRED",
         retryable: false,
         message: "Your Server Proxy refused this request. Enter its access token (SIDEKICK_PROXY_SECRET) in Settings → Server Access Token."
+      };
+    }
+    if ((status === 400 || status === 413) && /too (?:long|large)|exceeds the maximum|token count|payload size|request entity/.test(lower)) {
+      return {
+        code: "TOO_LONG",
+        retryable: false,
+        message: "This page or file is too long for Gemini. Select the part you mean and ask again, or start a new chat."
+      };
+    }
+    if (status === 400 && !/api[_ ]key|credential|unauthenticated/.test(lower) && msg.trim()) {
+      let detail = msg;
+      try { detail = JSON.parse(msg)?.error?.message || msg; } catch {}
+      return {
+        code: "BAD_REQUEST",
+        retryable: false,
+        message: /location is not supported/i.test(detail)
+          ? "Google does not offer the Gemini API in your country or region."
+          : `Gemini did not accept this request: ${String(detail).replace(/\s+/g, " ").slice(0, 240)}`
       };
     }
     if (status === 400 || status === 401 || status === 403 || lower.includes("api_key_invalid") || lower.includes("api key not valid")) {
@@ -147,7 +165,7 @@
       return {
         code: "NETWORK_ERROR",
         retryable: true,
-        message: "Network connection error reaching Gemini API. Check your internet connection."
+        message: "Could not reach Gemini. Check your internet connection and try again."
       };
     }
     return {
@@ -510,6 +528,44 @@
   // Labels that commit something only when they lead the label ("Submit", not "How to submit a claim").
   const COMMIT_LEADING_RE = /^\W*(?:submit|delete|withdraw|donate|approve|finali[sz]e|place\s+(?:my\s+)?bid|bid\s+now|book\s+(?:now|it)|reserve\s+now|sign\s+(?:and|&)\s+\w+|accept\s+(?:and|&)\s+\w+|(?:post|reply|comment)(?:\s+(?:now|reply|comment|update|all))?\W*$)/i;
 
+  const word = (list) => new RegExp(`(?<![\\p{L}])(?:${list})(?![\\p{L}])`, "iu");
+
+  // Buttons that spend money, book something or throw something away. Always ask.
+  const HARD_COMMIT_RES = [
+    /^\W*(?:book|reserve)(?:\s+(?:now|it|this|that|a|an|the|your|my|for|flights?|rooms?|hotels?|tables?|tickets?|seats?|appointments?|trips?|stays?|cars?|tours?|with|later)\b.*)?\W*$/i,
+    /^\W*(?:get\s+it\s+now|start\s+(?:my\s+|your\s+)?(?:free\s+)?trial|try\s+(?:it\s+)?free|claim\s+(?:my\s+|your\s+)?(?:offer|trial)|upgrade|renew|proceed\s+to\s+(?:payment|pay|checkout)|continue\s+to\s+(?:payment|checkout)|complete\s+(?:order|booking|payment|reservation)|make\s+(?:a\s+|an\s+)?(?:payment|offer)|place\s+\w+|top\s+up|add\s+funds|deploy)\b/i,
+    /^\W*(?:empty\s+(?:trash|bin|cart|folder)|erase|wipe|discard|deactivate|disable\s+(?:my\s+)?account|factory\s+reset|terminate|revoke|cancel\s+(?:my\s+|the\s+|this\s+)?(?:order|booking|reservation|appointment|membership|plan|trip|flight|account)|log\s?out\s+(?:of\s+)?(?:all|everywhere)|merge(?:\s+(?:pull\s+request|branch|now))?\W*$)\b/i
+  ];
+  const FOREIGN_COMMIT_RE = new RegExp([
+    word("comprar?|cómpral[oa]|pagar?|reservar?|enviar|eliminar|borrar(?! filtros?)|confirmar|suscribir(?:se|me)|publicar|transferir|finalizar (?:la )?compra|realizar pedido|hacer pedido|finalizar pedido|excluir|apagar|assinar|finalizar").source, // Spanish, Portuguese
+    word("acheter|payer|commander|réserver|envoyer|supprimer|confirmer|valider|s['’]abonner|publier|résilier|virer").source, // French
+    word("kaufen|bezahlen|zahlen|bestellen|buchen|reservieren|senden|absenden|abschicken|löschen|bestätigen|abonnieren|kündigen|überweisen|veröffentlichen").source, // German
+    word("acquista|compra|paga|ordina|prenota|invia|elimina|conferma|abbonati|pubblica|trasferisci").source, // Italian
+    word("kopen|betalen|boeken|verzenden|versturen|verwijderen|bevestigen").source, // Dutch
+    word("купить|оплатить|заказать|отправить|удалить|подтвердить|забронировать").source,
+    "购买|購買|支付|付款|下单|下單|提交订单|删除|刪除|发送|發送|預訂|预订|购入|購入|注文|支払|送信|削除|予約|구매|결제|주문|삭제|보내기|예약"
+  ].join("|"), "iu");
+  // Buttons that change something but can be what the user just asked for. Ask unless the request says so.
+  const SOFT_COMMITS = [
+    [/^\W*(?:remove|take\s+off|clear\s+all)\b/i, /\b(?:remov|delet|clear|take\s+off|get\s+rid|empty)/i],
+    [/^\W*reset\b/i, /\breset/i],
+    [/^\W*(?:share|tweet|repost|retweet|invite)\b/i, /\b(?:shar|tweet|repost|retweet|invit)/i],
+    [/^\W*(?:sign\s+up|create\s+(?:my\s+|an\s+)?account|register|join(?:\s+(?:now|group|team|waitlist))?\W*$)/i, /\b(?:sign\s?-?\s?up|create|regist|join|account)/i],
+    [/^\W*(?:apply\s+(?:for|now|to)|submit)\b/i, /\b(?:apply|applic|submit)/i],
+    [/^\W*(?:accept|i\s+(?:agree|accept)|agree|decline)\b/i, /\b(?:accept|agree|declin|cookie|terms)/i],
+    [/^\W*(?:unsubscribe|leave|block|report|unfollow|unfriend|archive|finish)\b/i, /\b(?:unsubscrib|leav|block|report|unfollow|unfriend|archiv|finish|complete|submit)/i]
+  ];
+
+  /** Extra reasons to ask before pressing a button. `objective` is the user's own request, never page text. */
+  function assessButtonLabel(label, { objective = "", aboutCookies = false } = {}) {
+    const text = String(label || "").replace(/\s+/g, " ").trim();
+    if (!text || text.length > 60) return "";
+    if (HARD_COMMIT_RES.some((re) => re.test(text)) || (text.length <= 40 && FOREIGN_COMMIT_RE.test(text))) return `"${text}" looks like it orders, books or deletes something.`;
+    const soft = SOFT_COMMITS.find(([re]) => re.test(text));
+    if (!soft || soft[1].test(objective) || (aboutCookies && /^\W*(?:accept|i\s+(?:agree|accept)|agree|decline)/i.test(text))) return "";
+    return `"${text}" changes something you did not mention.`;
+  }
+
   function isCommitLabel(label) {
     const text = String(label || "").replace(/\s+/g, " ").trim();
     if (!text) return false;
@@ -538,7 +594,7 @@
    *       (see describeActionTarget in content.js), or null if it could not be read.
    * Unknown targets ask the user instead of being assumed safe.
    */
-  function assessActionRisk({ actionType = "CLICK", elementMeta = null, live = null, actionArg = "", textToType = "", pressEnter = false, detail = "" } = {}) {
+  function assessActionRisk({ actionType = "CLICK", elementMeta = null, live = null, actionArg = "", textToType = "", pressEnter = false, detail = "", objective = "" } = {}) {
     const act = String(actionType || "").toUpperCase();
     const safe = { requiresApproval: false, category: "SAFE", reason: "" };
     const ask = (category, reason) => ({ requiresApproval: true, category, reason });
@@ -564,6 +620,12 @@
       if (isPointer || isKey || act === "DRAG_AND_DROP" || meta.isButton) {
         const hit = [meta.text, meta.ariaLabel, meta.title].find(isCommitLabel);
         if (hit) return ask("COMMIT_ACTION", `"${String(hit).trim().slice(0, 60)}" looks like it commits or sends something.`);
+        // Links only open a page, and boxes only take input: this is about buttons
+        const isField = ["input", "textarea", "select", "label"].includes(meta.tag) && !meta.isButton;
+        if (!isField && !(meta.tag === "a" && meta.opensPage)) {
+          const why = [meta.text, meta.ariaLabel, meta.title].map((l) => assessButtonLabel(l, { objective, aboutCookies: Boolean(live?.aboutCookies) })).find(Boolean);
+          if (why) return ask("COMMIT_ACTION", why);
+        }
       }
       return safe;
     };
@@ -605,6 +667,12 @@
     if (isPointer) {
       if (live?.isSubmit && live.formHasPayment) {
         return ask("PAYMENT_OR_PURCHASE", "This button submits a form that contains payment fields.");
+      }
+      if (live?.isSubmit && live.formHasAddress) {
+        return ask("SENDS_PERSONAL_DETAILS", "This button sends a form that contains a postal address.");
+      }
+      if (live?.isButton && !live.isInput && ![elementMeta, live].some((m) => m && (m.text || m.ariaLabel || m.title))) {
+        if (live.iconHint !== "harmless") return ask("UNREADABLE_TARGET", live.iconHint ? `This button has no name. Its picture suggests "${live.iconHint}".` : "This button has no name, so Sidekick cannot tell what it does.");
       }
       const hasLabel = [elementMeta, live].some((m) => m && (m.text || m.ariaLabel || m.title));
       const scannedLabel = elementMeta && (elementMeta.text || elementMeta.ariaLabel || elementMeta.title);
@@ -887,6 +955,74 @@
     } catch {
       return null;
     }
+  }
+
+  /** Reads JSON that is still being written: everything that has arrived so far, with open strings and lists closed. */
+  function parsePartialJson(rawText) {
+    const s = String(rawText || "");
+    let i = s.indexOf("{");
+    if (i === -1) return null;
+    const END = {};
+    const space = () => { while (i < s.length && /\s/.test(s[i])) i++; };
+    const readString = () => {
+      let out = "";
+      for (i++; i < s.length; i++) {
+        if (s[i] === '"') { i++; return { text: out, closed: true }; }
+        if (s[i] !== "\\") { out += s[i]; continue; }
+        const code = s[i + 1] === "u" ? s.slice(i + 2, i + 6) : "";
+        if (i + 1 >= s.length || (s[i + 1] === "u" && code.length < 4)) { i = s.length; break; }
+        out += s[i + 1] === "u" ? String.fromCharCode(parseInt(code, 16)) : ({ n: "\n", t: "\t", r: "", b: "", f: "" }[s[i + 1]] ?? s[i + 1]);
+        i += s[i + 1] === "u" ? 5 : 1;
+      }
+      return { text: out, closed: false };
+    };
+    const readValue = () => {
+      space();
+      if (i >= s.length) return END;
+      if (s[i] === '"') return readString().text;
+      if (s[i] === "{") {
+        const obj = {};
+        for (i++; ;) {
+          space();
+          if (s[i] === "}") { i++; return obj; }
+          if (s[i] === ",") { i++; continue; }
+          if (s[i] !== '"') return obj;
+          const key = readString();
+          space();
+          if (!key.closed || s[i] !== ":") return obj;
+          i++;
+          const value = readValue();
+          if (value === END) return obj;
+          obj[key.text] = value;
+        }
+      }
+      if (s[i] === "[") {
+        const list = [];
+        for (i++; ;) {
+          space();
+          if (s[i] === "]") { i++; return list; }
+          if (s[i] === ",") { i++; continue; }
+          const value = readValue();
+          if (value === END) return list;
+          list.push(value);
+        }
+      }
+      const word = s.slice(i).match(/^[^\s,}\]]+/)?.[0] || "";
+      i += Math.max(1, word.length);
+      if (word === "true" || word === "false") return word === "true";
+      return word === "null" || word === "" || Number.isNaN(Number(word)) ? (i >= s.length ? END : null) : Number(word);
+    };
+    const value = readValue();
+    return value === END ? null : value;
+  }
+
+  /** How long Google asks us to wait, in seconds: from the header, or from the text of the error. 0 if it does not say. */
+  function readRetryDelaySeconds(headerValue, bodyText) {
+    const header = Number(headerValue);
+    const text = String(bodyText || "");
+    const found = text.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/) || text.match(/retry in (\d+(?:\.\d+)?)\s*s/i);
+    const seconds = Number.isFinite(header) && header > 0 ? header : found ? Number(found[1]) + 0.5 : 0;
+    return Math.min(60, Math.ceil(seconds));
   }
 
   /** Numbers of two digits or more in the answer that appear nowhere in the sources. */
@@ -1234,7 +1370,10 @@
       return { ok: true, code: "OK", reason: "" };
     }
     if (actionType === "NAVIGATE" || actionType === "OPEN_TAB") {
-      if (!/^https?:\/\//i.test(String(actionArg || "").trim())) {
+      const address = String(actionArg || "").trim();
+      const bareSite = /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$/i.test(address);
+      if (bareSite) decision.actionArg = `https://${address}`;
+      else if (!/^https?:\/\//i.test(address)) {
         return { ok: false, code: "INVALID_URL", reason: `${actionType} requires an http:// or https:// URL.` };
       }
       return { ok: true, code: "OK", reason: "" };
@@ -1399,6 +1538,62 @@
       removed: removed.slice(0, maxLines),
       summary: changed ? `+${added.length} added, -${removed.length} removed` : "No textual changes detected"
     };
+  }
+
+  // =========================================================================
+  // Page watchers: what changed, leaving out clocks and other parts that change by themselves
+  // =========================================================================
+  const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+  /** Replaces the current time, today's date and "5 minutes ago" so that two readings can be compared. */
+  function hideClock(line, at) {
+    const d = new Date(at);
+    const day = d.getDate(), month = d.getMonth();
+    const name = `(?:${MONTHS[month]}|${MONTHS[month].slice(0, 3)})\\.?`;
+    const two = (n) => `0?${n}`;
+    const today = new RegExp([
+      `(?:\\b[a-z]{3,9}day,?\\s+)?${name}\\s+${two(day)}(?:st|nd|rd|th)?(?:,?\\s+${d.getFullYear()})?\\b`,
+      `(?:\\b[a-z]{3,9}day,?\\s+)?\\b${two(day)}(?:st|nd|rd|th)?\\.?\\s+${name}(?:,?\\s+${d.getFullYear()})?`,
+      `\\b${d.getFullYear()}-${two(month + 1)}-${two(day)}\\b`,
+      `\\b(?:${two(month + 1)}[/.]${two(day)}|${two(day)}[/.]${two(month + 1)})[/.](?:${d.getFullYear()}|${String(d.getFullYear()).slice(2)})\\b`
+    ].join("|"), "gi");
+    return String(line)
+      .replace(/\b(?:\d+|an?|a few)\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|weeks?|months?)\s+ago\b|\bjust now\b|\byesterday\b/gi, "<ago>")
+      .replace(/\b\d{1,2}:(\d{2})(?::\d{2})?(?:\.\d+)?(?:\s*[ap]\.?m\b\.?)?/gi, (whole, min) => {
+        const apart = Math.abs(Number(min) - d.getMinutes());
+        return Math.min(apart, 60 - apart) <= 3 ? "<now>" : whole;
+      })
+      .replace(today, "<today>");
+  }
+
+  const watchLines = (text) => String(text || "").split(/\r?\n/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const numberless = (line) => line.replace(/\d+/g, "#");
+
+  /** Lines that differ between two readings taken seconds apart change by themselves. */
+  function findSelfChangingLines(first, second) {
+    const d = computeTextDiff(watchLines(first).join("\n"), watchLines(second).join("\n"), 400);
+    return [...new Set([...d.added, ...d.removed].map(numberless))];
+  }
+
+  function diffWatchedText(before, after, { noise = [], beforeAt = Date.now(), afterAt = Date.now() } = {}) {
+    const skip = new Set(noise);
+    const keep = (text) => watchLines(text).filter((l) => !skip.has(numberless(l)));
+    const raw = computeTextDiff(keep(before).join("\n"), keep(after).join("\n"), 2000);
+    const gone = new Map();
+    for (const l of raw.removed) { const key = hideClock(l, beforeAt); gone.set(key, [...(gone.get(key) || []), l]); }
+    const added = raw.added.filter((l) => {
+      const same = gone.get(hideClock(l, afterAt));
+      if (!same?.length) return true;
+      same.pop();
+      return false;
+    });
+    const removed = [...gone.values()].flat();
+    const changed = added.length > 0 || removed.length > 0;
+    const short = (l) => (l.length > 90 ? `${l.slice(0, 89)}…` : l);
+    const more = (n) => (n > 1 ? ` (and ${n - 1} more)` : "");
+    const summary = !changed ? "No change"
+      : added.length ? `Now says: "${short(added[0])}"${more(added.length)}` : `No longer says: "${short(removed[0])}"${more(removed.length)}`;
+    return { changed, addedCount: added.length, removedCount: removed.length, added: added.slice(0, 30), removed: removed.slice(0, 30), summary };
   }
 
   // =========================================================================
@@ -1583,6 +1778,8 @@
     toModelTurns,
     formatConversation,
     parseModelJson,
+    parsePartialJson,
+    readRetryDelaySeconds,
     findUnsupportedNumbers,
     createEnclaveNonce,
     wrapUntrustedContent,
@@ -1608,6 +1805,8 @@
     exportMessagesToMarkdown,
     hashSnapshotText,
     computeTextDiff,
+    findSelfChangingLines,
+    diffWatchedText,
     deduplicateTableRows,
     sanitizeUserProfile,
     searchMemorySessions,

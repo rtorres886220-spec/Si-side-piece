@@ -672,6 +672,7 @@ code, pre {
 }
 
 .field-caption code {
+  overflow-wrap: anywhere;
   color: var(--ink-dim);
   font-size: 11px;
 }
@@ -1112,6 +1113,48 @@ input:checked + .slider:before {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* Formatted answers */
+.message-content.md { white-space: normal; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol, .md pre, .md blockquote, .md .md-table { margin: 0 0 10px; }
+.md h2 { margin: 16px 0 6px; font-size: 14px; font-weight: 600; line-height: 1.45; color: var(--ink); }
+.md h2.md-top { font-size: 15.5px; }
+.md strong { font-weight: 600; color: var(--ink); }
+.md ul, .md ol { padding-left: 20px; }
+.md li { margin: 3px 0; }
+.md li > ul, .md li > ol { margin: 3px 0; }
+.md a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rim); text-underline-offset: 3px; }
+.md a:hover { text-decoration-color: currentColor; }
+.md code { font-family: var(--font-mono); font-size: 12.5px; padding: 1px 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.07); }
+.md pre { padding: 10px 12px; overflow-x: auto; background: var(--bg-deep); border: 1px solid var(--hairline); border-radius: 8px; line-height: 1.55; }
+.md pre code { padding: 0; background: none; white-space: pre; word-break: normal; }
+.md blockquote { padding-left: 12px; border-left: 2px solid var(--hairline-strong); color: var(--ink-dim); }
+.md hr { margin: 14px 0; border: 0; border-top: 1px solid var(--hairline); }
+.md .md-table { overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: 13px; line-height: 1.5; word-break: normal; }
+.md th, .md td { padding: 6px 10px 6px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--hairline); min-width: 56px; }
+.md th { font-weight: 600; color: var(--ink); white-space: nowrap; }
+
+.answer-status { font-size: 12px; line-height: 1.6; color: var(--mute); }
+.answer-status:empty { display: none; }
+.is-writing .message-content:not(:empty) + .answer-status { margin-top: 6px; }
+
+.show-earlier { display: block; margin: 12px auto 4px; }
+
+.queued-strip { margin-bottom: 8px; border-bottom: 1px solid var(--hairline); font-size: 12px; color: var(--ink-dim); }
+.queued-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 4px; }
+
+.history-row { display: flex; align-items: center; gap: 4px; }
+.history-open { flex: 1; min-width: 0; }
+.history-open .slash-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-row .sure { width: auto; padding: 0 8px; font-size: 12px; color: var(--danger); }
+button.slash-item { width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; }
+button.slash-item:hover { background: rgba(255, 255, 255, 0.08); }
+button.slash-item:focus-visible { outline: 2px solid var(--rim); outline-offset: -2px; }
+
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .message-row.assistant.is-error .assistant-bubble,
 .message-row.assistant.is-error .message-content {
@@ -1898,7 +1941,7 @@ input:checked + .slider:before {
 /* Toast Notification */
 .toast-notice {
   position: absolute;
-  top: 52px;
+  bottom: 132px;
   left: 50%;
   transform: translateX(-50%);
   max-width: calc(100% - 28px);
@@ -1915,9 +1958,8 @@ input:checked + .slider:before {
   padding: 7px 12px;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
   z-index: 70;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  width: max-content;
+  line-height: 1.5;
 }
 
 .toast-notice.hidden {
@@ -2533,7 +2575,8 @@ input:checked + .slider:before {
 
 .wf-tabs {
   display: flex;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 2px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--hairline);
   overflow-x: auto;
@@ -2546,7 +2589,7 @@ input:checked + .slider:before {
 }
 
 .wf-tab {
-  flex-shrink: 0;
+  flex: 1 0 auto;
   white-space: nowrap;
   background: transparent;
   border: 1px solid transparent;
@@ -2555,7 +2598,7 @@ input:checked + .slider:before {
   font-family: var(--font-sans);
   font-size: 11px;
   font-weight: 500;
-  padding: 4px 10px;
+  padding: 4px 6px;
   cursor: pointer;
   transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
 }
