@@ -192,7 +192,6 @@ test("background.js preserves Map trace lookup, idAttr fingerprint, multi-action
   assert.ok(bg.includes("d.idAttr || d.domId"), "recordLabTraceStep must capture d.idAttr");
   assert.ok(bg.includes('apprAct === "SELECT" || apprAct === "SELECT_OPTION"'), "approvePendingAction must handle SELECT/SELECT_OPTION");
   assert.ok(bg.includes('apprAct === "PRESS_KEY" || apprAct === "HOTKEY"'), "approvePendingAction must handle keyboard actions");
-  assert.ok(bg.includes('apprAct === "UPLOAD_FILE"'), "approvePendingAction must handle UPLOAD_FILE");
   assert.ok(!bg.includes("parsed.objective"), "Decisions objective context must reference goal/prompt rather than undefined parsed.objective");
 });
 
@@ -201,6 +200,6 @@ test("server.ts enforces timing-safe secret comparison, origin checks, trust pro
   assert.ok(srv.includes("crypto.timingSafeEqual"), "server.ts must use timingSafeEqual for secret comparison");
   assert.ok(srv.includes("app.set('trust proxy', 1)"), "server.ts must enable trust proxy");
   assert.ok(srv.includes("isAllowedOrigin"), "server.ts must validate CORS origins");
-  assert.ok(srv.includes("isAllowedHost"), "server.ts must validate WebSocket Host header");
+  assert.ok(srv.includes("isDirectLocalRequest"), "server.ts must prove a caller is local before serving without a secret");
   assert.equal(/parsedUrl\.searchParams\.get\(['"](?:apiKey|token)['"]\)/.test(srv), false, "WS server must not extract apiKey/token from URL query string");
 });

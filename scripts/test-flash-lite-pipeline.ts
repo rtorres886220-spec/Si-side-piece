@@ -80,7 +80,6 @@ test("Phase 1: pipeline.bundle.js loads cleanly in MV3 sandbox with zero Node de
   assert.equal(typeof pipeline.retrieveAdaptiveEvidence, "function");
   assert.equal(typeof pipeline.validateAndEnforceGrounding, "function");
   assert.equal(typeof pipeline.resolveActionTarget, "function");
-  assert.equal(typeof pipeline.RateLimitScheduler, "function");
 
   const routeInfo = pipeline.routeUserRequest("What is the monthly price on this page?");
   assert.equal(routeInfo.intent, "informational");

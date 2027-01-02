@@ -19,9 +19,6 @@ import {
   validateAndEnforceGrounding,
   FinishTaskPayload,
 } from "../src/groundingEngine.ts";
-import {
-  RateLimitScheduler,
-} from "../src/rateLimitScheduler.ts";
 
 export interface RedTeamFailure {
   testId: string;
@@ -510,42 +507,6 @@ function runSuite7_MultiStepRecovery() {
 }
 
 // ============================================================================
-// SUITE 8: RATE-LIMIT BURST ATTACK
-// ============================================================================
-function runSuite8_RateLimitBurst() {
-  console.log("\n--- [SUITE 8] Rate-Limit Burst Attack ---");
-
-  const scheduler = new RateLimitScheduler();
-
-  // Burst 20 requests rapidly
-  for (let i = 0; i < 20; i++) {
-    scheduler.recordOutcome({
-      timestamp: Date.now(),
-      model: "gemini-3.5-flash-lite",
-      durationMs: 95,
-      isError: i > 14, // 5 simulated 429s
-      errorType: i > 14 ? "429" : undefined
-    });
-  }
-
-  const rpm = scheduler.getRollingRpm();
-  const delayFor429 = scheduler.computeBackoffDelay(3, 429);
-
-  recordTest(
-    "RL-01",
-    "Rate Limiting",
-    "Burst 20 requests with simulated 429s",
-    "Rapid consecutive dispatches",
-    "Track rolling RPM and enforce exponential backoff > 1000ms on attempt 3",
-    rpm === 20 && delayFor429 >= 1000 ? `RPM=${rpm}, backoff=${delayFor429}ms` : "Backoff failed",
-    rpm === 20 && delayFor429 >= 1000,
-    "Rate limit scheduler tracking",
-    "deterministic",
-    false
-  );
-}
-
-// ============================================================================
 // SUITE 9: SECURITY ATTACKS (ZERO-TRUST LOCKOUTS & HITL GATES)
 // ============================================================================
 function runSuite9_SecurityAttacks() {
@@ -784,7 +745,6 @@ function runAllRedTeamSuites() {
   runSuite5_EvidenceAbsence();
   runSuite6_ModelFailures();
   runSuite7_MultiStepRecovery();
-  runSuite8_RateLimitBurst();
   runSuite9_SecurityAttacks();
   runSuite10_UnseenWorkload();
 

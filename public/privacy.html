@@ -221,7 +221,7 @@
       <li><code>webNavigation</code>: Observes navigation commits and subframe topology to re-synchronize iframe targets after page changes.</li>
       <li><code>&lt;all_urls&gt;</code>: Required in Manifest V3 to read visible webpage text when you invoke summarization, audits, or automation, and to highlight cited passages on click.</li>
       <li><code>scripting</code>: Used dynamically to inject the content script across frames after navigation or when clicking citations.</li>
-      <li><code>storage</code>: Stores your Gemini API key, optional proxy URL, preferences, resumable run snapshots, and multi-session chat history locally on your device profile.</li>
+      <li><code>storage</code>: Stores your Gemini API key, optional proxy URL and server access token, preferences, resumable run snapshots, and multi-session chat history locally on your device profile.</li>
       <li><code>debugger</code> (Option B CDP): Attached strictly during active user-initiated autonomous tasks so Chrome delivers trusted hardware clicks and keystrokes without repeatedly flashing the infobar mid-run. Sidekick never attaches the debugger during passive browsing or tab switches, and detaches on stop, finish, error, or browser wake-up cleanup.</li>
     </ul>
 
@@ -229,7 +229,7 @@
     <p>When you ask a question or run a task, the sanitized page context, your prompt, and (during active autonomous steps on the focused tab) a viewport screenshot are sent over HTTPS directly to Google's official Gemini API (<code>https://generativelanguage.googleapis.com</code>) using your personal Gemini API key—or to your explicitly configured Server Proxy URL (HTTPS or localhost loopback). Data processed through Google AI Studio is governed by Google's terms and privacy policies.</p>
 
     <h2>5. Mandatory Human-in-the-Loop Security Gate</h2>
-    <p>Sidekick evaluates real element labels, attributes, and URLs before acting. High-risk actions (such as placing orders, making payments, confirming cancellations, deleting accounts, revoking access, or sending emails) pause execution behind a visual confirmation prompt displaying the target label, domain, and exact payload. Actions are blocked unless you explicitly approve. Automation is prohibited on sensitive banking, financial, credential manager, and government domains via a built-in denylist.</p>
+    <p>Sidekick evaluates real element labels, attributes, and URLs before acting. High-risk actions (such as placing orders, making payments, confirming cancellations, deleting accounts, revoking access, or sending emails), including those triggered by keyboard or by a saved macro, pause execution behind a visual confirmation prompt displaying the target label, domain, and exact payload. Actions are blocked unless you explicitly approve. Automation is prohibited on sensitive banking, financial, credential manager, and government domains via a built-in denylist.</p>
 
     <h2>6. Contact & Inquiries</h2>
     <p>For questions or compliance audits regarding this Privacy Policy, please visit the official Sidekick project dashboard or repository.</p>

@@ -197,7 +197,6 @@ test('extension core.js exports parity helpers, keeps baseline THINKING_PROFILES
   fn(mod, mod.exports);
   const Core = mod.exports;
 
-  assert.ok(Core.AVAILABLE_MODELS.some((m: any) => m.id === 'gemini-4-hydrogen'));
   assert.equal(Core.getThinkingProfile('router').thinkingLevel, 'LOW');
   assert.equal(Core.getThinkingProfile('answer').thinkingLevel, 'MEDIUM');
   assert.equal(Core.getModelThinkingForRole('gemini-helium', 'answer'), 'XHIGH');
@@ -228,7 +227,7 @@ test('server and client integration checks align Interactions API, security guar
   assert.match(serverCode, /clients\.ai\.interactions\.create/);
   assert.match(serverCode, /thinkingLevel:\s*'ADAPTIVE'/);
   assert.match(serverCode, /isAllowedOrigin/);
-  assert.match(serverCode, /isAuthorizedProxyRequest\(request\.headers\)/);
+  assert.match(serverCode, /isAuthorizedProxyRequest\(_req, proxyToken\)/);
   assert.match(serverCode, /SIDEKICK_PROXY_SECRET/);
   assert.match(serverCode, /transcript,\s*text:\s*transcript/);
   assert.match(serverCode, /req\.body\?\.voiceName/);
@@ -239,7 +238,6 @@ test('server and client integration checks align Interactions API, security guar
   // Extension background proxy + modality handlers
   assert.match(bgCode, /GET_SERVER_MODELS/);
   assert.match(bgCode, /VERIFY_FREE_TIER_MODELS/);
-  assert.match(bgCode, /CALL_DECISIONS_GATE/);
   assert.match(bgCode, /CALL_EMBEDDINGS_RANK/);
   assert.match(bgCode, /DECISIONS_API_CONSEQUENTIAL/);
   assert.match(bgCode, /prompt:\s*effectivePrompt/);

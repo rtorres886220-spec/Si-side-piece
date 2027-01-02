@@ -5,7 +5,6 @@ import path from "node:path";
 import vm from "node:vm";
 
 import {
-  decomposeObjectiveDeterministic,
   isMultiStepRequest,
   createPlanLedger,
   insertPrerequisiteSubStep,

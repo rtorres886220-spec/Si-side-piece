@@ -182,7 +182,7 @@ export interface FinishTaskPayload {
 // 2. CANONICAL SYSTEM GROUNDING POLICY (ZERO TOPIC-SPECIFIC BIAS)
 // ============================================================================
 
-export const CANONICAL_GROUNDING_POLICY = `
+export const GROUNDING_SYSTEM_POLICY = `
 CORE SYSTEM DIRECTIVE: GHETTO INTELLECT & STRICT EVIDENCE GROUNDING
 
 VOICE, DEMEANOR & ATTITUDE (GHETTO INTELLECT & HIGH-IQ OPERATOR):
@@ -234,15 +234,6 @@ MANDATORY FACTUAL EXECUTION DIRECTIVES:
 When completing an informational task, call "finish_task" with structured paragraphs, verbatim citations, atomic claims, context separation notes, and any unverified claims.
 `.trim();
 
-// Backwards-compatible alias for existing imports
-export const GROUNDING_SYSTEM_POLICY = CANONICAL_GROUNDING_POLICY;
-
-export { routeUserRequest, resolveEpistemicScope } from "./deterministicRouter.ts";
-export { resolveActionTarget, validateModelActionSelection, isElementRestricted } from "./actionResolver.ts";
-export { retrieveAdaptiveEvidence } from "./adaptiveEvidenceRetriever.ts";
-export { globalRateLimitScheduler, RateLimitScheduler } from "./rateLimitScheduler.ts";
-export { globalTelemetry, TelemetryCollector } from "./instrumentation.ts";
-
 // ============================================================================
 // 3. REQUEST INTENT CLASSIFIER & MINIMUM SUFFICIENT CONTEXT PIPELINE
 // ============================================================================
@@ -267,42 +258,6 @@ export interface EvidenceWindowResult {
   totalSectionsCount: number;
   selectedTextDeduplicated: boolean;
   formattedTables?: string;
-}
-
-export function classifyRequestIntent(
-  prompt: string
-): "factual" | "research" | "comparison" | "data-extraction" | "creative" | "general" {
-  const p = (prompt || "").toLowerCase();
-
-  // Creative / Non-factual requests
-  if (
-    p.startsWith("write me a poem") ||
-    p.startsWith("write a joke") ||
-    p.startsWith("tell me a funny") ||
-    p.startsWith("generate a story") ||
-    p.startsWith("write a fiction") ||
-    p.startsWith("roleplay")
-  ) {
-    return "creative";
-  }
-
-  // Comparisons
-  if (p.includes("compare") || p.includes("versus") || p.includes(" vs ") || p.includes("difference between")) {
-    return "comparison";
-  }
-
-  // Data / Table extraction
-  if (p.includes("extract") || p.includes("table") || p.includes("list all") || p.includes("pricing") || p.includes("numbers")) {
-    return "data-extraction";
-  }
-
-  // Research / In-depth analysis
-  if (p.includes("explain in detail") || p.includes("analyze") || p.includes("audit") || p.includes("deep dive") || p.includes("methodology")) {
-    return "research";
-  }
-
-  // Factual Q&A (default for informational browser assistant)
-  return "factual";
 }
 
 /**

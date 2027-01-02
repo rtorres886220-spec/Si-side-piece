@@ -134,6 +134,7 @@ const STORAGE_KEY_SESSIONS = "gemini_sidekick_sessions";
 const STORAGE_KEY_CONVERSATIONS = "sidekickConversations";
 const STORAGE_KEY_ACTIVE_CONV = "sidekickActiveConversationId";
 const STORAGE_KEY_PROXY_URL = "gemini_sidekick_proxy_url";
+const STORAGE_KEY_PROXY_SECRET = "gemini_sidekick_proxy_secret";
 const STORAGE_KEY_KEY_VALIDATION = "sidekickApiKeyValidation";
 const STORAGE_KEY_CUSTOM_TITLE = "sidekickCustomTitle";
 
@@ -306,6 +307,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
 
   // Safety Gate Modal Elements
   const safetyModal = document.getElementById("safetyModal");
+  let activePendingJsDialog = null;
   const safetyStepBadge = document.getElementById("safetyStepBadge");
   const safetyActionDesc = document.getElementById("safetyActionDesc");
   const approveActionBtn = document.getElementById("approveActionBtn");
@@ -319,6 +321,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
   const saveStatus = document.getElementById("saveStatus");
   const apiKeyInput = document.getElementById("apiKeyInput");
   const proxyUrlInput = document.getElementById("proxyUrlInput");
+  const proxySecretInput = document.getElementById("proxySecretInput");
   const modelSelect = document.getElementById("modelSelect");
   const composerBox = document.getElementById("composerBox");
   const toggleKeyVisibilityBtn = document.getElementById("toggleKeyVisibilityBtn");
@@ -549,7 +552,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     if (isActive || isPausedForUser) {
       if (emptyState) emptyState.classList.add("hidden");
       if (emergencyStopBtn) emergencyStopBtn.classList.toggle("hidden", !isActive);
-      if (resumePausedBtn) resumePausedBtn.classList.toggle("hidden", !isPausedForUser);
+      if (resumePausedBtn) resumePausedBtn.classList.toggle("hidden", !isPausedForUser || Boolean(state.pendingDialog));
       setSendBusy(isActive);
     } else {
       if (emergencyStopBtn) emergencyStopBtn.classList.add("hidden");
@@ -594,7 +597,10 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     }
 
     // Consequential Safety Gate Modal (rich real-target details)
-    if (safetyModal) {
+    if (state.pendingDialog) activePendingJsDialog = state.pendingDialog; // the panel may have opened after the popup
+    if (activePendingJsDialog) {
+      renderPageDialog();
+    } else if (safetyModal) {
       if (isWaitingApproval && state.pendingApproval) {
         safetyModal.classList.remove("hidden");
         if (safetyStepBadge) safetyStepBadge.textContent = `Step ${state.currentStep || 1}`;
@@ -1324,19 +1330,35 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     chrome.runtime.sendMessage({ type: "STOP_AGENT_LOOP" }, (res) => {
       if (res?.state) renderAgentState(res.state);
     });
-    showToast("Autonomous loop stopped");
+    showToast("Automation stopped");
   }
 
   if (emergencyStopBtn) emergencyStopBtn.addEventListener("click", stopAgentLoop);
 
   // Consequential Approval & JS Dialog Actions
+  function renderPageDialog() {
+    if (!safetyModal || !activePendingJsDialog) return;
+    if (safetyActionDesc) safetyActionDesc.textContent = `The page is asking: "${activePendingJsDialog.message}"`;
+    if (safetyStepBadge) safetyStepBadge.textContent = "Popup";
+    if (approveActionBtn) approveActionBtn.textContent = "Accept (OK)";
+    if (denyActionBtn) denyActionBtn.textContent = "Dismiss (Cancel)";
+    safetyModal.classList.remove("hidden");
+  }
+
+  function closePageDialog() {
+    if (!activePendingJsDialog) return;
+    activePendingJsDialog = null;
+    if (approveActionBtn) approveActionBtn.textContent = "Approve & Execute";
+    if (denyActionBtn) denyActionBtn.textContent = "Deny Action";
+    safetyModal?.classList.add("hidden");
+    // An approval may have been waiting underneath
+    if (currentAgentState) renderAgentState({ ...currentAgentState, pendingDialog: null });
+  }
+
   if (approveActionBtn) {
     approveActionBtn.addEventListener("click", () => {
       if (activePendingJsDialog) {
-        chrome.runtime.sendMessage({ type: "RESPOND_TO_DIALOG", tabId: activePendingJsDialog.tabId, accept: true }, () => {
-          activePendingJsDialog = null;
-          safetyModal?.classList.add("hidden");
-        });
+        chrome.runtime.sendMessage({ type: "RESPOND_TO_DIALOG", tabId: activePendingJsDialog.tabId, accept: true }, closePageDialog);
         return;
       }
       chrome.runtime.sendMessage({ type: "APPROVE_CONSEQUENTIAL_ACTION" });
@@ -1346,10 +1368,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
   if (denyActionBtn) {
     denyActionBtn.addEventListener("click", () => {
       if (activePendingJsDialog) {
-        chrome.runtime.sendMessage({ type: "RESPOND_TO_DIALOG", tabId: activePendingJsDialog.tabId, accept: false }, () => {
-          activePendingJsDialog = null;
-          safetyModal?.classList.add("hidden");
-        });
+        chrome.runtime.sendMessage({ type: "RESPOND_TO_DIALOG", tabId: activePendingJsDialog.tabId, accept: false }, closePageDialog);
         return;
       }
       chrome.runtime.sendMessage({ type: "DENY_CONSEQUENTIAL_ACTION" });
@@ -1499,6 +1518,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       STORAGE_KEY_API_KEY,
       STORAGE_KEY_MODEL,
       STORAGE_KEY_PROXY_URL,
+      STORAGE_KEY_PROXY_SECRET,
       STORAGE_KEY_CUSTOM_TITLE,
       "gemini_sidekick_escalation_model",
       "gemini_sidekick_verify_web",
@@ -1518,6 +1538,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     syncFlashLatestOption(aliasVerifiedLocal || selectedModel === "gemini-flash-latest", selectedModel);
     if (apiKeyInput) apiKeyInput.value = savedKey;
     if (proxyUrlInput) proxyUrlInput.value = savedProxyUrl;
+    if (proxySecretInput) proxySecretInput.value = String(storage[STORAGE_KEY_PROXY_SECRET] || "");
     if (modelSelect && allowedModels.has(selectedModel)) modelSelect.value = selectedModel;
     const verifyToggle = document.getElementById("verifyWebToggle");
     if (verifyToggle) verifyToggle.checked = Boolean(storage.gemini_sidekick_verify_web);
@@ -1572,6 +1593,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       await chrome.storage.local.set({
         [STORAGE_KEY_API_KEY]: key,
         [STORAGE_KEY_PROXY_URL]: proxy,
+        [STORAGE_KEY_PROXY_SECRET]: (proxySecretInput?.value || "").trim(),
         [STORAGE_KEY_MODEL]: DEFAULT_MODEL,
         gemini_sidekick_escalation_model: chosenModel,
         gemini_sidekick_verify_web: verifyWeb
@@ -2214,39 +2236,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
   }
 
   // Unified Slash Command Registry (synced with SidekickCore.COMMAND_REGISTRY — 29 live commands)
-  const SLASH_COMMANDS = (typeof globalThis !== "undefined" && Array.isArray(globalThis.SidekickCore?.COMMAND_REGISTRY))
-    ? globalThis.SidekickCore.COMMAND_REGISTRY
-    : [
-        { id: "summarize", name: "/summarize", aliases: ["/sum", "/brief"], tier: 1, desc: "Summarize the active webpage with verbatim citations", syntax: "/summarize [tldr|bullets|deep]" },
-        { id: "cite", name: "/cite", aliases: ["/evidence"], tier: 1, desc: "Find verbatim supporting quotes on the page", syntax: "/cite <topic>" },
-        { id: "explain", name: "/explain", aliases: ["/eli5"], tier: 1, desc: "Explain a concept or selected text in plain English", syntax: "/explain [term]" },
-        { id: "actions", name: "/actions", aliases: ["/scan"], tier: 1, desc: "List interactive elements and coordinates on the page", syntax: "/actions" },
-        { id: "copy", name: "/copy", aliases: ["/export"], tier: 1, desc: "Copy or export chat/tables (last|all|md|json|csv)", syntax: "/copy [last|all|md|json|csv]" },
-        { id: "clear", name: "/clear", aliases: ["/reset", "/new"], tier: 1, desc: "Start a fresh chat session", syntax: "/clear" },
-        { id: "help", name: "/help", aliases: ["/shortcuts"], tier: 1, desc: "Open the command cheat sheet", syntax: "/help" },
-        { id: "click", name: "/click", aliases: [], tier: 2, desc: "Click an element by label via trusted CDP mouse", syntax: "/click <label>" },
-        { id: "fill", name: "/fill", aliases: ["/type"], tier: 2, desc: "Type text into a field (field = value)", syntax: "/fill <field> = <value>" },
-        { id: "hover", name: "/hover", aliases: [], tier: 2, desc: "Hover over a menu or tooltip trigger", syntax: "/hover <label>" },
-        { id: "key", name: "/key", aliases: ["/shortcut"], tier: 2, desc: "Press a special key or shortcut (e.g. Tab, Ctrl+A)", syntax: "/key <key|Ctrl+Key>" },
-        { id: "scroll", name: "/scroll", aliases: [], tier: 2, desc: "Scroll viewport (down|up|top|bottom)", syntax: "/scroll [down|up|top|bottom]" },
-        { id: "extract", name: "/extract", aliases: ["/scrape"], tier: 2, desc: "Extract structured tables, links, or JSON", syntax: "/extract [table|links|json|csv]" },
-        { id: "compare-tabs", name: "/compare-tabs", aliases: ["/tabs"], tier: 2, desc: "Read and compare all tabs in the active scope", syntax: "/compare-tabs [focus]" },
-        { id: "paginate", name: "/paginate", aliases: [], tier: 2, desc: "Crawl Next-page listings and deduplicate rows", syntax: "/paginate [maxPages]" },
-        { id: "speak", name: "/speak", aliases: ["/tts"], tier: 2, desc: "Read the last answer aloud", syntax: "/speak [stop]" },
-        { id: "verify", name: "/verify", aliases: ["/webcheck"], tier: 3, desc: "Verify claims against the live web via Google Search", syntax: "/verify <claim or blank for page>" },
-        { id: "factcheck", name: "/factcheck", aliases: [], tier: 3, desc: "Strict on-page claim verification against DOM quotes", syntax: "/factcheck <claim>" },
-        { id: "diff", name: "/diff", aliases: [], tier: 3, desc: "Compare current page against last saved snapshot", syntax: "/diff" },
-        { id: "sludge-audit", name: "/sludge-audit", aliases: [], tier: 3, desc: "Scan and neutralize predatory web dark patterns", syntax: "/sludge-audit" },
-        { id: "cancel-helper", name: "/cancel-helper", aliases: [], tier: 3, desc: "Find and confirm subscription cancellation steps", syntax: "/cancel-helper" },
-        { id: "watch", name: "/watch", aliases: [], tier: 3, desc: "Save a scheduled change watcher for this page", syntax: "/watch [minutes]" },
-        { id: "recipes", name: "/recipes", aliases: [], tier: 3, desc: "Open saved playbooks & workflows drawer", syntax: "/recipes" },
-        { id: "recall", name: "/recall", aliases: ["/search"], tier: 3, desc: "Search past conversations & saved findings", syntax: "/recall <keywords>" },
-        { id: "bookmarks", name: "/bookmarks", aliases: [], tier: 3, desc: "Search Chrome bookmarks (opt-in permission)", syntax: "/bookmarks <query>" },
-        { id: "history", name: "/history", aliases: [], tier: 3, desc: "Search Chrome browsing history (opt-in permission)", syntax: "/history <query>" },
-        { id: "downloads", name: "/downloads", aliases: [], tier: 3, desc: "Inspect recent downloads (opt-in permission)", syntax: "/downloads" },
-        { id: "audit", name: "/audit", aliases: [], tier: 3, desc: "Inspect Security Enclave data redaction audit", syntax: "/audit" },
-        { id: "stop", name: "/stop", aliases: [], tier: 3, desc: "Emergency stop autonomous agent loop", syntax: "/stop" }
-      ];
+  const SLASH_COMMANDS = globalThis.SidekickCore?.COMMAND_REGISTRY || [];
 
   function renderSlashList(filter = "") {
     if (!slashList) return;
@@ -2455,22 +2445,9 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       }
       if (msg.type === "JS_DIALOG_OPENING" && msg.dialog) {
         activePendingJsDialog = msg.dialog;
-        if (safetyModal && safetyActionDesc) {
-          safetyActionDesc.textContent = `Browser ${msg.dialog.type} dialog: "${msg.dialog.message}"`;
-          if (safetyStepBadge) safetyStepBadge.textContent = "JS Dialog";
-          if (approveActionBtn) approveActionBtn.textContent = "Accept (OK)";
-          if (denyActionBtn) denyActionBtn.textContent = "Dismiss (Cancel)";
-          safetyModal.classList.remove("hidden");
-        }
+        renderPageDialog();
       }
-      if (msg.type === "JS_DIALOG_CLOSED") {
-        activePendingJsDialog = null;
-        if (safetyModal && safetyStepBadge?.textContent === "JS Dialog") {
-          safetyModal.classList.add("hidden");
-          if (approveActionBtn) approveActionBtn.textContent = "Approve & Execute";
-          if (denyActionBtn) denyActionBtn.textContent = "Deny Action";
-        }
-      }
+      if (msg.type === "JS_DIALOG_CLOSED") closePageDialog();
       if (msg.type === "EXTERNAL_PROMPT" && msg.prompt) {
         promptInput.value = msg.prompt;
         chatForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
@@ -2537,10 +2514,18 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      return await fetch(url, { ...opts, signal: ctrl.signal });
+      const auth = await getProxyAuthHeaders(url);
+      return await fetch(url, { ...opts, headers: { ...(opts.headers || {}), ...auth }, signal: ctrl.signal });
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  // Access token header for the user's own server; empty for any other origin
+  async function getProxyAuthHeaders(url) {
+    const saved = normalizeProxy(String((await getStoredSetting(STORAGE_KEY_PROXY_URL, "")) || ""));
+    const secret = await getStoredSetting(STORAGE_KEY_PROXY_SECRET, "");
+    return globalThis.SidekickCore?.buildProxyAuthHeaders?.(url, saved.ok ? saved.url : "", secret) || {};
   }
 
   async function resolveDiagnosticProxyUrl() {
@@ -2712,7 +2697,6 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
   // ==========================================================================
   // 7. v1.2.0 CAPABILITIES: STREAMING, EXPORTS, TTS/STT, DOCS, WORKFLOWS & COMMANDS
   // ==========================================================================
-  let activePendingJsDialog = null;
   let activeAttachment = null;
   let activeSpeechRecognition = null;
 
@@ -2860,7 +2844,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     });
   }
 
-  function runStreamingAnswer({ prompt, systemInstruction = "", screenshotDataUrl, verifyWeb = false }) {
+  function runStreamingAnswer({ prompt, systemInstruction = "", screenshotDataUrl, verifyWeb = false, allowFlaggedContent }) {
     if (!chrome?.runtime?.connect) {
       appendAssistantMessage("Streaming port unavailable in this preview context.", `str_err_${Date.now()}`, true);
       return;
@@ -2899,11 +2883,21 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
         isLocalRequestBusy = false;
         setSendBusy(false);
         row.remove();
-        appendAssistantMessage(`Error: ${m.error || "Streaming failed"}`, msgId, true);
+        if (m.flaggedContent) {
+          const title = "Hidden instructions found";
+          const removeCard = () => messagesList.querySelector(`[data-diag-title="${title}"]`)?.remove();
+          removeCard();
+          appendDiagnosticCard(title, m.error, "Answer anyway", () => {
+            removeCard();
+            runStreamingAnswer({ prompt, systemInstruction, screenshotDataUrl, verifyWeb, allowFlaggedContent: m.flaggedContent });
+          }, true);
+        } else {
+          appendAssistantMessage(`Error: ${m.error || "Streaming failed"}`, msgId, true);
+        }
         try { port.disconnect(); } catch {}
       }
     });
-    port.postMessage({ type: "START_STREAM", requestId, prompt, systemInstruction, screenshotDataUrl, verifyWeb });
+    port.postMessage({ type: "START_STREAM", requestId, prompt, systemInstruction, screenshotDataUrl, verifyWeb, allowFlaggedContent });
   }
 
   // Composer Attachment + Drag & Drop
@@ -3131,11 +3125,12 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       const ws = new WebSocket(`${wsBase}/ws/live?mode=${encodeURIComponent(mode)}&model=${encodeURIComponent(liveModel)}`);
       activeLiveWs = ws;
 
-      ws.onopen = () => {
-        if (state.apiKey) {
-          try { ws.send(JSON.stringify({ type: "auth", apiKey: state.apiKey })); } catch {}
-        }
+      const wsToken = (await getProxyAuthHeaders(proxyUrl))["x-sidekick-auth"] || "";
+      const sendLiveAuth = () => {
+        try { ws.send(JSON.stringify({ type: "auth", apiKey: state.apiKey || "", proxyToken: wsToken })); } catch {}
       };
+      if (ws.readyState === WebSocket.OPEN) sendLiveAuth();
+      else ws.onopen = sendLiveAuth;
 
       const captureCtx = new AudioContext();
       activeLiveCaptureCtx = captureCtx;
@@ -3232,7 +3227,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
   if (syncPushBtn) {
     syncPushBtn.addEventListener("click", () => {
       chrome.runtime.sendMessage({ type: "SYNC_SETTINGS", direction: "push" }, (res) => {
-        showToast(res?.success ? `Synced ${(res.keys || []).length} preference keys (no API keys).` : (res?.error || "Sync failed"));
+        showToast(res?.success ? `Synced ${(res.keys || []).length} preference keys (no API keys).${res.skipped?.length ? ` Too large to sync: ${res.skipped.map((k) => k.replace("sidekick", "")).join(", ")}.` : ""}` : (res?.error || "Sync failed"));
       });
     });
   }
@@ -3579,7 +3574,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       showToast(`Extracting up to ${maxPages} pages…`);
       chrome.runtime.sendMessage({ type: "RUN_PAGINATION_EXTRACT", tabId: tab.id, maxPages }, (res) => {
         if (!res?.success) return appendAssistantMessage(`Pagination failed: ${res?.error}`, `pg_${Date.now()}`, true);
-        appendAssistantMessage(`Crawled ${res.pagesVisited} page(s) and extracted ${(res.rows || []).length} deduplicated row(s).`, `pg_${Date.now()}`);
+        appendAssistantMessage(`${res.stopped ? "Stopped early. " : ""}Crawled ${res.pagesVisited} page(s) and extracted ${(res.rows || []).length} deduplicated row(s).`, `pg_${Date.now()}`);
         if (res.csv) downloadTextFile(`paginated-${Date.now()}.csv`, res.csv, "text/csv;charset=utf-8");
       });
       return true;
@@ -3760,8 +3755,43 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     const patchBox = document.getElementById("labMacroPatchBox");
     if (patchBox) patchBox.classList.add("hidden");
     showToast(dryRun ? `Previewing ${macro.name}…` : `Running ${macro.name} (0 tokens)…`);
-    chrome.runtime.sendMessage({ type: "LAB_MACRO_RUN", macroId: macro.id, paramValues, dryRun }, (res) => {
-      if (!res?.success) return showToast(`Macro error: ${res?.error || "failed"}`);
+    const onResult = (res) => {
+      if (!res?.success) {
+        if (patchBox) {
+          patchBox.classList.remove("hidden");
+          patchBox.textContent = res?.error || "Macro failed.";
+        }
+        return showToast(`Macro error: ${res?.error || "failed"}`);
+      }
+      if (res.status === "approval_required") {
+        if (!patchBox) return;
+        patchBox.classList.remove("hidden");
+        patchBox.textContent = [
+          `Approve step ${res.stepIndex + 1} of ${res.totalSteps}?`,
+          `${res.actionType} "${res.targetLabel}" on ${res.host}`,
+          ...(res.value ? [`Value: ${res.value}`] : []),
+          res.reason
+        ].join("\n");
+        const row = document.createElement("div");
+        row.className = "wf-item-actions";
+        const addButton = (label, className, onClick) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = className;
+          btn.textContent = label;
+          btn.addEventListener("click", () => {
+            patchBox.textContent = "";
+            patchBox.classList.add("hidden");
+            onClick();
+          });
+          row.appendChild(btn);
+        };
+        addButton("Approve & Continue", "mini-btn primary", () => chrome.runtime.sendMessage({ type: "LAB_MACRO_APPROVE", token: res.token }, onResult));
+        addButton("Stop Macro", "mini-btn", () => chrome.runtime.sendMessage({ type: "LAB_MACRO_CANCEL" }, () => showToast("Macro stopped")));
+        patchBox.appendChild(row);
+        patchBox.scrollIntoView({ block: "nearest" });
+        return;
+      }
       if (res.status === "dry_run_ready") {
         if (patchBox) {
           patchBox.classList.remove("hidden");
@@ -3803,7 +3833,8 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
       }
       showToast(`Macro finished (${res.stepsExecuted} steps, ${res.llmCalls || 0} LLM calls).`);
       loadLabMacros();
-    });
+    };
+    chrome.runtime.sendMessage({ type: "LAB_MACRO_RUN", macroId: macro.id, paramValues, dryRun }, onResult);
   }
 
   document.getElementById("labCompileMacroBtn")?.addEventListener("click", () => {

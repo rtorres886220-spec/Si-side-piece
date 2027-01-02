@@ -211,6 +211,18 @@
         </div>
 
         <div class="field-group">
+          <label for="proxySecretInput" class="field-label">Server Access Token (Optional)</label>
+          <input
+            type="password"
+            id="proxySecretInput"
+            class="flat-input"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <span class="field-caption">Matches SIDEKICK_PROXY_SECRET on your server. Only sent to the proxy URL above.</span>
+        </div>
+
+        <div class="field-group">
           <label for="modelSelect" class="field-label">Model &amp; Escalation</label>
           <select id="modelSelect" class="flat-select">
             <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite (Default · Fast)</option>

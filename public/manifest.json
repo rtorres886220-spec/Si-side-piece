@@ -53,7 +53,7 @@
     "https://generativelanguage.googleapis.com/*"
   ],
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; connect-src https://generativelanguage.googleapis.com https: http://localhost:* http://127.0.0.1:*; img-src 'self' data: blob:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; base-uri 'none';"
+    "extension_pages": "default-src 'self'; connect-src https://generativelanguage.googleapis.com https: http:; img-src 'self' data: blob:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; base-uri 'none';"
   },
   "side_panel": {
     "default_path": "sidepanel.html"

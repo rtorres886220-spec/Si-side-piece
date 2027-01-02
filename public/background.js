@@ -148,21 +148,14 @@ chrome.runtime.onConnect.addListener((port) => {
   }
   if (port.name === "sidekick-stream") {
     port.onMessage.addListener((msg) => {
-      if (msg.type === "CANCEL_STREAM") {
-        const ctrl = activeStreamControllers.get(msg.requestId);
-        if (ctrl) {
-          ctrl.abort();
-          activeStreamControllers.delete(msg.requestId);
-        }
-        return;
-      }
       if (msg.type === "START_STREAM") {
         handleStreamingInference(port, msg).catch((err) => {
           try {
             port.postMessage({
               type: "STREAM_ERROR",
               requestId: msg.requestId,
-              error: err?.message || "Streaming request failed"
+              error: err?.message || "Streaming request failed",
+              flaggedContent: err?.flaggedContent
             });
           } catch {}
         });
@@ -191,19 +184,43 @@ if (chrome.debugger && chrome.debugger.onEvent) {
         openedAt: Date.now()
       };
       broadcastToSidepanel({ type: "JS_DIALOG_OPENING", dialog: pendingJsDialog });
-      if (activeAgentEngine && activeAgentEngine.tabId === source.tabId && activeAgentEngine.state.status === "RUNNING") {
-        activeAgentEngine.state.status = "PAUSED_FOR_USER";
-        activeAgentEngine.state.pauseReason = `Browser ${pendingJsDialog.type} dialog: "${pendingJsDialog.message.slice(0, 160)}"`;
-        activeAgentEngine.state.pendingDialog = pendingJsDialog;
-        activeAgentEngine.persistState().catch(() => {});
+      if (activeAgentEngine && activeAgentEngine.tabId === source.tabId && ["RUNNING", "PAUSED_429"].includes(activeAgentEngine.state.status)) {
+        activeAgentEngine.pauseForDialog(pendingJsDialog);
+      }
+      for (const waiter of Array.from(dialogWaiters)) {
+        if (waiter.tabId === source.tabId) waiter.interrupt();
       }
     } else if (method === "Page.javascriptDialogClosed" && source?.tabId) {
-      if (pendingJsDialog && pendingJsDialog.tabId === source.tabId) {
-        pendingJsDialog = null;
-        broadcastToSidepanel({ type: "JS_DIALOG_CLOSED", tabId: source.tabId });
-      }
+      const closed = pendingJsDialog?.tabId === source.tabId ? pendingJsDialog : null;
+      forgetDialog(source.tabId);
+      if (closed) onDialogAnswered(closed, Boolean(params?.result));
     }
   });
+}
+
+// An open alert/confirm freezes the page, so commands sent to it would only time out.
+const dialogWaiters = new Set();
+
+class DialogOpenedError extends Error {
+  constructor() {
+    super("The page opened a popup that needs an answer first.");
+    this.name = "DialogOpenedError";
+  }
+}
+
+function forgetDialog(tabId) {
+  if (!pendingJsDialog || pendingJsDialog.tabId !== tabId) return;
+  pendingJsDialog = null;
+  broadcastToSidepanel({ type: "JS_DIALOG_CLOSED", tabId });
+}
+
+function onDialogAnswered(dialog, accepted) {
+  const engine = activeAgentEngine;
+  if (engine.tabId === dialog.tabId && engine.state.pendingDialog) {
+    engine.resumeAfterDialog(dialog, accepted).catch((err) => console.warn("[Dialog] Resume notice:", err?.message || err));
+  } else if (!engine.holdsDebugger(dialog.tabId)) {
+    detachDebugger(dialog.tabId);
+  }
 }
 
 function broadcastToSidepanel(message) {
@@ -306,30 +323,48 @@ function checkDomainAllowed(urlStr) {
   return true;
 }
 
-const PAYMENT_PATTERNS = [
-  /\b(?:stripe[-_ ]*element|stripe[-_ ]*card|stripe[-_ ]*checkout|stripe[-_ ]*frame)\b/i,
-  /\b(?:paypal[-_ ]*button|paypal[-_ ]*checkout|braintree)\b/i,
-  /\b(?:credit[-_ ]*card|debit[-_ ]*card|card[-_ ]*number|ccnum|cc[-_ ]*number)\b/i,
-  /\b(?:cvv|cvc|cvv2|card[-_ ]*security[-_ ]*code)\b/i,
-  /\b(?:exp[-_ ]*date|exp[-_ ]*month|exp[-_ ]*year|payment[-_ ]*widget)\b/i
-];
 
-const BENIGN_CARD_EXEMPTIONS = /\b(?:gift[-_ ]*card|loyalty[-_ ]*card|rewards?[-_ ]*card|sd[-_ ]*card|graphics?[-_ ]*card|sound[-_ ]*card|trading[-_ ]*card|playing[-_ ]*card|business[-_ ]*card|library[-_ ]*card|card[-_ ]*sleeve|verification[-_ ]*code|2fa|otp|sms[-_ ]*code|one[-_ ]*time[-_ ]*code)\b/i;
+// Every agent action and every macro step is judged here, and nowhere else.
+// If the shared rules failed to load, everything that can change a page asks first.
+function assessTargetRisk(params = {}) {
+  if (Core && typeof Core.assessActionRisk === "function") return Core.assessActionRisk(params);
+  return { requiresApproval: true, category: "RULES_UNAVAILABLE", reason: "Safety rules failed to load, so every action needs your approval." };
+}
 
-function assessTargetRisk({ actionType = "CLICK", elementMeta = null, actionArg = "", textToType = "" } = {}) {
-  if (Core && typeof Core.assessConsequentialAction === "function") {
-    return Core.assessConsequentialAction({ actionType, elementMeta, actionArg, textToType });
-  }
-  const combined = `${elementMeta?.text || ""} ${elementMeta?.ariaLabel || ""} ${elementMeta?.title || ""} ${actionArg || ""}`.toLowerCase();
-  if (!combined.trim() || BENIGN_CARD_EXEMPTIONS.test(combined)) {
-    return { requiresApproval: false, category: "SAFE", reason: "" };
-  }
-  const hit = PAYMENT_PATTERNS.some((pat) => pat.test(combined));
-  return {
-    requiresApproval: hit,
-    category: hit ? "PAYMENT_OR_PURCHASE" : "SAFE",
-    reason: hit ? "Detected potential payment/purchase action." : ""
-  };
+/** Ask the page what is at a point (or has keyboard focus) right now. Null = could not be read. */
+function inspectLiveTarget(tabId, { x, y, focus = false, frameId = 0 } = {}) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), 1500);
+    const done = (value) => { clearTimeout(timer); resolve(value); };
+    try {
+      chrome.tabs.sendMessage(
+        tabId,
+        focus ? { action: "inspectFocus" } : { action: "inspectPoint", x, y },
+        { frameId: frameId || 0 },
+        (r) => done(chrome.runtime.lastError ? null : (r?.element || null))
+      );
+    } catch {
+      done(null);
+    }
+  });
+}
+
+/** Identity of what the user is approving. If this changes before they click Approve, the approval is void. */
+function liveTargetKey(live) {
+  if (!live) return "unreadable";
+  return [live.kind, live.tag, live.text, live.ariaLabel, live.title, live.submitLabel].map((v) => String(v || "")).join("|");
+}
+
+function hostOfUrl(url) {
+  try { return new URL(url).hostname.toLowerCase(); } catch { return ""; }
+}
+
+/** Auth header for the user's own server (never sent to any other origin). */
+async function getProxyAuthHeaders(requestUrl) {
+  if (!Core?.buildProxyAuthHeaders) return {};
+  const st = await chrome.storage.local.get(["gemini_sidekick_proxy_url", "gemini_sidekick_proxy_secret"]).catch(() => ({}));
+  const saved = Core.normalizeProxyUrl(String(st.gemini_sidekick_proxy_url || "").trim());
+  return Core.buildProxyAuthHeaders(requestUrl, saved?.ok ? saved.url : "", st.gemini_sidekick_proxy_secret);
 }
 
 // ============================================================================
@@ -466,12 +501,35 @@ if (chrome.tabs && chrome.tabs.onActivated) {
 // 4. CDP CONTROLLER WITH NAVIGATION DETACHMENT RECOVERY
 // ============================================================================
 let activeDebuggerTabId = null;
-let navigationWaiters = new Map();
+
+async function attachDebugger(tabId) {
+  if (activeDebuggerTabId === tabId) return;
+  if (activeDebuggerTabId) await detachDebugger(activeDebuggerTabId);
+  await chrome.debugger.attach({ tabId }, "1.3");
+  activeDebuggerTabId = tabId;
+  // Needed for alert/confirm events
+  await sendCDPCommand({ tabId }, "Page.enable", {}).catch(() => {});
+}
+
+async function detachDebugger(tabId) {
+  if (activeDebuggerTabId === tabId) activeDebuggerTabId = null;
+  forgetDialog(tabId);
+  await chrome.debugger.detach({ tabId }).catch(() => {});
+}
 
 // Monitor debugger detachments
 if (chrome.debugger && chrome.debugger.onDetach) {
   chrome.debugger.onDetach.addListener(async (source, reason) => {
     console.debug(`[CDP] Debugger detached from tab ${source.tabId} (${reason}).`);
+    if (activeDebuggerTabId === source.tabId) activeDebuggerTabId = null;
+    forgetDialog(source.tabId);
+    if (reason === "canceled_by_user") {
+      if (macroTabId === source.tabId) stopMacro();
+      if (activeAgentEngine.tabId === source.tabId && ["RUNNING", "PAUSED_429"].includes(activeAgentEngine.state.status)) {
+        activeAgentEngine.stop("Stopped because you cancelled Chrome's debugging bar.");
+      }
+      return;
+    }
     if (activeAgentEngine && activeAgentEngine.tabId === source.tabId) {
       if (reason === "target_closed") {
         activeAgentEngine.stop("Target tab was closed by user.");
@@ -522,6 +580,27 @@ if (chrome.tabs && chrome.tabs.onCreated) {
   });
 }
 
+function isTabLoaded(tab) {
+  return tab?.status === "complete" && !tab.pendingUrl && Boolean(tab.url) && tab.url !== "about:blank";
+}
+
+/** Waits until the tab has loaded and Sidekick's page script answers. Returns the tab as it is then. */
+async function waitForTabReady(tabId, { timeoutMs = 10000, signal } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const tab = await chrome.tabs.get(tabId);
+    if (isTabLoaded(tab)) {
+      const pong = await Promise.race([
+        chrome.tabs.sendMessage(tabId, { action: "PING" }, { frameId: 0 }).catch(() => null),
+        delay(1000)
+      ]);
+      if (pong) return tab;
+    }
+    if (Date.now() > deadline) return tab;
+    await delayAbortable(150, signal);
+  }
+}
+
 async function waitForTabUrl(tabId, timeoutMs = 3000) {
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
@@ -543,13 +622,28 @@ async function waitForTabUrl(tabId, timeoutMs = 3000) {
 }
 
 async function sendCDPCommand(target, method, commandParams = {}, timeoutMs = 10000) {
+  const freezesOnDialog = method !== "Page.handleJavaScriptDialog" && method !== "Page.enable";
+  if (freezesOnDialog && pendingJsDialog?.tabId === target.tabId) throw new DialogOpenedError();
   return new Promise((resolve, reject) => {
+    const waiter = {
+      tabId: target.tabId,
+      interrupt: () => {
+        finish();
+        reject(new DialogOpenedError());
+      }
+    };
+    const finish = () => {
+      clearTimeout(timer);
+      dialogWaiters.delete(waiter);
+    };
     const timer = setTimeout(() => {
+      finish();
       reject(new Error(`CDP command '${method}' timed out after ${timeoutMs}ms`));
     }, timeoutMs);
+    if (freezesOnDialog) dialogWaiters.add(waiter);
 
     chrome.debugger.sendCommand(target, method, commandParams, (result) => {
-      clearTimeout(timer);
+      finish();
       if (chrome.runtime.lastError) {
         reject(new Error(chrome.runtime.lastError.message));
       } else {
@@ -660,10 +754,8 @@ async function executeCDPActionOnTab(tabId, action, params = {}) {
 
   if (activeDebuggerTabId !== tabId) {
     try {
-      await chrome.debugger.attach(debugTarget, "1.3");
-      activeDebuggerTabId = tabId;
+      await attachDebugger(tabId);
       attachedLocally = !isInAgentSession;
-      await sendCDPCommand(debugTarget, "Page.enable", {}).catch(() => {});
     } catch (err) {
       const msg = err?.message || "";
       console.warn("CDP Attach warning (falling back to DOM action):", msg);
@@ -1030,35 +1122,24 @@ async function executeCDPActionOnTab(tabId, action, params = {}) {
       case "handle_dialog": {
         const accept = params.accept !== false;
         const promptText = typeof params.promptText === "string" ? params.promptText : undefined;
-        await sendCDPCommand(debugTarget, "Page.handleJavaScriptDialog", {
-          accept,
-          ...(promptText !== undefined ? { promptText } : {})
-        });
-        if (pendingJsDialog && pendingJsDialog.tabId === tabId) pendingJsDialog = null;
-        return { handled: true, accept };
-      }
-
-      case "set_file_input": {
-        if (!params.userConfirmed || !params.selector || !Array.isArray(params.files) || params.files.length === 0) {
-          throw new Error("File input bridging requires explicit user confirmation, selector, and local file path(s).");
+        try {
+          await sendCDPCommand(debugTarget, "Page.handleJavaScriptDialog", {
+            accept,
+            ...(promptText !== undefined ? { promptText } : {})
+          });
+        } catch (err) {
+          forgetDialog(tabId); // already gone
+          throw err;
         }
-        const doc = await sendCDPCommand(debugTarget, "DOM.getDocument", { depth: 1 });
-        const found = await sendCDPCommand(debugTarget, "DOM.querySelector", { nodeId: doc.root.nodeId, selector: String(params.selector) });
-        if (!found || !found.nodeId) throw new Error("File input element not found.");
-        await sendCDPCommand(debugTarget, "DOM.setFileInputFiles", { nodeId: found.nodeId, files: params.files.map(String) });
-        return { fileSet: true, count: params.files.length };
+        return { handled: true, accept };
       }
 
       default:
         throw new Error(`Unsupported CDP action: ${action}`);
     }
   } finally {
-    if (attachedLocally && !isInAgentSession) {
-      try {
-        await chrome.debugger.detach(debugTarget);
-        if (activeDebuggerTabId === tabId) activeDebuggerTabId = null;
-      } catch {}
-    }
+    // With a popup open, stay attached so the side panel can answer it. Detached once it closes.
+    if (attachedLocally && !isInAgentSession && pendingJsDialog?.tabId !== tabId) await detachDebugger(tabId);
   }
 }
 
@@ -1404,7 +1485,7 @@ class BackgroundGeminiClient {
                   };
               res = await fetch(endpoint, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", ...(await getProxyAuthHeaders(endpoint)) },
                 body: JSON.stringify(requestBody),
                 signal: linked.signal
               });
@@ -1492,11 +1573,14 @@ class AutonomousAgentEngine {
     this.tabId = null;
     this.runId = 0;
     this.isNavigating = false;
+    this.actionInFlight = null;
+    this.approvedFirewallKeys = new Set();
     this.isExecutingApproval = false;
     this.lastNavigationActionAt = 0;
     this.abortController = null;
     this.frameElementRegistry = new Map();
     this.lastDomElements = new Map();
+    this.agentOpenedTabIds = new Set();
     this.actionHistory = [];
     this.lastActionFailure = null;
     this.workingMemory = Core ? Core.createWorkingMemory("") : { goal: "", plan: [], scratchpad: [], visitedUrls: [], lastFailure: null, blockedTargetId: null, domDelta: "Initial step" };
@@ -1529,6 +1613,15 @@ class AutonomousAgentEngine {
       resultSummary: null,
       error: null
     };
+  }
+
+  /** True only when the page itself confirms it saw no click since the given time. */
+  async clickNeverArrived(since, frameId = 0) {
+    const res = await Promise.race([
+      chrome.tabs.sendMessage(this.tabId, { action: "CLICK_ARRIVED_SINCE", since }, { frameId }).catch(() => null),
+      delay(900)
+    ]);
+    return res?.arrived === false;
   }
 
   async captureTabStateSnapshot(selector = "", frameId = 0) {
@@ -1763,6 +1856,32 @@ ${Core ? Core.wrapUntrustedContent("INTERACTIVE_ELEMENTS", (domData?.elementsSum
     return await this.resume(50);
   }
 
+  /** Whether a run is using this tab, so the debugger must stay attached. */
+  holdsDebugger(tabId) {
+    return this.tabId === tabId && ["RUNNING", "PAUSED_429", "WAITING_APPROVAL", "PAUSED_FOR_USER"].includes(this.state.status);
+  }
+
+  pauseForDialog(dialog) {
+    const acted = this.actionInFlight;
+    this.actionInFlight = null;
+    if (acted) {
+      // The action did run: record it, so it is not repeated after the answer.
+      this.recordActionOutcome(acted.actionType, acted.targetId, `OPENED_${String(dialog.type).toUpperCase()}_POPUP`);
+      this.lastActionFailure = null;
+      this.state.currentStep++;
+    }
+    this.state.status = "PAUSED_FOR_USER";
+    this.state.pauseReason = `The page is asking: "${dialog.message.slice(0, 160)}". Answer it to continue.`;
+    this.state.pendingDialog = dialog;
+    this.persistState().catch(() => {});
+  }
+
+  async resumeAfterDialog(dialog, accepted) {
+    this.state.pendingDialog = null;
+    this.recordActionOutcome("DIALOG_RESPONSE", `"${dialog.message.slice(0, 80)}"`, accepted ? "USER_CHOSE_OK" : "USER_CHOSE_CANCEL");
+    if (this.state.status === "PAUSED_FOR_USER") await this.resume(Math.max(1, this.state.maxSteps - this.state.currentStep));
+  }
+
   isStaleRun(myRunId, signal) {
     return this.runId !== myRunId || Boolean(signal && signal.aborted) || this.state.status !== "RUNNING";
   }
@@ -1853,6 +1972,8 @@ ${Core ? Core.wrapUntrustedContent("INTERACTIVE_ELEMENTS", (domData?.elementsSum
       targetTabId = activeTab.id;
     }
 
+    if (pendingJsDialog?.tabId === targetTabId) throw new Error("Answer the popup on the page first.");
+
     this.tabId = targetTabId;
     this.runId += 1;
     const myRunId = this.runId;
@@ -1860,19 +1981,19 @@ ${Core ? Core.wrapUntrustedContent("INTERACTIVE_ELEMENTS", (domData?.elementsSum
     this.state.runId = myRunId;
     this.state.tabId = targetTabId;
     this.state.pauseReason = null;
+    this.state.pendingDialog = null;
+    this.isNavigating = false;
+    // Resuming from a firewall pause is the user's go-ahead for exactly the content that was flagged.
+    if (this.state.firewallHold) this.approvedFirewallKeys.add(this.state.firewallHold);
+    this.state.firewallHold = null;
     this.state.maxSteps = Math.max(this.state.currentStep + 1, this.state.currentStep + additionalSteps);
     this.state.status = "RUNNING";
     this.addLog("info", `Task resumed by user (max step: ${this.state.maxSteps}).`);
     startLoopKeepAlive();
 
     try {
-      if (activeDebuggerTabId && activeDebuggerTabId !== this.tabId) {
-        await chrome.debugger.detach({ tabId: activeDebuggerTabId }).catch(() => {});
-        activeDebuggerTabId = null;
-      }
       if (activeDebuggerTabId !== this.tabId) {
-        await chrome.debugger.attach({ tabId: this.tabId }, "1.3");
-        activeDebuggerTabId = this.tabId;
+        await attachDebugger(this.tabId);
         await delay(140);
       }
     } catch (attachErr) {
@@ -1906,12 +2027,7 @@ ${Core ? Core.wrapUntrustedContent("INTERACTIVE_ELEMENTS", (domData?.elementsSum
 
     // Clean overlays & detach debugger from old tab
     await this.cleanupTabOverlays(this.tabId);
-    if (this.tabId && activeDebuggerTabId === this.tabId) {
-      try {
-        await chrome.debugger.detach({ tabId: this.tabId });
-        activeDebuggerTabId = null;
-      } catch {}
-    }
+    if (this.tabId && activeDebuggerTabId === this.tabId) await detachDebugger(this.tabId);
 
     this.tabId = newTabId;
     this.state.tabId = newTabId;
@@ -1926,7 +2042,7 @@ ${Core ? Core.wrapUntrustedContent("INTERACTIVE_ELEMENTS", (domData?.elementsSum
       }
     } catch {}
 
-    await this.waitForNavigation(newTabId, 10000);
+    await this.waitForNavigation(newTabId, 10000, { acceptLoaded: true });
     try {
       const tab = await chrome.tabs.get(newTabId);
       checkDomainAllowed(tab?.url || "");
@@ -1936,8 +2052,7 @@ ${Core ? Core.wrapUntrustedContent("INTERACTIVE_ELEMENTS", (domData?.elementsSum
     }
 
     try {
-      await chrome.debugger.attach({ tabId: newTabId }, "1.3");
-      activeDebuggerTabId = newTabId;
+      await attachDebugger(newTabId);
       await delay(140);
     } catch (err) {
       console.warn("[AutonomousAgentEngine] Debugger attach on migrated tab notice:", err?.message || err);
@@ -1994,13 +2109,8 @@ ${Core ? Core.wrapUntrustedContent("INTERACTIVE_ELEMENTS", (domData?.elementsSum
 
     // Attach persistent CDP session and allow viewport shift (~36-40px infobar) to settle
     try {
-      if (activeDebuggerTabId && activeDebuggerTabId !== this.tabId) {
-        await chrome.debugger.detach({ tabId: activeDebuggerTabId }).catch(() => {});
-        activeDebuggerTabId = null;
-      }
       if (activeDebuggerTabId !== this.tabId) {
-        await chrome.debugger.attach({ tabId: this.tabId }, "1.3");
-        activeDebuggerTabId = this.tabId;
+        await attachDebugger(this.tabId);
         await delay(140);
       }
     } catch (attachErr) {
@@ -2020,6 +2130,9 @@ ${Core ? Core.wrapUntrustedContent("INTERACTIVE_ELEMENTS", (domData?.elementsSum
     this.planLedger = null;
     this.prevDomSnapshot = null;
     this.lastActionType = "";
+    this.actionInFlight = null;
+    this.isNavigating = false;
+    this.approvedFirewallKeys.clear();
     this.state = {
       status: "RUNNING",
       runId: myRunId,
@@ -2079,6 +2192,7 @@ ${Core ? Core.wrapUntrustedContent("INTERACTIVE_ELEMENTS", (domData?.elementsSum
 
     while (!this.isStaleRun(myRunId, signal) && this.state.currentStep <= this.state.maxSteps) {
       if (signal.aborted || this.runId !== myRunId) break;
+      this.actionInFlight = null;
 
       try {
         // Step 1: Wait if tab is navigating
@@ -2273,9 +2387,10 @@ ${this.lastActionFailure.blockedTargetId ? `Blocked target for this turn: ${this
         // Apply taint-tracking firewall policy on agent turn when enabled
         if (Lab && !excludedSet.has("page")) {
           const fwCheck = await enforceLabFirewallOnTab(this.tabId, labPolicy.firewallStrictness).catch(() => ({ requireApproval: false }));
-          if (fwCheck?.requireApproval) {
+          if (fwCheck?.requireApproval && !this.approvedFirewallKeys.has(fwCheck.contentKey)) {
             this.state.status = "PAUSED_FOR_USER";
-            this.state.pauseReason = `Firewall blocked ${fwCheck.blockedCount} high-severity hidden injection trap(s). Inspect Lab → Firewall before continuing.`;
+            this.state.firewallHold = fwCheck.contentKey;
+            this.state.pauseReason = `This page has hidden text that tries to give Sidekick instructions (${fwCheck.blockedCount} found). Check Lab → Firewall. Resume only if you trust this page.`;
             this.addLog("warn", this.state.pauseReason);
             stopLoopKeepAlive();
             await this.persistState();
@@ -2322,7 +2437,7 @@ ${wrappedPageText}`;
             signal
           },
           (statusMsg, countdown) => {
-            if (this.runId !== myRunId) return;
+            if (this.runId !== myRunId || this.state.pendingDialog) return;
             this.state.status = countdown > 0 ? "PAUSED_429" : "RUNNING";
             this.state.rateLimitNotice = countdown > 0 ? statusMsg : null;
             this.state.currentThought = statusMsg;
@@ -2333,9 +2448,7 @@ ${wrappedPageText}`;
         if (this.isStaleRun(myRunId, signal)) break;
 
         // Step 5: Strictly parse structured JSON decision (never loose regex FINISH guessing)
-        const parsed = Core && typeof Core.parseStructuredAgentDecision === "function"
-          ? Core.parseStructuredAgentDecision(responseText)
-          : this.parseAgentDecision(responseText);
+        const parsed = Core.parseStructuredAgentDecision(responseText);
 
         if (parsed.visualCheck) {
           this.addLog("info", `👁️ Visual Check: ${parsed.visualCheck}`);
@@ -2429,6 +2542,7 @@ ${wrappedPageText}`;
         }
 
         this.lastActionType = parsed.actionType;
+        this.actionInFlight = { actionType: parsed.actionType, targetId: parsed.targetId || parsed.actionArg || "page" };
         if (parsed.actionType && parsed.actionType !== "FINISH" && parsed.actionType !== "ASK_USER") {
           recordLabTraceStep(this.tabId, parsed, this.lastDomElements, this.workingMemory?.scratchpad || []).catch(() => {});
         }
@@ -2567,6 +2681,14 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
           break;
         }
 
+        // CLICK/TYPE on a scanned element are gated below, once coordinates and occlusion are known.
+        const isTargetedClickOrType = (parsed.actionType === "CLICK" || parsed.actionType === "TYPE") && Boolean(parsed.targetId);
+        if (!isTargetedClickOrType) {
+          const waiting = await this.gateAction(parsed, domData, myRunId, signal);
+          if (waiting) return;
+          if (this.isStaleRun(myRunId, signal)) break;
+        }
+
         if (parsed.actionType === "NAVIGATE") {
           const preNav = await this.captureTabStateSnapshot("", 0);
           this.lastNavigationActionAt = Date.now();
@@ -2630,6 +2752,7 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
           this.lastActionFailure = null;
         } else if (parsed.actionType === "OPEN_TAB") {
           const opened = await openManagedOrRegularTab(parsed.actionArg);
+          if (opened?.id) this.agentOpenedTabIds.add(opened.id);
           if (Core) this.workingMemory = Core.updateWorkingMemory(this.workingMemory, { evidenceNotes: [`Opened tab #${opened.id}: ${opened.url}`] });
           this.recordActionOutcome("OPEN_TAB", String(opened.id), "TAB_OPENED");
           this.lastActionFailure = null;
@@ -2844,132 +2967,9 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
             };
           } else {
 
-            // Consequential Action Safety Gate Check using REAL element metadata + live point inspection
-            let livePointMeta = null;
-            try {
-              const sendOpts = coords.frameId ? { frameId: coords.frameId } : {};
-              livePointMeta = await new Promise((res) => {
-                chrome.tabs.sendMessage(
-                  this.tabId,
-                  {
-                    action: "inspectPoint",
-                    x: coords.localX !== undefined ? coords.localX : coords.x,
-                    y: coords.localY !== undefined ? coords.localY : coords.y
-                  },
-                  sendOpts,
-                  (r) => res(chrome.runtime.lastError ? null : (r?.element || null))
-                );
-              });
-            } catch {}
-
-            const mergedMeta = {
-              text: livePointMeta?.text || targetMeta?.text || "",
-              ariaLabel: targetMeta?.ariaLabel || "",
-              title: targetMeta?.title || "",
-              name: targetMeta?.name || "",
-              idAttr: targetMeta?.idAttr || "",
-              href: targetMeta?.href || "",
-              type: livePointMeta?.type || targetMeta?.type || "",
-              role: livePointMeta?.role || targetMeta?.role || "",
-              nearbyLabel: targetMeta?.nearbyLabel || ""
-            };
-
-            let risk = assessTargetRisk({
-              actionType: parsed.actionType,
-              elementMeta: mergedMeta,
-              actionArg: parsed.actionArg,
-              textToType: parsed.textToType
-            });
-
-            if (!risk.requiresApproval && parsed.actionType === "CLICK") {
-              const targetLabelText = `${mergedMeta.text || ""} ${mergedMeta.ariaLabel || ""} ${mergedMeta.title || ""}`.trim();
-              if (/\b(confirm|send|apply|save|transfer|checkout|update|book|authorize|publish)\b/i.test(targetLabelText)) {
-                try {
-                  const decStore = await chrome.storage.local.get(["gemini_sidekick_api_key", "gemini_sidekick_proxy_url"]).catch(() => ({}));
-                  const decProxy = String(decStore.gemini_sidekick_proxy_url || "").trim();
-                  const decCheck = decProxy && Core ? Core.normalizeProxyUrl(decProxy) : null;
-                  if (decCheck?.ok && decCheck.url) {
-                    const decRes = await fetch(`${decCheck.url}/api/decisions`, {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        question: `Is clicking "${targetLabelText.slice(0, 140)}" a consequential or irreversible user action?`,
-                        context: `Page: ${domData?.title || ""} (${domData?.url || ""}). User goal: ${this.state.objective || ""}`,
-                        criterion: "Yes if clicking commits a transaction, submits a form, modifies account state, sends external communication, or triggers deletion.",
-                        model: "gemini-decision-2",
-                        ...(decStore.gemini_sidekick_api_key ? { apiKey: decStore.gemini_sidekick_api_key } : {})
-                      })
-                    }).catch(() => null);
-                    const decJson = decRes && decRes.ok ? await decRes.json().catch(() => null) : null;
-                    if (decJson?.decision?.isConsequential) {
-                      risk = {
-                        requiresApproval: true,
-                        category: "DECISIONS_API_CONSEQUENTIAL",
-                        reason: `Gemini Decisions API flagged consequential action "${targetLabelText.slice(0, 60)}".`
-                      };
-                    }
-                  } else {
-                    const localAssess = Core?.assessConsequentialAction
-                      ? Core.assessConsequentialAction(targetLabelText)
-                      : null;
-                    if (localAssess?.consequential) {
-                      risk = {
-                        requiresApproval: true,
-                        category: "LOCAL_CONSEQUENTIAL_FALLBACK",
-                        reason: `Local safety heuristic flagged consequential action "${targetLabelText.slice(0, 60)}" (Decisions API proxy offline).`
-                      };
-                    } else {
-                      this.addLog("info", `Local safety check cleared "${targetLabelText.slice(0, 40)}" (Decisions API proxy not configured).`);
-                    }
-                  }
-                } catch {}
-              }
-            }
-
-            const labCfgForDryRun = await getLabSettings().catch(() => ({ dryRun: false }));
-            const isMutatingAction = ["CLICK", "DOUBLE_CLICK", "RIGHT_CLICK", "TYPE", "SELECT", "SELECT_OPTION", "DRAG_AND_DROP"].includes(String(parsed.actionType || "").toUpperCase());
-            const requiresDryRunGate = Boolean(labCfgForDryRun.dryRun && isMutatingAction);
-            if (risk.requiresApproval || requiresDryRunGate) {
-              let targetDomain = "";
-              try { targetDomain = new URL(domData?.url || "").hostname; } catch {}
-              const diffObj = Lab && requiresDryRunGate
-                ? Lab.buildDryRunDiff({
-                    actionType: parsed.actionType,
-                    targetLabel: mergedMeta.text || mergedMeta.ariaLabel || targetId,
-                    proposedValue: parsed.textToType || parsed.actionArg || "",
-                    consequential: Boolean(risk.requiresApproval),
-                    riskReason: risk.reason || ""
-                  })
-                : null;
-              const approvalReason = diffObj ? diffObj.summary : risk.reason;
-              this.state.status = "WAITING_APPROVAL";
-              this.state.pendingApproval = {
-                approvalId: `appr_${Date.now()}_${myRunId}`,
-                runId: myRunId,
-                tabId: this.tabId,
-                frameId: coords.frameId || 0,
-                frameOffset: coords.frameOffset || null,
-                actionType: parsed.actionType,
-                targetId,
-                targetLabel: mergedMeta.text || mergedMeta.ariaLabel || targetId,
-                domain: targetDomain,
-                actionArg: parsed.actionArg,
-                textToType: parsed.textToType || "",
-                pressEnter: Boolean(parsed.pressEnter),
-                coords: {
-                  x: coords.x,
-                  y: coords.y,
-                  localX: coords.localX,
-                  localY: coords.localY
-                },
-                reason: approvalReason,
-                createdAt: Date.now()
-              };
-              this.addLog("warn", `Pausing for approval: ${parsed.actionType} on "${mergedMeta.text || targetId}" (${requiresDryRunGate ? "Dry-Run preview" : risk.reason})`);
-              stopLoopKeepAlive();
-              await this.persistState();
-              return;
-            }
+            const { risk, waiting } = await this.gateAtPoint(parsed, { coords, scannedMeta: targetMeta, targetId, domData, myRunId });
+            if (waiting) return;
+            if (this.isStaleRun(myRunId, signal)) break;
 
             if (parsed.actionType === "CLICK") {
               this.lastNavigationActionAt = Date.now();
@@ -2979,6 +2979,7 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
               // Capture pre-state snapshot with timeout protection & lastError handling
               const preState = await this.captureTabStateSnapshot(targetId, coords.frameId || 0);
 
+              const clickSentAt = Date.now();
               const clickResult = await executeCDPActionOnTab(this.tabId, "click", {
                 x: coords.x,
                 y: coords.y,
@@ -3021,8 +3022,10 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
                 const isNoOp = postVerification && (postVerification.mutated === false || postVerification.outcome === "no_op");
                 const isNavOrConsequential = Boolean(risk?.requiresApproval) || postVerification?.outcome === "navigation" || this.isNavigating;
 
-                if (isNoOp && !isNavOrConsequential) {
-                  this.addLog("warn", `CDP click on ${targetId} resulted in 0 DOM mutations. Triggering DOM fallback and RE-VERIFYING...`);
+                if (this.isStaleRun(myRunId, signal)) break;
+                // Only click again if the first click never reached the page. Otherwise it could send or buy twice.
+                if (isNoOp && !isNavOrConsequential && await this.clickNeverArrived(clickSentAt, coords.frameId || 0)) {
+                  this.addLog("warn", `CDP click on ${targetId} never reached the page. Triggering DOM fallback and RE-VERIFYING...`);
                   try {
                     await dispatchDOMFallback(this.tabId, "click", { targetId, x: coords.x, y: coords.y, frameId: coords.frameId || 0 });
                     await this.waitForTabSettled(coords.frameId || 0, 900);
@@ -3246,7 +3249,7 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
         await this.persistState();
         await delay(120);
       } catch (loopErr) {
-        if (this.runId !== myRunId || signal.aborted) break;
+        if (this.isStaleRun(myRunId, signal)) break; // stopped, or paused by a popup
         console.error("[AutonomousAgentEngine] Loop error:", loopErr);
         this.addLog("error", `Error in step ${this.state.currentStep}: ${loopErr.message}`);
         this.state.status = "ERROR";
@@ -3258,14 +3261,10 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
     }
 
     // Only clean up resources if this run is still the active run (prevents old run from killing a newly started run!)
-    if (this.runId === myRunId) {
+    // While a popup waits for the user, stay attached and awake so the run can carry on after the answer.
+    if (this.runId === myRunId && !this.state.pendingDialog) {
       stopLoopKeepAlive();
-      if (this.tabId && activeDebuggerTabId === this.tabId) {
-        try {
-          await chrome.debugger.detach({ tabId: this.tabId });
-          activeDebuggerTabId = null;
-        } catch {}
-      }
+      if (this.tabId && activeDebuggerTabId === this.tabId) await detachDebugger(this.tabId);
     }
   }
 
@@ -3483,143 +3482,13 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
     });
   }
 
-  parseAgentDecision(text) {
-    if (Core && typeof Core.parseAgentDecision === "function") {
-      return Core.parseAgentDecision(text);
-    }
-    const lines = String(text || "").split("\n").map((l) => l.trim());
-    let visualCheck = "";
-    let thought = "";
-    let checklist = [];
-    let actionType = "UNKNOWN"; // Safe default: NEVER default to FINISH!
-    let actionArg = "";
-    let targetId = "";
-    let textToType = "";
-    let pressEnter = false;
-
-    // Helper to extract clean targetId from strings like [button_1], **[button_1]**, etc.
-    const extractTarget = (str) => {
-      const m = str.match(/\[([a-zA-Z0-9_\-]+)\]/);
-      return m ? `[${m[1]}]` : "";
-    };
-
-    const extractQuotedArg = (str) => {
-      const s = String(str || "");
-      const dq = s.indexOf('"');
-      const sq = s.indexOf("'");
-      let start = -1;
-      let quote = "";
-      if (dq !== -1 && (sq === -1 || dq < sq)) { start = dq; quote = '"'; }
-      else if (sq !== -1) { start = sq; quote = "'"; }
-      if (start === -1) return "";
-      let out = "";
-      for (let i = start + 1; i < s.length; i++) {
-        const ch = s[i];
-        if (ch === "\\" && i + 1 < s.length) {
-          out += s[++i];
-        } else if (ch === quote) {
-          const next = s[i + 1];
-          if (quote === "'" && /[a-zA-Z]/.test(next || "") && i > start + 1 && /[a-zA-Z]/.test(s[i - 1] || "")) {
-            out += ch;
-          } else {
-            return out;
-          }
-        } else {
-          out += ch;
-        }
-      }
-      return out;
-    };
-
-    for (let rawLine of lines) {
-      if (!rawLine) continue;
-      const strippedLine = rawLine.replace(/^(?:[-*+]\s+|\d+\.\s+)/, "").trim();
-      const cleanLine = strippedLine.replace(/\*\*/g, "").replace(/__/g, "").trim();
-
-      if (/^VISUAL_CHECK\s*:/i.test(cleanLine)) {
-        visualCheck = cleanLine.replace(/^VISUAL_CHECK\s*:\s*/i, "").trim();
-      } else if (/^THOUGHT\s*:/i.test(cleanLine)) {
-        thought = cleanLine.replace(/^THOUGHT\s*:\s*/i, "").trim();
-      } else if (/^CHECKLIST\s*:/i.test(cleanLine)) {
-        const raw = cleanLine.replace(/^CHECKLIST\s*:\s*/i, "").trim();
-        checklist = raw.split(",").map(c => c.trim()).filter(Boolean);
-      } else if (/^ACTION\s*:/i.test(cleanLine)) {
-        const rawAction = cleanLine.replace(/^ACTION\s*:\s*/i, "").trim();
-
-        if (/^FINISH/i.test(rawAction)) {
-          actionType = "FINISH";
-          const rest = rawAction.replace(/^FINISH\s*/i, "").trim();
-          actionArg = extractQuotedArg(rest) || rest.replace(/^["']|["']$/g, "").trim();
-        } else if (/^NAVIGATE/i.test(rawAction)) {
-          actionType = "NAVIGATE";
-          actionArg = rawAction.replace(/^NAVIGATE\s*/i, "").trim();
-        } else if (/^SCROLL/i.test(rawAction)) {
-          actionType = "SCROLL";
-          actionArg = rawAction.replace(/^SCROLL\s*/i, "").trim() || "down";
-        } else if (/^SELECT/i.test(rawAction)) {
-          actionType = "SELECT";
-          targetId = extractTarget(rawAction);
-          const quoted = extractQuotedArg(rawAction);
-          actionArg = quoted || rawAction.replace(/^SELECT\s*(\[[^\]]+\])?/i, "").trim();
-        } else if (/^CLICK/i.test(rawAction)) {
-          actionType = "CLICK";
-          targetId = extractTarget(rawAction) || rawAction.replace(/^CLICK\s*/i, "").trim();
-          if (targetId && !targetId.startsWith("[")) targetId = `[${targetId.replace(/^\[+|\]+$/g, "")}]`;
-        } else if (/^TYPE/i.test(rawAction)) {
-          actionType = "TYPE";
-          targetId = extractTarget(rawAction);
-          textToType = extractQuotedArg(rawAction);
-          pressEnter = /\[ENTER\]/i.test(rawAction) || /\bENTER\s*$/i.test(rawAction);
-        }
-      }
-    }
-
-    // Secondary fallback: If actionType is still UNKNOWN, scan text for markdown bolded actions
-    if (actionType === "UNKNOWN") {
-      const fullText = text.replace(/\*\*/g, "");
-      const actionMatch = fullText.match(/ACTION\s*:\s*(CLICK|TYPE|SELECT|SCROLL|NAVIGATE|FINISH)\s*(.*?)(?:\n|$)/i);
-      if (actionMatch) {
-        const cmd = actionMatch[1].toUpperCase();
-        const rest = (actionMatch[2] || "").trim();
-        if (cmd === "CLICK") {
-          actionType = "CLICK";
-          const m = rest.match(/\[([a-zA-Z0-9_\-]+)\]/);
-          targetId = m ? `[${m[1]}]` : rest;
-        } else if (cmd === "TYPE") {
-          actionType = "TYPE";
-          const m = rest.match(/\[([a-zA-Z0-9_\-]+)\]/);
-          targetId = m ? `[${m[1]}]` : "";
-          textToType = extractQuotedArg(rest);
-          pressEnter = /\[ENTER\]/i.test(rest) || /\bENTER\s*$/i.test(rest);
-        } else if (cmd === "SCROLL") {
-          actionType = "SCROLL";
-          actionArg = /up/i.test(rest) ? "up" : "down";
-        } else if (cmd === "SELECT") {
-          actionType = "SELECT";
-          const m = rest.match(/\[([a-zA-Z0-9_\-]+)\]/);
-          targetId = m ? `[${m[1]}]` : "";
-          actionArg = extractQuotedArg(rest) || rest;
-        } else if (cmd === "NAVIGATE") {
-          actionType = "NAVIGATE";
-          actionArg = rest;
-        } else if (cmd === "FINISH") {
-          actionType = "FINISH";
-          actionArg = extractQuotedArg(rest) || rest.replace(/^["']|["']$/g, "");
-        }
-      }
-    }
-
-    if (!thought) thought = text.slice(0, 150);
-    return { visualCheck, thought, checklist, actionType, actionArg, targetId, textToType, pressEnter };
-  }
-
   async handleNavigationDetach(tabId) {
     this.isNavigating = true;
     this.addLog("info", "CDP Detach by navigation. Pausing execution queue while page loads...");
     this.state.currentThought = "Page navigating... waiting for document load and re-attaching CDP debugger.";
     await this.persistState();
 
-    await this.waitForNavigation(tabId);
+    await this.waitForNavigation(tabId, 15000, { acceptLoaded: true });
     await delay(600);
 
     // Re-verify domain allowed before re-attaching CDP
@@ -3644,8 +3513,7 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
     if (tabAllowed) {
       try {
         if (activeDebuggerTabId !== tabId) {
-          await chrome.debugger.attach({ tabId }, "1.3");
-          activeDebuggerTabId = tabId;
+          await attachDebugger(tabId);
           await delay(140);
         }
       } catch (attachErr) {
@@ -3658,7 +3526,7 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
     await this.persistState();
   }
 
-  async waitForNavigation(tabId, timeoutMs = 15000) {
+  async waitForNavigation(tabId, timeoutMs = 15000, { acceptLoaded = false } = {}) {
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         chrome.tabs.onUpdated.removeListener(listener);
@@ -3673,7 +3541,229 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
         }
       };
       chrome.tabs.onUpdated.addListener(listener);
+      if (acceptLoaded) {
+        chrome.tabs.get(tabId).then((tab) => {
+          if (isTabLoaded(tab)) listener(tabId, { status: "complete" });
+        }).catch(() => {});
+      }
     });
+  }
+
+  /** Metadata from the DOM scan, in the shape the approval rules expect. */
+  scannedMetaFor(targetId) {
+    const m = targetId ? this.lastDomElements.get(targetId) : null;
+    if (!m) return null;
+    return {
+      text: m.text || "", ariaLabel: m.ariaLabel || "", title: m.title || "", name: m.name || "", idAttr: m.idAttr || "",
+      href: m.href || "", type: m.type || "", role: m.role || "", nearbyLabel: m.nearbyLabel || ""
+    };
+  }
+
+  /** Gate for every action that is not a CLICK/TYPE on a scanned element. Returns true if now waiting on the user. */
+  async gateAction(parsed, domData, myRunId, signal) {
+    const act = String(parsed.actionType || "").toUpperCase();
+
+    if (act === "DIALOG_RESPONSE") {
+      const risk = assessTargetRisk({ actionType: act, actionArg: parsed.actionArg, detail: pendingJsDialog?.message || "" });
+      return this.pauseForApprovalIfNeeded({ parsed, risk, domData, myRunId, targetLabel: pendingJsDialog?.message || "Browser dialog" });
+    }
+    if (act === "CLOSE_TAB") {
+      const closeId = Number(parsed.actionArg);
+      if (this.agentOpenedTabIds.has(closeId)) return false;
+      const closing = await chrome.tabs.get(closeId).catch(() => null);
+      const risk = assessTargetRisk({ actionType: act, detail: closing?.title || "" });
+      return this.pauseForApprovalIfNeeded({ parsed, risk, domData, myRunId, targetLabel: closing?.title || `Tab #${parsed.actionArg}` });
+    }
+    if (act === "KEY_PRESS" || act === "SHORTCUT") {
+      const live = await inspectLiveTarget(this.tabId, { focus: true });
+      const risk = assessTargetRisk({ actionType: act, actionArg: parsed.actionArg, live });
+      return this.pauseForApprovalIfNeeded({
+        parsed, risk, live, domData, myRunId,
+        targetLabel: live?.submitLabel || live?.text || live?.ariaLabel || `Key: ${parsed.actionArg}`
+      });
+    }
+    if (act === "SELECT") {
+      const meta = this.scannedMetaFor(parsed.targetId);
+      const risk = assessTargetRisk({ actionType: act, elementMeta: meta, actionArg: parsed.actionArg });
+      const reg = this.frameElementRegistry.get(parsed.targetId);
+      const frameMatch = String(parsed.targetId || "").match(/^\[f(\d+)_/);
+      return this.pauseForApprovalIfNeeded({
+        parsed, risk, domData, myRunId,
+        targetLabel: meta?.text || meta?.ariaLabel || parsed.targetId,
+        execTargetId: reg ? reg.origId : parsed.targetId,
+        coords: { frameId: reg ? reg.frameId : (frameMatch ? parseInt(frameMatch[1], 10) : 0) }
+      });
+    }
+    if (act === "DRAG_AND_DROP") {
+      const from = await this.resolveTargetCoordinates(parsed.targetId);
+      const to = await this.resolveTargetCoordinates(parsed.secondaryTargetId);
+      if (this.isStaleRun(myRunId, signal) || !from?.success || !to?.success) return false; // dispatch reports the failure
+      const source = this.scannedMetaFor(parsed.targetId);
+      const dest = this.scannedMetaFor(parsed.secondaryTargetId);
+      const risks = [source, dest].map((m) => assessTargetRisk({ actionType: act, elementMeta: m }));
+      return this.pauseForApprovalIfNeeded({
+        parsed, risk: risks.find((r) => r.requiresApproval) || risks[0], domData, myRunId, coords: from, secondaryCoords: to,
+        targetLabel: `${source?.text || parsed.targetId} → ${dest?.text || parsed.secondaryTargetId}`
+      });
+    }
+    if (act === "DOUBLE_CLICK" || act === "RIGHT_CLICK") {
+      const coords = await this.resolveTargetCoordinates(parsed.targetId);
+      if (this.isStaleRun(myRunId, signal) || !coords?.success) return false; // dispatch reports the failure
+      const res = await this.gateAtPoint(parsed, { coords, scannedMeta: this.lastDomElements.get(parsed.targetId), targetId: parsed.targetId, domData, myRunId });
+      return res.waiting;
+    }
+    if (act === "CLICK" && typeof parsed.x === "number" && typeof parsed.y === "number") {
+      const res = await this.gateAtPoint(parsed, { coords: { x: Math.round(parsed.x), y: Math.round(parsed.y), frameId: 0 }, scannedMeta: null, targetId: "", domData, myRunId });
+      return res.waiting;
+    }
+    return false;
+  }
+
+  /** Gate for pointer/typing actions: judges the scanned element and whatever is really at the point. */
+  async gateAtPoint(parsed, { coords, scannedMeta, targetId, domData, myRunId }) {
+    const meta = scannedMeta ? this.scannedMetaFor(targetId) : null;
+    const live = await inspectLiveTarget(this.tabId, {
+      x: coords.localX !== undefined ? coords.localX : coords.x,
+      y: coords.localY !== undefined ? coords.localY : coords.y,
+      frameId: coords.frameId || 0
+    });
+    let risk = assessTargetRisk({
+      actionType: parsed.actionType,
+      elementMeta: meta,
+      live,
+      actionArg: parsed.actionArg,
+      textToType: parsed.textToType,
+      pressEnter: Boolean(parsed.pressEnter)
+    });
+    const label = live?.text || meta?.text || live?.ariaLabel || meta?.ariaLabel || meta?.title || "";
+    if (!risk.requiresApproval && parsed.actionType !== "TYPE") {
+      risk = (await this.askDecisionsServer(label, domData)) || risk;
+    }
+    const waiting = await this.pauseForApprovalIfNeeded({
+      parsed, risk, live, coords, domData, myRunId,
+      targetLabel: label || targetId || `Point (${Math.round(coords.x)}, ${Math.round(coords.y)})`
+    });
+    return { risk, waiting };
+  }
+
+  /**
+   * Optional second opinion for softer verbs the local rules let through. It can only ADD an approval:
+   * page text reaches this model, so its answer is never allowed to wave an action through.
+   */
+  async askDecisionsServer(label, domData) {
+    if (!/\b(apply|save|update|book|checkout)\b/i.test(label)) return null;
+    try {
+      const st = await chrome.storage.local.get(["gemini_sidekick_api_key", "gemini_sidekick_proxy_url"]);
+      const check = Core?.normalizeProxyUrl(String(st.gemini_sidekick_proxy_url || "").trim());
+      if (!check?.ok || !check.url) return null;
+      const url = `${check.url}/api/decisions`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(await getProxyAuthHeaders(url)) },
+        signal: AbortSignal.timeout(6000),
+        body: JSON.stringify({
+          question: `Is clicking "${label.slice(0, 140)}" a consequential or irreversible user action?`,
+          context: `Page: ${domData?.title || ""} (${domData?.url || ""}). User goal: ${this.state.objective || ""}`,
+          criterion: "Yes if clicking commits a transaction, submits a form, modifies account state, sends external communication, or triggers deletion.",
+          model: "gemini-decision-2",
+          ...(st.gemini_sidekick_api_key ? { apiKey: st.gemini_sidekick_api_key } : {})
+        })
+      });
+      const json = res.ok ? await res.json() : null;
+      if (json?.decision?.isConsequential) {
+        return {
+          requiresApproval: true,
+          category: "DECISIONS_API_CONSEQUENTIAL",
+          reason: `Gemini Decisions API flagged consequential action "${label.slice(0, 60)}".`
+        };
+      }
+      if (!res.ok) this.addLog("warn", `Second safety check unavailable (HTTP ${res.status}); used local rules only.`);
+    } catch (err) {
+      this.addLog("warn", `Second safety check unavailable (${err?.message || "error"}); used local rules only.`);
+    }
+    return null;
+  }
+
+  /** Put the action on hold for the user if it is risky, or if dry-run mode is on and it would change something. */
+  async pauseForApprovalIfNeeded({ parsed, risk, live = null, coords = null, secondaryCoords = null, domData, myRunId, targetLabel = "", execTargetId = "" }) {
+    const act = String(parsed.actionType || "").toUpperCase();
+    const mutating = ["CLICK", "DOUBLE_CLICK", "RIGHT_CLICK", "TYPE", "SELECT", "DRAG_AND_DROP", "KEY_PRESS", "SHORTCUT"].includes(act);
+    const labSettings = await getLabSettings().catch(() => ({ dryRun: false }));
+    const dryRunGate = Boolean(labSettings.dryRun && mutating);
+    if (!risk.requiresApproval && !dryRunGate) return false;
+    if (this.isStaleRun(myRunId)) return true;
+
+    const diff = Lab && dryRunGate
+      ? Lab.buildDryRunDiff({
+          actionType: act,
+          targetLabel,
+          proposedValue: parsed.textToType || parsed.actionArg || "",
+          consequential: Boolean(risk.requiresApproval),
+          riskReason: risk.reason || ""
+        })
+      : null;
+    const tab = await chrome.tabs.get(this.tabId).catch(() => null);
+    this.state.status = "WAITING_APPROVAL";
+    this.state.pendingApproval = {
+      approvalId: `appr_${Date.now()}_${myRunId}`,
+      runId: myRunId,
+      tabId: this.tabId,
+      frameId: coords?.frameId || 0,
+      frameOffset: coords?.frameOffset || null,
+      actionType: parsed.actionType,
+      targetId: parsed.targetId || "",
+      execTargetId: execTargetId || parsed.targetId || "",
+      targetLabel,
+      domain: hostOfUrl(tab?.url || domData?.url || ""),
+      actionArg: parsed.actionArg,
+      textToType: parsed.textToType || "",
+      pressEnter: Boolean(parsed.pressEnter),
+      coords: coords ? { x: coords.x, y: coords.y, localX: coords.localX, localY: coords.localY } : null,
+      secondaryCoords: secondaryCoords ? { x: secondaryCoords.x, y: secondaryCoords.y } : null,
+      secondaryTargetId: parsed.secondaryTargetId || "",
+      liveKey: liveTargetKey(live),
+      reason: diff ? diff.summary : risk.reason,
+      createdAt: Date.now()
+    };
+    this.addLog("warn", `Pausing for approval: ${parsed.actionType} on "${targetLabel}" (${dryRunGate ? "Dry-Run preview" : risk.reason})`);
+    stopLoopKeepAlive();
+    await this.persistState();
+    return true;
+  }
+
+  /**
+   * The page can change while the user is deciding. Re-locate the target and confirm it is still
+   * what they approved. Returns an error string if it is not.
+   */
+  async refreshApprovedTarget(approval, currentUrl) {
+    if (approval.domain && hostOfUrl(currentUrl) !== approval.domain) return `the tab moved from ${approval.domain} to another site`;
+    const act = String(approval.actionType || "").toUpperCase();
+    if (act === "KEY_PRESS" || act === "SHORTCUT") {
+      const live = await inspectLiveTarget(this.tabId, { focus: true });
+      return liveTargetKey(live) === approval.liveKey ? "" : "keyboard focus moved to something else";
+    }
+    if (act === "DRAG_AND_DROP") {
+      const from = await this.resolveTargetCoordinates(approval.targetId);
+      const to = await this.resolveTargetCoordinates(approval.secondaryTargetId);
+      if (!from?.success || !to?.success) return "an element is no longer on the page";
+      approval.coords = { x: from.x, y: from.y };
+      approval.secondaryCoords = { x: to.x, y: to.y };
+      return "";
+    }
+    if (!["CLICK", "DOUBLE_CLICK", "RIGHT_CLICK", "TYPE"].includes(act) || !approval.coords) return "";
+    if (approval.targetId) {
+      const fresh = await this.resolveTargetCoordinates(approval.targetId);
+      if (!fresh?.success) return "the element is no longer on the page";
+      if (fresh.isOccluded) return "something is now covering the element";
+      approval.coords = { x: fresh.x, y: fresh.y, localX: fresh.localX, localY: fresh.localY };
+      approval.frameOffset = fresh.frameOffset || approval.frameOffset;
+    }
+    const live = await inspectLiveTarget(this.tabId, {
+      x: approval.coords.localX ?? approval.coords.x,
+      y: approval.coords.localY ?? approval.coords.y,
+      frameId: approval.frameId || 0
+    });
+    return liveTargetKey(live) === approval.liveKey ? "" : "the element changed after you were asked";
   }
 
   async approvePendingAction() {
@@ -3701,9 +3791,48 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
       await this.persistState();
 
       const apprFrameId = approval.frameId || 0;
-      const preApprState = await this.captureTabStateSnapshot(approval.targetId || "", apprFrameId);
-
       const apprAct = String(approval.actionType || "CLICK").toUpperCase();
+
+      const staleReason = await this.refreshApprovedTarget(approval, tab?.url || "");
+      if (this.isStaleRun(myRunId)) return;
+      if (staleReason) {
+        this.addLog("warn", `Approved action was not run: ${staleReason}. Re-checking the page.`);
+        this.recordActionOutcome(approval.actionType, approval.targetId || "APPROVED", "APPROVAL_VOIDED_PAGE_CHANGED");
+        this.lastActionFailure = {
+          step: this.state.currentStep,
+          actionType: approval.actionType,
+          targetId: approval.targetId || "APPROVED",
+          reason: `Not executed because ${staleReason}. Look at the current page and choose again.`
+        };
+        this.state.currentStep++;
+        await this.persistState();
+        this.runAgentLoop(myRunId);
+        return;
+      }
+
+      // No page verification for these: a dialog freezes the page, and a closed tab has none.
+      if (apprAct === "DIALOG_RESPONSE" || apprAct === "CLOSE_TAB") {
+        if (apprAct === "DIALOG_RESPONSE") {
+          const rawVal = String(approval.actionArg || "");
+          await executeCDPActionOnTab(targetTabId, "handle_dialog", {
+            accept: /^accept/i.test(rawVal.trim()),
+            promptText: rawVal.includes(":") ? rawVal.slice(rawVal.indexOf(":") + 1) : undefined
+          });
+        } else {
+          const closeId = Number(approval.actionArg);
+          await verifyTabAllowedForOrchestration(closeId);
+          await chrome.tabs.remove(closeId);
+        }
+        this.recordActionOutcome(apprAct, String(approval.actionArg || ""), "APPROVED_DONE");
+        this.lastActionFailure = null;
+        this.state.currentStep++;
+        await this.persistState();
+        this.runAgentLoop(myRunId);
+        return;
+      }
+
+      const preApprState = await this.captureTabStateSnapshot(approval.targetId || "", apprFrameId);
+      this.actionInFlight = { actionType: approval.actionType, targetId: approval.targetId || "page" };
       if (apprAct === "CLICK" || apprAct === "DOUBLE_CLICK" || apprAct === "RIGHT_CLICK") {
         if (apprAct === "CLICK") this.lastNavigationActionAt = Date.now();
         await executeCDPActionOnTab(targetTabId, apprAct.toLowerCase(), {
@@ -3729,7 +3858,7 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
         });
       } else if (apprAct === "SELECT" || apprAct === "SELECT_OPTION") {
         await executeCDPActionOnTab(targetTabId, "select_option", {
-          targetId: approval.targetId,
+          targetId: approval.execTargetId || approval.targetId,
           value: approval.actionArg || approval.textToType || "",
           frameId: apprFrameId
         });
@@ -3746,17 +3875,9 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
         const isShortcut = apprAct === "HOTKEY" || apprAct === "SHORTCUT" || String(approval.actionArg || approval.textToType || "").includes("+");
         const keyVal = approval.actionArg || approval.textToType || "";
         await executeCDPActionOnTab(targetTabId, isShortcut ? "shortcut" : "key_press", isShortcut ? { shortcut: keyVal } : { key: keyVal });
-      } else if (apprAct === "UPLOAD_FILE") {
-        const files = Array.isArray(approval.files)
-          ? approval.files
-          : (approval.actionArg ? [String(approval.actionArg)] : []);
-        await executeCDPActionOnTab(targetTabId, "set_file_input", {
-          userConfirmed: true,
-          selector: approval.selector || (approval.targetId ? `[data-sidekick-id="${approval.targetId}"]` : 'input[type="file"]'),
-          files
-        });
       }
 
+      if (this.isStaleRun(myRunId)) return;
       // Unified post-action verification on approved consequential actions too!
       await this.waitForTabSettled(apprFrameId, 1100);
       const apprReadBack = apprAct === "TYPE"
@@ -3770,7 +3891,7 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
           ? "select"
           : (apprAct === "PRESS_KEY" || apprAct === "HOTKEY" || apprAct === "KEY_PRESS" || apprAct === "SHORTCUT"
             ? "key_press"
-            : (apprAct === "UPLOAD_FILE" ? "upload" : "click")));
+            : "click"));
       const apprPostRes = await this.verifyTabPostState(
         apprVerifyAction,
         approval.targetId || "",
@@ -3818,6 +3939,7 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
       await this.persistState();
       this.runAgentLoop(myRunId);
     } catch (err) {
+      if (err instanceof DialogOpenedError) return; // the run is paused until the user answers it
       stopLoopKeepAlive();
       this.state.status = "ERROR";
       this.state.error = `Approved action could not be executed: ${err?.message || "Tab closed or unavailable"}`;
@@ -3853,8 +3975,7 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
     stopLoopKeepAlive();
     const tabToClean = this.tabId;
     if (tabToClean && activeDebuggerTabId === tabToClean) {
-      chrome.debugger.detach({ tabId: tabToClean }).catch(() => {});
-      activeDebuggerTabId = null;
+      detachDebugger(tabToClean);
     }
     this.cleanupTabOverlays(tabToClean);
     this.planLedger = null;
@@ -3864,6 +3985,8 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
     this.state.pendingApproval = null;
     this.state.rateLimitNotice = null;
     this.state.pauseReason = null;
+    this.state.pendingDialog = null;
+    this.state.firewallHold = null;
     this.state.currentThought = reason;
     this.addLog("warn", reason);
     if (!options.skipPersist) {
@@ -3883,6 +4006,11 @@ activeAgentEngine.restoreStateFromSession().then(() => detachOrphanedDebuggers()
 // ============================================================================
 // 7. MESSAGE ROUTING DISPATCHER
 // ============================================================================
+const PRIVILEGED_MESSAGE_TYPES = new Set([
+  "START_AGENT_LOOP", "RESUME_AGENT_LOOP", "REPLY_TO_AGENT", "RUN_PAGINATION_EXTRACT", "APPROVE_CONSEQUENTIAL_ACTION", "EXECUTE_CDP_ACTION", "RESPOND_TO_DIALOG",
+  "LAB_MACRO_RUN", "LAB_MACRO_APPROVE", "LAB_MACRO_HEAL_ACCEPT"
+]);
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender && sender.id && sender.id !== chrome.runtime.id) {
     sendResponse({ success: false, error: "Unauthorized sender" });
@@ -3891,6 +4019,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (!message || typeof message !== "object") {
     sendResponse({ success: false, error: "Invalid message" });
+    return false;
+  }
+
+  // Only Sidekick's own pages may start, approve or drive automation: never a content script inside a website.
+  if (PRIVILEGED_MESSAGE_TYPES.has(message.type) && !String(sender?.url || "").startsWith(chrome.runtime.getURL(""))) {
+    sendResponse({ success: false, error: "Unauthorized sender" });
     return false;
   }
 
@@ -3930,7 +4064,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === "STOP_AGENT_LOOP") {
-    activeAgentEngine.stop("Stopped by user");
+    stopAllAutomation("Stopped by user");
     sendResponse({ success: true, state: activeAgentEngine.state });
     return false;
   }
@@ -4061,14 +4195,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  // Multimodal Vision Screenshot Capture (strictly scoped to requested tabId when active)
-  if (message.type === "CAPTURE_VISION_SCREENSHOT") {
-    captureTabScreenshot(message.tabId)
-      .then((dataUrl) => sendResponse({ success: true, dataUrl }))
-      .catch((err) => sendResponse({ success: false, error: err.message }));
-    return true;
-  }
-
   // JS Dialog Response (alert/confirm/prompt)
   if (message.type === "RESPOND_TO_DIALOG") {
     const tabId = message.tabId || pendingJsDialog?.tabId || activeAgentEngine?.tabId;
@@ -4101,34 +4227,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
   }
-  if (message.type === "STOP_PAGINATION_EXTRACT") {
-    paginationExtractStopFlag = true;
-    sendResponse({ success: true });
-    return false;
-  }
   if (message.type === "RUN_EXPORT_TABLES") {
     extractTablesFromTab(message.tabId)
       .then((tables) => sendResponse({ success: true, tables }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
   }
-  if (message.type === "FETCH_REMOTE_PDF") {
-    fetchAndParseRemotePdf(message.url)
-      .then((res) => sendResponse({ success: true, ...res }))
-      .catch((err) => sendResponse({ success: false, error: err.message }));
-    return true;
-  }
-  if (message.type === "SET_FILE_INPUT_WITH_CONFIRM") {
-    executeCDPActionOnTab(message.tabId, "set_file_input", {
-      userConfirmed: Boolean(message.userConfirmed),
-      selector: message.selector,
-      files: message.files
-    })
-      .then((result) => sendResponse({ success: true, result }))
-      .catch((err) => sendResponse({ success: false, error: err.message }));
-    return true;
-  }
-
   // Optional-Permission Chrome Data Handlers
   if (message.type === "SEARCH_BOOKMARKS") {
     queryOptionalBookmarks(message.query || "")
@@ -4287,6 +4391,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === "LAB_MACRO_APPROVE") {
+    approveMacroStep(message.token)
+      .then((res) => sendResponse({ success: true, ...res }))
+      .catch((err) => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
+
+  if (message.type === "LAB_MACRO_CANCEL") {
+    stopMacro();
+    sendResponse({ success: true });
+    return false;
+  }
+
   if (message.type === "LAB_MACRO_HEAL_ACCEPT") {
     acceptMacroHealPatch(message.macroId, message.stepIndex, message.newFingerprint)
       .then((macro) => sendResponse({ success: true, macro }))
@@ -4371,10 +4488,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === "LAB_EVAL_STOP") {
-    if (_labEvalAbortController) {
-      try { _labEvalAbortController.abort(); } catch {}
-      _labEvalAbortController = null;
-    }
+    stopEvals();
     sendResponse({ success: true });
     return false;
   }
@@ -4454,7 +4568,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const apiKey = String(message.apiKey || storage.gemini_sidekick_api_key || "").trim();
       const res = await fetch(`${proxyCheck.url}/api/models/verify`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getProxyAuthHeaders(proxyCheck.url)) },
         body: JSON.stringify(apiKey ? { apiKey } : {})
       });
       const data = await res.json().catch(() => ({}));
@@ -4472,7 +4586,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message.type === "CALL_DECISIONS_GATE" || message.type === "CALL_EMBEDDINGS_RANK") {
+  if (message.type === "CALL_EMBEDDINGS_RANK") {
     (async () => {
       const storage = await chrome.storage.local.get(["gemini_sidekick_api_key", "gemini_sidekick_proxy_url"]).catch(() => ({}));
       const rawProxy = String(message.proxyUrl || storage.gemini_sidekick_proxy_url || "http://localhost:3000").trim();
@@ -4481,12 +4595,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         throw new Error(proxyCheck.error || "Invalid proxy URL");
       }
       const apiKey = String(message.apiKey || storage.gemini_sidekick_api_key || "").trim();
-      const endpoint = message.type === "CALL_DECISIONS_GATE" ? "/api/decisions" : "/api/embeddings";
       const bodyPayload = { ...(message.payload || {}) };
       if (apiKey && !bodyPayload.apiKey) bodyPayload.apiKey = apiKey;
-      const res = await fetch(`${proxyCheck.url}${endpoint}`, {
+      const res = await fetch(`${proxyCheck.url}/api/embeddings`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getProxyAuthHeaders(proxyCheck.url)) },
         body: JSON.stringify(bodyPayload)
       });
       const data = await res.json().catch(() => ({}));
@@ -4500,35 +4613,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   return false;
 });
-
-async function captureTabScreenshot(tabId) {
-  if (!tabId) {
-    throw new Error("TARGET_TAB_ID_REQUIRED: captureTabScreenshot requires an explicit tabId.");
-  }
-  const tab = await chrome.tabs.get(tabId);
-  if (!tab || tab.windowId === undefined) {
-    throw new Error("TARGET_TAB_NOT_FOUND");
-  }
-  if (!tab.active) {
-    throw new Error("TARGET_TAB_NOT_ACTIVE: Refusing to screenshot a different tab while the target tab is unfocused.");
-  }
-  checkDomainAllowed(tab.url || "");
-  return new Promise((resolve, reject) => {
-    try {
-      chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 80 }, (dataUrl) => {
-        if (chrome.runtime.lastError) {
-          reject(new Error(chrome.runtime.lastError.message));
-        } else if (!dataUrl) {
-          reject(new Error("Empty screenshot returned from captureVisibleTab"));
-        } else {
-          resolve(dataUrl);
-        }
-      });
-    } catch (err) {
-      reject(err);
-    }
-  });
-}
 
 function delay(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -4821,8 +4905,11 @@ async function handleStreamingInference(port, msg) {
       const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
       if (activeTab?.id && /^https?:/i.test(activeTab.url || "")) {
         const fw = await enforceLabFirewallOnTab(activeTab.id, labPolicyStream.firewallStrictness).catch(() => ({ requireApproval: false }));
-        if (fw?.requireApproval) {
-          throw new Error(`FIREWALL_BLOCKED: Detected ${fw.blockedCount} high-severity hidden injection trap(s) on this tab. Review Lab → Firewall before proceeding.`);
+        const userAllowed = msg.allowFlaggedContent === fw?.contentKey && String(port.sender?.url || "").startsWith(chrome.runtime.getURL(""));
+        if (fw?.requireApproval && !userAllowed) {
+          const err = new Error(`This page has hidden text that tries to give Sidekick instructions (${fw.blockedCount} found). Check Lab → Firewall.`);
+          err.flaggedContent = fw.contentKey;
+          throw err;
         }
       }
     }
@@ -4925,7 +5012,7 @@ async function handleStreamingInference(port, msg) {
       if (!proxyCheck.ok) throw new Error(proxyCheck.error || "Invalid proxy URL");
       const res = await paceAndFetchStream(`${proxyCheck.url}/api/gemini/stream`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getProxyAuthHeaders(proxyCheck.url)) },
         body: JSON.stringify({
           prompt: effectivePrompt,
           systemInstruction: msg.systemInstruction || "",
@@ -5063,49 +5150,55 @@ async function extractTablesFromTab(tabId) {
   });
 }
 
-let paginationExtractStopFlag = false;
+let paginationAbort = null;
 async function runBoundedPaginationExtract(tabId, maxPages = 5) {
-  paginationExtractStopFlag = false;
+  paginationAbort?.abort();
+  const controller = new AbortController();
+  paginationAbort = controller;
+  const { signal } = controller;
   const bound = Math.min(10, Math.max(1, Number(maxPages || 5)));
   const tab = await verifyTabAllowedForOrchestration(tabId);
-  const visitedUrls = new Set();
+  const host = hostOfUrl(tab.url);
+  const seen = new Set();
   const allRows = [];
   let headers = [];
   let pagesVisited = 0;
 
-  for (let p = 0; p < bound; p++) {
-    if (paginationExtractStopFlag) break;
-    const curTab = await chrome.tabs.get(tab.id);
-    if (!curTab?.url || visitedUrls.has(curTab.url)) break;
-    checkDomainAllowed(curTab.url);
-    visitedUrls.add(curTab.url);
-    pagesVisited++;
-
-    const tables = await extractTablesFromTab(tab.id).catch(() => []);
-    for (const tbl of tables) {
-      if (headers.length === 0 && Array.isArray(tbl.headers) && tbl.headers.length > 0) {
-        headers = tbl.headers;
+  try {
+    while (!signal.aborted) {
+      const curTab = await waitForTabReady(tab.id, { signal });
+      checkDomainAllowed(curTab?.url);
+      if (hostOfUrl(curTab.url) !== host) break;
+      const tables = await extractTablesFromTab(tab.id).catch(() => []);
+      // The address alone is not enough: many lists change page without changing it.
+      const pageKey = `${curTab.url}|${JSON.stringify(tables.map((t) => t.rows))}`;
+      if (seen.has(pageKey)) break;
+      seen.add(pageKey);
+      pagesVisited++;
+      for (const tbl of tables) {
+        if (headers.length === 0 && Array.isArray(tbl.headers) && tbl.headers.length > 0) headers = tbl.headers;
+        if (Array.isArray(tbl.rows)) allRows.push(...tbl.rows);
       }
-      if (Array.isArray(tbl.rows)) allRows.push(...tbl.rows);
-    }
+      if (pagesVisited >= bound || signal.aborted) break;
 
-    if (p + 1 >= bound) break;
-    const nextRes = await new Promise((resolve) => {
-      chrome.tabs.sendMessage(tab.id, { action: "findNextPaginationLink" }, { frameId: 0 }, (r) => {
-        if (chrome.runtime.lastError || !r?.success) resolve(null);
-        else resolve(r);
-      });
-    });
-    if (!nextRes?.found) break;
-    if (nextRes.href && /^https?:\/\//i.test(nextRes.href)) {
-      checkDomainAllowed(nextRes.href);
-      await chrome.tabs.update(tab.id, { url: nextRes.href });
-    } else if (nextRes.x && nextRes.y) {
-      await executeCDPActionOnTab(tab.id, "click", { x: nextRes.x, y: nextRes.y });
-    } else {
-      break;
+      const res = await chrome.tabs.sendMessage(tab.id, { action: "findNextPaginationLink" }, { frameId: 0 }).catch(() => null);
+      const next = res?.next;
+      if (!next) break;
+      if (/^https?:/i.test(next.href || "")) {
+        if (hostOfUrl(next.href) !== host) break;
+        await executeCDPActionOnTab(tab.id, "navigate", { url: next.href });
+      } else {
+        const live = await inspectLiveTarget(tab.id, { x: next.x, y: next.y });
+        if (signal.aborted || assessTargetRisk({ actionType: "CLICK", elementMeta: { text: next.label }, live }).requiresApproval) break;
+        await executeCDPActionOnTab(tab.id, "click", { x: next.x, y: next.y });
+      }
+      await delayAbortable(1400, signal);
     }
-    await delay(1400);
+  } catch (err) {
+    // Keep the rows collected so far when the user stops, or when a later page fails.
+    if (!signal.aborted && pagesVisited === 0) throw err;
+  } finally {
+    if (paginationAbort === controller) paginationAbort = null;
   }
 
   const dedupedRows = Core && typeof Core.deduplicateTableRows === "function"
@@ -5114,22 +5207,7 @@ async function runBoundedPaginationExtract(tabId, maxPages = 5) {
   const csv = Core && typeof Core.exportTableToCsv === "function"
     ? Core.exportTableToCsv(headers, dedupedRows)
     : "";
-  return { pagesVisited, headers, rows: dedupedRows, csv, stopped: paginationExtractStopFlag };
-}
-
-async function fetchAndParseRemotePdf(urlStr) {
-  if (!Core || !Core.isSafeHttpUrl(urlStr)) {
-    throw new Error("URL blocked: Only public http:// or https:// PDF links are allowed.");
-  }
-  checkDomainAllowed(urlStr);
-  const res = await fetch(urlStr);
-  if (!res.ok) throw new Error(`Failed to fetch PDF (HTTP ${res.status})`);
-  const buf = await res.arrayBuffer();
-  if (DocParser && typeof DocParser.extractPdfText === "function") {
-    const text = await DocParser.extractPdfText(buf);
-    return { url: urlStr, text, charCount: text.length };
-  }
-  throw new Error("PDF parser module unavailable.");
+  return { pagesVisited, headers, rows: dedupedRows, csv, stopped: signal.aborted };
 }
 
 async function savePageSnapshot(tabId) {
@@ -5187,6 +5265,23 @@ async function deleteRecipeItem(id) {
   return list;
 }
 
+// Saves happen one at a time on the latest list, so a slow check cannot undo another one's save.
+let watcherQueue = Promise.resolve();
+function updateWatchers(change) {
+  const job = watcherQueue.then(async () => {
+    const store = await chrome.storage.local.get("sidekickWatchers");
+    const next = change(Array.isArray(store.sidekickWatchers) ? store.sidekickWatchers : []);
+    await chrome.storage.local.set({ sidekickWatchers: next });
+    return next;
+  });
+  watcherQueue = job.catch(() => {});
+  return job;
+}
+
+function scheduleWatcher(w) {
+  chrome.alarms?.create?.(`sidekick-watcher:${w.id}`, { periodInMinutes: w.intervalMinutes });
+}
+
 async function saveWatcherItem(watcher) {
   const url = String(watcher?.url || "").trim();
   if (!Core || !Core.isSafeHttpUrl(url)) {
@@ -5194,9 +5289,7 @@ async function saveWatcherItem(watcher) {
   }
   checkDomainAllowed(url);
   const intervalMinutes = Math.min(1440, Math.max(5, Number(watcher?.intervalMinutes || 60)));
-  const store = await chrome.storage.local.get("sidekickWatchers");
-  const list = Array.isArray(store.sidekickWatchers) ? store.sidekickWatchers : [];
-  const id = watcher.id || `watch_${Date.now()}`;
+  const id = watcher.id || `watch_${crypto.randomUUID()}`;
   const item = {
     id,
     label: String(watcher.label || url).trim().slice(0, 80),
@@ -5208,20 +5301,19 @@ async function saveWatcherItem(watcher) {
     lastDiffSummary: watcher.lastDiffSummary || "Not checked yet",
     changed: false
   };
-  const idx = list.findIndex((w) => w.id === id);
-  if (idx >= 0) list[idx] = { ...list[idx], label: item.label, url: item.url, intervalMinutes: item.intervalMinutes };
-  else list.unshift(item);
-  await chrome.storage.local.set({ sidekickWatchers: list.slice(0, 20) });
-  if (chrome.alarms && chrome.alarms.create) {
-    chrome.alarms.create(`sidekick-watcher:${id}`, { periodInMinutes: intervalMinutes });
-  }
-  return list.slice(0, 20);
+  const list = await updateWatchers((cur) => {
+    if (cur.some((w) => w.id === id)) {
+      return cur.map((w) => (w.id === id ? { ...w, label: item.label, url: item.url, intervalMinutes: item.intervalMinutes } : w));
+    }
+    if (cur.length >= 20) throw new Error("You already have 20 watchers. Delete one first.");
+    return [item, ...cur];
+  });
+  scheduleWatcher(item);
+  return list;
 }
 
 async function deleteWatcherItem(id) {
-  const store = await chrome.storage.local.get("sidekickWatchers");
-  const list = (Array.isArray(store.sidekickWatchers) ? store.sidekickWatchers : []).filter((w) => w.id !== id);
-  await chrome.storage.local.set({ sidekickWatchers: list });
+  const list = await updateWatchers((cur) => cur.filter((w) => w.id !== id));
   if (chrome.alarms && chrome.alarms.clear) {
     await chrome.alarms.clear(`sidekick-watcher:${id}`).catch(() => {});
   }
@@ -5231,14 +5323,14 @@ async function deleteWatcherItem(id) {
 async function runScheduledWatcher(id) {
   const store = await chrome.storage.local.get("sidekickWatchers");
   const list = Array.isArray(store.sidekickWatchers) ? store.sidekickWatchers : [];
-  const idx = list.findIndex((w) => w.id === id);
-  if (idx < 0) return null;
-  const w = list[idx];
+  const w = list.find((x) => x.id === id);
+  if (!w) return null;
   if (!Core || !Core.isSafeHttpUrl(w.url)) throw new Error("Watcher URL blocked");
   checkDomainAllowed(w.url);
 
   const res = await fetch(w.url, { credentials: "omit" });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (res.url && !Core.isSafeHttpUrl(res.url)) throw new Error("Watcher URL redirected to a private address");
   const html = await res.text();
   const text = DocParser && typeof DocParser.stripHtmlToText === "function"
     ? DocParser.stripHtmlToText(html).slice(0, 8000)
@@ -5247,20 +5339,21 @@ async function runScheduledWatcher(id) {
   const hasPrev = Boolean(w.lastHash);
   const diff = hasPrev ? Core.computeTextDiff(w.lastText || "", text, 30) : { changed: false, summary: "Baseline captured" };
 
-  list[idx] = {
-    ...w,
+  const checked = {
     lastHash: hash,
     lastText: text,
     lastCheckedAt: Date.now(),
     lastDiffSummary: diff.summary,
     changed: Boolean(diff.changed)
   };
-  await chrome.storage.local.set({ sidekickWatchers: list });
+  const saved = await updateWatchers((cur) => cur.map((x) => (x.id === id && x.url === w.url ? { ...x, ...checked } : x)));
+  const watcher = saved.find((x) => x.id === id);
+  if (!watcher) return null; // deleted while it was being checked
   if (hasPrev && diff.changed) {
     notifyUser(`Page changed: ${w.label}`, diff.summary);
-    broadcastToSidepanel({ type: "WATCHER_CHANGED", watcher: list[idx], diff });
+    broadcastToSidepanel({ type: "WATCHER_CHANGED", watcher, diff });
   }
-  return { watcher: list[idx], diff };
+  return { watcher, diff };
 }
 
 async function queryOptionalBookmarks(query) {
@@ -5292,13 +5385,30 @@ async function syncNonSensitiveSettings(direction = "push") {
   if (direction === "pull") {
     const synced = await chrome.storage.sync.get(allowedKeys);
     const safe = Core && typeof Core.filterSyncSafePayload === "function" ? Core.filterSyncSafePayload(synced) : {};
-    await chrome.storage.local.set(safe);
+    const { sidekickWatchers: pulled, ...rest } = safe;
+    await chrome.storage.local.set(rest);
+    if (Array.isArray(pulled)) {
+      // Keep this device's own page text, and give each watcher an alarm so it actually runs here.
+      const valid = pulled.filter((w) => w?.id && Core.isSafeHttpUrl(w.url)).slice(0, 20);
+      const list = await updateWatchers((cur) => valid.map((w) => ({ lastDiffSummary: "Not checked yet", ...cur.find((c) => c.id === w.id && c.url === w.url), ...w })));
+      for (const a of await chrome.alarms.getAll()) {
+        if (a.name.startsWith("sidekick-watcher:") && !list.some((w) => a.name === `sidekick-watcher:${w.id}`)) await chrome.alarms.clear(a.name);
+      }
+      list.forEach(scheduleWatcher);
+    }
     return { direction: "pull", keys: Object.keys(safe) };
   }
   const local = await chrome.storage.local.get(allowedKeys);
   const safe = Core && typeof Core.filterSyncSafePayload === "function" ? Core.filterSyncSafePayload(local) : {};
+  if (Array.isArray(safe.sidekickWatchers)) {
+    safe.sidekickWatchers = safe.sidekickWatchers.map(({ id, label, url, intervalMinutes }) => ({ id, label, url, intervalMinutes }));
+  }
+  // Chrome refuses synced items over 8 KB. Skip those instead of failing the whole sync.
+  const limit = chrome.storage.sync.QUOTA_BYTES_PER_ITEM || 8192;
+  const skipped = Object.keys(safe).filter((k) => new TextEncoder().encode(k + JSON.stringify(safe[k])).length > limit);
+  skipped.forEach((k) => delete safe[k]);
   await chrome.storage.sync.set(safe);
-  return { direction: "push", keys: Object.keys(safe) };
+  return { direction: "push", keys: Object.keys(safe), skipped };
 }
 
 function registerSidekickContextMenus() {
@@ -5334,7 +5444,7 @@ if (chrome.contextMenus && chrome.contextMenus.onClicked) {
 if (chrome.commands && chrome.commands.onCommand) {
   chrome.commands.onCommand.addListener(async (command) => {
     if (command === "emergency-stop") {
-      activeAgentEngine.stop("Stopped via keyboard shortcut");
+      stopAllAutomation("Stopped via keyboard shortcut");
       notifyUser("Sidekick stopped", "Active automation was halted.");
     } else if (command === "quick-summarize") {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -5366,6 +5476,19 @@ if (chrome.omnibox && chrome.omnibox.onInputEntered) {
 // ═════════════════════════════════════════════════════════════════════════════
 
 let _labEvalAbortController = null;
+
+function stopEvals() {
+  _labEvalAbortController?.abort();
+  _labEvalAbortController = null;
+}
+
+/** Emergency stop: everything that can act on a page or spend quota on its own. */
+function stopAllAutomation(reason) {
+  stopMacro();
+  stopEvals();
+  paginationAbort?.abort();
+  activeAgentEngine.stop(reason);
+}
 
 async function getActiveLabTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -5420,9 +5543,10 @@ async function readCanonicalTabContext(tabId) {
 // Shared taint-firewall scan helper invoked by Lab tab, streaming chat, and agent turns
 async function enforceLabFirewallOnTab(tabId, strictness = "quarantine") {
   if (!Lab || !tabId) return { scannedCount: 0, blockedCount: 0, requireApproval: false, quarantined: [] };
-  const scanRes = await chrome.tabs.sendMessage(tabId, { action: "SCAN_TAINT_BLOCKS" }).catch(() => null);
+  const scanRes = await chrome.tabs.sendMessage(tabId, { action: "SCAN_TAINT_BLOCKS" }, { frameId: 0 }).catch(() => null);
   const rawBlocks = Array.isArray(scanRes?.blocks) ? scanRes.blocks : [];
   if (rawBlocks.length === 0) return { scannedCount: 0, blockedCount: 0, requireApproval: false, quarantined: [] };
+  const host = hostOfUrl((await chrome.tabs.get(tabId)).url);
   const result = Lab.quarantineUntrustedBlocks(rawBlocks, strictness);
   if (result.quarantined.length > 0) {
     const r = await chrome.storage.local.get(["sidekickLabFirewallLog"]);
@@ -5434,6 +5558,8 @@ async function enforceLabFirewallOnTab(tabId, strictness = "quarantine") {
     scannedCount: rawBlocks.length,
     blockedCount: result.blockedCount,
     requireApproval: result.requireApproval,
+    // Identifies exactly what was flagged, so the user's go-ahead does not cover anything new
+    contentKey: `${host}|${Core.hashSnapshotText(rawBlocks.map((b) => JSON.stringify(b)).sort().join("\n"))}`,
     quarantined: result.quarantined
   };
 }
@@ -5496,7 +5622,7 @@ async function recordLabTraceStep(tabId, parsed, domElements, scratchpad) {
     let formEntries = [];
     let scrollY = 0;
     try {
-      const snap = await chrome.tabs.sendMessage(tabId, { action: "SNAPSHOT_FORM_STATE" });
+      const snap = await chrome.tabs.sendMessage(tabId, { action: "SNAPSHOT_FORM_STATE" }, { frameId: 0 });
       if (snap?.success) {
         formEntries = Lab.sanitizeFormSnapshot(snap.entries || []);
         scrollY = Number(snap.scrollY || 0);
@@ -5539,6 +5665,76 @@ async function compileLastTraceToMacro(name, urlPatternOverride) {
   return macro;
 }
 
+// A macro waiting on the user. Kept in memory only, because parameter values may be secret.
+const MACRO_APPROVAL_TTL_MS = 5 * 60 * 1000;
+let pendingMacroRun = null;
+let pendingMacroTimer = null;
+let macroAbort = null;
+let macroTabId = null;
+
+function stopMacro() {
+  macroAbort?.abort();
+  macroAbort = null;
+  clearPendingMacroRun();
+}
+
+function clearPendingMacroRun() {
+  pendingMacroRun = null;
+  if (pendingMacroTimer) clearInterval(pendingMacroTimer);
+  pendingMacroTimer = null;
+}
+
+function holdMacroForApproval(run, { index, actionType, targetLabel, host, value, risk, approvalKey }) {
+  clearPendingMacroRun();
+  const token = crypto.randomUUID();
+  pendingMacroRun = { ...run, index, token, offeredKey: approvalKey, expiresAt: Date.now() + MACRO_APPROVAL_TTL_MS };
+  // The tick keeps the service worker alive while the user decides, and expires the request.
+  pendingMacroTimer = setInterval(() => {
+    if (!pendingMacroRun || Date.now() > pendingMacroRun.expiresAt) clearPendingMacroRun();
+    else chrome.storage.session.set({ _activeLoopTick: Date.now() }).catch(() => {});
+  }, 15000);
+  return {
+    status: "approval_required",
+    token,
+    macroId: run.macro.id,
+    stepIndex: index,
+    totalSteps: run.steps.length,
+    actionType,
+    targetLabel,
+    host,
+    value: run.steps[index].sensitive ? "(hidden)" : String(value || "").slice(0, 120),
+    reason: risk.reason,
+    llmCalls: run.llmCalls
+  };
+}
+
+async function approveMacroStep(token) {
+  const run = pendingMacroRun;
+  if (!run || !token || run.token !== token || Date.now() > run.expiresAt) {
+    throw new Error("This approval has expired. Run the macro again.");
+  }
+  clearPendingMacroRun();
+  return runMacroSteps({ ...run, approvedKey: run.offeredKey });
+}
+
+async function runMacroSteps(run) {
+  const controller = new AbortController();
+  macroAbort = controller;
+  macroTabId = run.tabId;
+  try {
+    return await continueMacroRun({ ...run, signal: controller.signal });
+  } catch (err) {
+    if (controller.signal.aborted) throw new Error("Macro stopped.");
+    if (err instanceof DialogOpenedError) throw new Error("The macro's last step opened a popup, so it stopped there. Answer the popup, then finish by hand: running the macro again would repeat its steps.");
+    throw err;
+  } finally {
+    if (macroAbort === controller) {
+      macroAbort = null;
+      macroTabId = null;
+    }
+  }
+}
+
 async function runCompiledMacro(macroId, paramValues = {}, dryRun = false) {
   if (!Lab) throw new Error("Lab core unavailable.");
   const r = await chrome.storage.local.get(["sidekickLabMacros"]);
@@ -5546,16 +5742,76 @@ async function runCompiledMacro(macroId, paramValues = {}, dryRun = false) {
   const macro = macros.find((m) => m.id === macroId);
   if (!macro) throw new Error("Macro not found.");
 
-  const tab = await getActiveLabTab();
-  const steps = Lab.applyMacroParameters(macro, paramValues);
-  const dryRunDiffs = [];
-  let llmCalls = 0;
+  stopMacro();
+  const startTab = await getActiveLabTab();
+  return runMacroSteps({
+    macro,
+    tabId: startTab.id,
+    hosts: Core.getMacroHosts(macro),
+    steps: Lab.applyMacroParameters(macro, paramValues),
+    dryRun,
+    dryRunDiffs: [],
+    llmCalls: 0,
+    index: 0,
+    approvedKey: ""
+  });
+}
 
-  for (let i = 0; i < steps.length; i++) {
+async function continueMacroRun(run) {
+  const { macro, steps, dryRun, dryRunDiffs, signal } = run;
+  let { llmCalls } = run;
+  let approvedKey = run.approvedKey;
+  // A dry run never leaves the current page, so steps recorded on later pages can only be listed.
+  let onLaterPage = false;
+
+  for (let i = run.index; i < steps.length; i++) {
     const step = steps[i];
     const act = String(step.action || "CLICK").toUpperCase();
+
+    // A macro may only act on the sites it was recorded on. Re-checked each step because steps can navigate.
+    // Wait first: the step before may have opened a new page.
+    const tab = await waitForTabReady(run.tabId, { signal });
+    signal.throwIfAborted();
+    const host = hostOfUrl(tab?.url || "");
+    if (dryRun && i > 0 && step.url && steps[i - 1].url && step.url !== steps[i - 1].url) onLaterPage = true;
+    if (act === "NAVIGATE") {
+      const raw = String(step.resolvedValue || "").trim();
+      const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+      const dest = hostOfUrl(url);
+      const recorded = String(step.value || "").trim();
+      const allowed = [...run.hosts, hostOfUrl(/^https?:\/\//i.test(recorded) ? recorded : `https://${recorded}`)];
+      if (!dest || !allowed.includes(dest)) {
+        throw new Error(`Step ${i + 1} would open ${dest || "an invalid address"}, which "${macro.name}" was not recorded on. Stopped.`);
+      }
+      if (dryRun) {
+        dryRunDiffs.push(Lab.buildDryRunDiff({ actionType: act, targetLabel: url }));
+        onLaterPage = true;
+      } else {
+        await executeCDPActionOnTab(run.tabId, "navigate", { url });
+        await delayAbortable(250, signal);
+      }
+      continue;
+    }
+    if (act === "LIST_TABS" || act === "READ_TAB") continue; // only read, nothing to replay
+    if (["OPEN_TAB", "SWITCH_TAB", "CLOSE_TAB", "DIALOG_RESPONSE"].includes(act)) {
+      throw new Error(`Step ${i + 1} (${act}) works with other tabs or popups, which macros cannot replay. Stopped before it.`);
+    }
+    if (run.hosts.length > 0 && !run.hosts.includes(host)) {
+      throw new Error(`"${macro.name}" was recorded on ${run.hosts.join(", ")}, but this tab is on ${host || "another page"}. Stopped before step ${i + 1}.`);
+    }
+
+    // Returns an approval request if the user must be asked about this step first, else null.
+    const gate = (risk, live, targetLabel, value = "") => {
+      const approvalKey = [i, act, host, targetLabel, liveTargetKey(live)].join("|");
+      if (!risk.requiresApproval || approvalKey === approvedKey) return null;
+      return holdMacroForApproval({ ...run, llmCalls, approvedKey: "" }, { index: i, actionType: act, targetLabel, host, value, risk, approvalKey });
+    };
+    const withUnknownSite = (risk) => (run.hosts.length === 0 && i === 0 && !risk.requiresApproval
+      ? { requiresApproval: true, category: "UNKNOWN_SITE", reason: `This macro has no recorded site. Check that ${host} is the right place to run it.` }
+      : risk);
+
     if (act === "WAIT") {
-      await new Promise((res) => setTimeout(res, Math.min(3000, Number(step.resolvedValue) || 600)));
+      await delayAbortable(Math.min(3000, Number(step.resolvedValue) || 600), signal);
       continue;
     }
     if (act === "BACK" || act === "FORWARD" || act === "RELOAD") {
@@ -5563,19 +5819,28 @@ async function runCompiledMacro(macroId, paramValues = {}, dryRun = false) {
         dryRunDiffs.push(Lab.buildDryRunDiff({ actionType: act, targetLabel: tab.url || "tab" }));
       } else {
         await executeCDPActionOnTab(tab.id, act.toLowerCase(), {});
+        await delayAbortable(250, signal);
       }
+      if (dryRun && act !== "RELOAD") onLaterPage = true;
       continue;
     }
     if (act === "KEY_PRESS" || act === "SHORTCUT") {
       const val = String(step.resolvedValue || "");
+      const live = onLaterPage ? null : await inspectLiveTarget(tab.id, { focus: true });
+      signal.throwIfAborted();
+      const risk = withUnknownSite(assessTargetRisk({ actionType: act, actionArg: val, live }));
+      if (!dryRun) {
+        const held = gate(risk, live, live?.submitLabel || live?.text || live?.ariaLabel || `Key: ${val}`, val);
+        if (held) return held;
+      }
       if (dryRun) {
-        dryRunDiffs.push(Lab.buildDryRunDiff({ actionType: act, targetLabel: "active tab", proposedValue: val }));
+        dryRunDiffs.push(Lab.buildDryRunDiff({ actionType: act, targetLabel: "active tab", proposedValue: val, consequential: risk.requiresApproval, riskReason: risk.reason }));
       } else if (act === "KEY_PRESS") {
         await executeCDPActionOnTab(tab.id, "key_press", { key: val });
       } else {
         await executeCDPActionOnTab(tab.id, "shortcut", { shortcut: val });
       }
-      await new Promise((res) => setTimeout(res, 140));
+      await delayAbortable(140, signal);
       continue;
     }
     if (act === "SCROLL") {
@@ -5588,9 +5853,34 @@ async function runCompiledMacro(macroId, paramValues = {}, dryRun = false) {
       continue;
     }
 
-    const fpRes = await chrome.tabs.sendMessage(tab.id, { action: "CAPTURE_FINGERPRINTS", maxItems: 180 }).catch(() => null);
-    const candidates = Array.isArray(fpRes?.candidates) ? fpRes.candidates : [];
-    const match = Lab.findBestFingerprintMatch(candidates, step.fingerprint, Lab.DEFAULT_MATCH_CONFIDENCE);
+    if (onLaterPage) {
+      const fp = step.fingerprint || {};
+      const risk = assessTargetRisk({
+        actionType: act,
+        elementMeta: { text: fp.accessibleName || "", ariaLabel: fp.label || "", name: fp.nameAttr || "", idAttr: fp.idHint || "", type: fp.type || "", role: fp.role || "" },
+        actionArg: act === "TYPE" ? "" : String(step.resolvedValue || ""),
+        textToType: act === "TYPE" ? String(step.resolvedValue || "") : ""
+      });
+      dryRunDiffs.push(Lab.buildDryRunDiff({
+        actionType: act,
+        targetLabel: `${fp.accessibleName || fp.label || fp.tag || "element"} (on a later page, not checked)`,
+        proposedValue: ["TYPE", "SELECT", "SELECT_OPTION"].includes(act) && !step.sensitive ? String(step.resolvedValue || "") : "",
+        consequential: risk.requiresApproval,
+        riskReason: risk.reason
+      }));
+      continue;
+    }
+
+    // Pages often add their buttons a moment after loading, so look again before calling it changed.
+    let candidates = [];
+    let match = { matched: false, score: 0 };
+    for (const lookUntil = Date.now() + 4000; ;) {
+      const fpRes = await chrome.tabs.sendMessage(tab.id, { action: "CAPTURE_FINGERPRINTS", maxItems: 180 }, { frameId: 0 }).catch(() => null);
+      candidates = Array.isArray(fpRes?.candidates) ? fpRes.candidates : [];
+      match = Lab.findBestFingerprintMatch(candidates, step.fingerprint, Lab.DEFAULT_MATCH_CONFIDENCE);
+      if (match.matched || Date.now() > lookUntil) break;
+      await delayAbortable(300, signal);
+    }
 
     if (!match.matched) {
       llmCalls++;
@@ -5600,7 +5890,7 @@ async function runCompiledMacro(macroId, paramValues = {}, dryRun = false) {
           `${idx}: [${c.fingerprint?.tag}] role=${c.fingerprint?.role || "-"} name="${c.fingerprint?.accessibleName || ""}" label="${c.fingerprint?.label || ""}"`
         ).join("\n");
         const healPrompt = `A compiled macro step drifted.\nOriginal target fingerprint: ${JSON.stringify(step.fingerprint)}\nAction: ${act}\nLive candidates:\n${compactList}\nReply ONLY with JSON: {"index": <number or -1>, "reason": "<short reason>"}`;
-        const raw = await geminiClient.executeInference(healPrompt, "You are a DOM element re-identification specialist. Return strict JSON only.", { maxOutputTokens: 256, role: "action_route" });
+        const raw = await geminiClient.executeInference(healPrompt, "You are a DOM element re-identification specialist. Return strict JSON only.", { maxOutputTokens: 256, role: "action_route", signal });
         const m = String(raw || "").match(/\{[\s\S]*\}/);
         const parsedHeal = m ? JSON.parse(m[0]) : null;
         if (parsedHeal && Number.isInteger(parsedHeal.index) && candidates[parsedHeal.index]) {
@@ -5611,6 +5901,7 @@ async function runCompiledMacro(macroId, paramValues = {}, dryRun = false) {
           };
         }
       } catch {}
+      signal.throwIfAborted();
 
       return {
         status: "drift_detected",
@@ -5624,15 +5915,37 @@ async function runCompiledMacro(macroId, paramValues = {}, dryRun = false) {
     }
 
     const target = match.candidate;
+    const targetLabel = target.fingerprint?.accessibleName || target.fingerprint?.label || target.fingerprint?.tag || "";
+    const isTextStep = ["TYPE", "SELECT", "SELECT_OPTION"].includes(act);
+    const live = await inspectLiveTarget(tab.id, { x: target.x, y: target.y });
+    signal.throwIfAborted();
+    const risk = withUnknownSite(assessTargetRisk({
+      actionType: act,
+      elementMeta: {
+        text: target.fingerprint?.accessibleName || "",
+        ariaLabel: target.fingerprint?.label || "",
+        name: target.fingerprint?.nameAttr || "",
+        idAttr: target.fingerprint?.idHint || "",
+        type: target.fingerprint?.type || "",
+        role: target.fingerprint?.role || ""
+      },
+      live,
+      actionArg: act === "TYPE" ? "" : String(step.resolvedValue || ""),
+      textToType: act === "TYPE" ? String(step.resolvedValue || "") : ""
+    }));
     if (dryRun) {
       dryRunDiffs.push(Lab.buildDryRunDiff({
         actionType: act,
-        targetLabel: target.fingerprint?.accessibleName || target.fingerprint?.label || target.fingerprint?.tag,
-        proposedValue: ["TYPE", "SELECT", "SELECT_OPTION"].includes(act) ? String(step.resolvedValue || "") : "",
-        consequential: Boolean(Core?.assessConsequentialAction?.(target.fingerprint?.accessibleName || "")?.consequential)
+        targetLabel,
+        proposedValue: isTextStep ? String(step.resolvedValue || "") : "",
+        consequential: risk.requiresApproval,
+        riskReason: risk.reason
       }));
       continue;
     }
+    const held = gate(risk, live, targetLabel, isTextStep ? step.resolvedValue : "");
+    if (held) return held;
+    approvedKey = "";
 
     if (act === "CLICK" || act === "HOVER" || act === "DOUBLE_CLICK" || act === "RIGHT_CLICK") {
       await executeCDPActionOnTab(tab.id, act.toLowerCase(), { x: target.x, y: target.y, targetId: target.targetId });
@@ -5660,11 +5973,12 @@ async function runCompiledMacro(macroId, paramValues = {}, dryRun = false) {
       }
       await executeCDPActionOnTab(tab.id, "drag_and_drop", { fromX: target.x, fromY: target.y, toX: destMatch.candidate.x, toY: destMatch.candidate.y });
     }
-    await new Promise((res) => setTimeout(res, 140));
+    await delayAbortable(140, signal);
   }
 
   // Update lastRunAt without ever storing resolved parameter values
-  const updated = macros.map((m) => (m.id === macro.id ? { ...m, lastRunAt: Date.now() } : m));
+  const stored = await chrome.storage.local.get(["sidekickLabMacros"]);
+  const updated = (Array.isArray(stored.sidekickLabMacros) ? stored.sidekickLabMacros : []).map((m) => (m.id === macro.id ? { ...m, lastRunAt: Date.now() } : m));
   await chrome.storage.local.set({ sidekickLabMacros: updated });
 
   return {
@@ -5877,7 +6191,7 @@ async function runLabEvalBatch(requestedModel = LOCKED_MODEL, caseIds = null) {
 async function saveLabCheckpoint(label = "Manual checkpoint", parentId = null) {
   if (!Lab) throw new Error("Lab core unavailable.");
   const tab = await getActiveLabTab();
-  const snap = await chrome.tabs.sendMessage(tab.id, { action: "SNAPSHOT_FORM_STATE" }).catch(() => null);
+  const snap = await chrome.tabs.sendMessage(tab.id, { action: "SNAPSHOT_FORM_STATE" }, { frameId: 0 }).catch(() => null);
   const formSnapshot = Lab.sanitizeFormSnapshot(snap?.entries || []);
   const r = await chrome.storage.local.get(["sidekickLabCheckpoints"]);
   const cur = Array.isArray(r.sidekickLabCheckpoints) ? r.sidekickLabCheckpoints : [];
@@ -5902,11 +6216,15 @@ async function restoreLabCheckpoint(id) {
   const cp = cur.find((c) => c.id === id);
   if (!cp) throw new Error("Checkpoint not found.");
   const tab = await getActiveLabTab();
+  const originOf = (u) => { try { return new URL(u).origin; } catch { return ""; } };
+  if (!originOf(cp.url) || originOf(cp.url) !== originOf(tab.url)) {
+    throw new Error(`This checkpoint was saved on ${hostOfUrl(cp.url) || "another page"}. Open that site first, then rewind.`);
+  }
   const res = await chrome.tabs.sendMessage(tab.id, {
     action: "RESTORE_FORM_STATE",
     entries: cp.formSnapshot || [],
     scrollY: cp.scrollY
-  });
+  }, { frameId: 0 });
   return { restored: Number(res?.restored || 0), checkpoint: cp };
 }
 
@@ -5914,7 +6232,7 @@ async function runLabFirewallScan() {
   if (!Lab) throw new Error("Lab core unavailable.");
   const settings = await getLabSettings();
   const tab = await getActiveLabTab();
-  const scanRes = await chrome.tabs.sendMessage(tab.id, { action: "SCAN_TAINT_BLOCKS" }).catch(() => null);
+  const scanRes = await chrome.tabs.sendMessage(tab.id, { action: "SCAN_TAINT_BLOCKS" }, { frameId: 0 }).catch(() => null);
   const rawBlocks = Array.isArray(scanRes?.blocks) ? scanRes.blocks : [];
   const result = Lab.quarantineUntrustedBlocks(rawBlocks, settings.firewallStrictness);
 
