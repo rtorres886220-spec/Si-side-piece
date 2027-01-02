@@ -1025,7 +1025,7 @@ export function evaluatePostActionVerification(input: VerificationInput): Verifi
   }
 
   // Evidence-capture / READ_TAB / LIST_TABS steps
-  if (expected?.type === "evidence_captured" || action === "READ_TAB" || action === "LIST_TABS") {
+  if ((expected?.type === "evidence_captured" && (input.evidenceNote || !cv)) || action === "READ_TAB" || action === "LIST_TABS") {
     const hasEvidence = Boolean(String(input.evidenceNote || post?.pageText || "").trim());
     return {
       verified: hasEvidence,

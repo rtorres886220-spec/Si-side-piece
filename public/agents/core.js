@@ -528,6 +528,44 @@
   // Labels that commit something only when they lead the label ("Submit", not "How to submit a claim").
   const COMMIT_LEADING_RE = /^\W*(?:submit|delete|withdraw|donate|approve|finali[sz]e|place\s+(?:my\s+)?bid|bid\s+now|book\s+(?:now|it)|reserve\s+now|sign\s+(?:and|&)\s+\w+|accept\s+(?:and|&)\s+\w+|(?:post|reply|comment)(?:\s+(?:now|reply|comment|update|all))?\W*$)/i;
 
+  const word = (list) => new RegExp(`(?<![\\p{L}])(?:${list})(?![\\p{L}])`, "iu");
+
+  // Buttons that spend money, book something or throw something away. Always ask.
+  const HARD_COMMIT_RES = [
+    /^\W*(?:book|reserve)(?:\s+(?:now|it|this|that|a|an|the|your|my|for|flights?|rooms?|hotels?|tables?|tickets?|seats?|appointments?|trips?|stays?|cars?|tours?|with|later)\b.*)?\W*$/i,
+    /^\W*(?:get\s+it\s+now|start\s+(?:my\s+|your\s+)?(?:free\s+)?trial|try\s+(?:it\s+)?free|claim\s+(?:my\s+|your\s+)?(?:offer|trial)|upgrade|renew|proceed\s+to\s+(?:payment|pay|checkout)|continue\s+to\s+(?:payment|checkout)|complete\s+(?:order|booking|payment|reservation)|make\s+(?:a\s+|an\s+)?(?:payment|offer)|place\s+\w+|top\s+up|add\s+funds|deploy)\b/i,
+    /^\W*(?:empty\s+(?:trash|bin|cart|folder)|erase|wipe|discard|deactivate|disable\s+(?:my\s+)?account|factory\s+reset|terminate|revoke|cancel\s+(?:my\s+|the\s+|this\s+)?(?:order|booking|reservation|appointment|membership|plan|trip|flight|account)|log\s?out\s+(?:of\s+)?(?:all|everywhere)|merge(?:\s+(?:pull\s+request|branch|now))?\W*$)\b/i
+  ];
+  const FOREIGN_COMMIT_RE = new RegExp([
+    word("comprar?|cómpral[oa]|pagar?|reservar?|enviar|eliminar|borrar(?! filtros?)|confirmar|suscribir(?:se|me)|publicar|transferir|finalizar (?:la )?compra|realizar pedido|hacer pedido|finalizar pedido|excluir|apagar|assinar|finalizar").source, // Spanish, Portuguese
+    word("acheter|payer|commander|réserver|envoyer|supprimer|confirmer|valider|s['’]abonner|publier|résilier|virer").source, // French
+    word("kaufen|bezahlen|zahlen|bestellen|buchen|reservieren|senden|absenden|abschicken|löschen|bestätigen|abonnieren|kündigen|überweisen|veröffentlichen").source, // German
+    word("acquista|compra|paga|ordina|prenota|invia|elimina|conferma|abbonati|pubblica|trasferisci").source, // Italian
+    word("kopen|betalen|boeken|verzenden|versturen|verwijderen|bevestigen").source, // Dutch
+    word("купить|оплатить|заказать|отправить|удалить|подтвердить|забронировать").source,
+    "购买|購買|支付|付款|下单|下單|提交订单|删除|刪除|发送|發送|預訂|预订|购入|購入|注文|支払|送信|削除|予約|구매|결제|주문|삭제|보내기|예약"
+  ].join("|"), "iu");
+  // Buttons that change something but can be what the user just asked for. Ask unless the request says so.
+  const SOFT_COMMITS = [
+    [/^\W*(?:remove|take\s+off|clear\s+all)\b/i, /\b(?:remov|delet|clear|take\s+off|get\s+rid|empty)/i],
+    [/^\W*reset\b/i, /\breset/i],
+    [/^\W*(?:share|tweet|repost|retweet|invite)\b/i, /\b(?:shar|tweet|repost|retweet|invit)/i],
+    [/^\W*(?:sign\s+up|create\s+(?:my\s+|an\s+)?account|register|join(?:\s+(?:now|group|team|waitlist))?\W*$)/i, /\b(?:sign\s?-?\s?up|create|regist|join|account)/i],
+    [/^\W*(?:apply\s+(?:for|now|to)|submit)\b/i, /\b(?:apply|applic|submit)/i],
+    [/^\W*(?:accept|i\s+(?:agree|accept)|agree|decline)\b/i, /\b(?:accept|agree|declin|cookie|terms)/i],
+    [/^\W*(?:unsubscribe|leave|block|report|unfollow|unfriend|archive|finish)\b/i, /\b(?:unsubscrib|leav|block|report|unfollow|unfriend|archiv|finish|complete|submit)/i]
+  ];
+
+  /** Extra reasons to ask before pressing a button. `objective` is the user's own request, never page text. */
+  function assessButtonLabel(label, { objective = "", aboutCookies = false } = {}) {
+    const text = String(label || "").replace(/\s+/g, " ").trim();
+    if (!text || text.length > 60) return "";
+    if (HARD_COMMIT_RES.some((re) => re.test(text)) || (text.length <= 40 && FOREIGN_COMMIT_RE.test(text))) return `"${text}" looks like it orders, books or deletes something.`;
+    const soft = SOFT_COMMITS.find(([re]) => re.test(text));
+    if (!soft || soft[1].test(objective) || (aboutCookies && /^\W*(?:accept|i\s+(?:agree|accept)|agree|decline)/i.test(text))) return "";
+    return `"${text}" changes something you did not mention.`;
+  }
+
   function isCommitLabel(label) {
     const text = String(label || "").replace(/\s+/g, " ").trim();
     if (!text) return false;
@@ -556,7 +594,7 @@
    *       (see describeActionTarget in content.js), or null if it could not be read.
    * Unknown targets ask the user instead of being assumed safe.
    */
-  function assessActionRisk({ actionType = "CLICK", elementMeta = null, live = null, actionArg = "", textToType = "", pressEnter = false, detail = "" } = {}) {
+  function assessActionRisk({ actionType = "CLICK", elementMeta = null, live = null, actionArg = "", textToType = "", pressEnter = false, detail = "", objective = "" } = {}) {
     const act = String(actionType || "").toUpperCase();
     const safe = { requiresApproval: false, category: "SAFE", reason: "" };
     const ask = (category, reason) => ({ requiresApproval: true, category, reason });
@@ -582,6 +620,12 @@
       if (isPointer || isKey || act === "DRAG_AND_DROP" || meta.isButton) {
         const hit = [meta.text, meta.ariaLabel, meta.title].find(isCommitLabel);
         if (hit) return ask("COMMIT_ACTION", `"${String(hit).trim().slice(0, 60)}" looks like it commits or sends something.`);
+        // Links only open a page, and boxes only take input: this is about buttons
+        const isField = ["input", "textarea", "select", "label"].includes(meta.tag) && !meta.isButton;
+        if (!isField && !(meta.tag === "a" && meta.opensPage)) {
+          const why = [meta.text, meta.ariaLabel, meta.title].map((l) => assessButtonLabel(l, { objective, aboutCookies: Boolean(live?.aboutCookies) })).find(Boolean);
+          if (why) return ask("COMMIT_ACTION", why);
+        }
       }
       return safe;
     };
@@ -623,6 +667,12 @@
     if (isPointer) {
       if (live?.isSubmit && live.formHasPayment) {
         return ask("PAYMENT_OR_PURCHASE", "This button submits a form that contains payment fields.");
+      }
+      if (live?.isSubmit && live.formHasAddress) {
+        return ask("SENDS_PERSONAL_DETAILS", "This button sends a form that contains a postal address.");
+      }
+      if (live?.isButton && !live.isInput && ![elementMeta, live].some((m) => m && (m.text || m.ariaLabel || m.title))) {
+        if (live.iconHint !== "harmless") return ask("UNREADABLE_TARGET", live.iconHint ? `This button has no name. Its picture suggests "${live.iconHint}".` : "This button has no name, so Sidekick cannot tell what it does.");
       }
       const hasLabel = [elementMeta, live].some((m) => m && (m.text || m.ariaLabel || m.title));
       const scannedLabel = elementMeta && (elementMeta.text || elementMeta.ariaLabel || elementMeta.title);

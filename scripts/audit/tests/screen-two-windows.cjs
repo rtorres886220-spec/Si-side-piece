@@ -39,8 +39,8 @@ async function main() {
 
     // C. Stop shortcut during a task
     rig.model.brain = slow([click("Step 4"), click("Step 5"), click("Step 6"), { actionType: "FINISH", summary: "Done." }]); await site.reload(); await sleep(400);
-    await say("press step 4, 5 and 6"); await sleep(1500); const k = Date.now(); s.key("alt+shift+x"); await sleep(1500); st = await state();
-    console.log(`C. Alt+Shift+X during a task: status 1.5 s later ${st?.status} (${Date.now() - k} ms)`);
+    await say("press step 4, 5 and 6"); await sleep(1500); const k = Date.now(); s.key("alt+shift+k"); await sleep(1500); st = await state();
+    console.log(`C. Alt+Shift+K during a task: status 1.5 s later ${st?.status} (${Date.now() - k} ms)`);
     await sleep(2500); s.click(IX, IY); await rig.sw.evaluate(() => 1); await p.eval(() => chrome.runtime.sendMessage({ type: "STOP_AGENT_LOOP" })); await sleep(400);
 
     // D. Panels open in both windows

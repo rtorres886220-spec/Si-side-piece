@@ -1,27 +1,26 @@
 
 ### type and click inside an embedded frame (same site)
   result: joined = Ana
-  status: COMPLETED | 0.7 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 270, 242 ms
+  status: COMPLETED | 0.8 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 264, 262 ms
 
 ### type and click inside an embedded frame (other site)
   result: joined = Ana
-  status: COMPLETED | 0.7 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 265, 268 ms
+  status: COMPLETED | 0.8 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 272, 257 ms
 
 ### click that opens an alert
   result: see status
-  status: COMPLETED | 0.4 s | model calls 3 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 57, 57 ms
-  told the model: Step 2: FINISH on PLAN FAILED. Cannot finish yet. Unverified step(s) remain: Step 1: "Press Show alert". Complete and verify each step (or ASK_USER if blocked/missing info).
+  status: COMPLETED | 0.3 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 56 ms
 
 ### click that opens a yes/no dialog
   result: answer = false
-  status: COMPLETED | 0.3 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 65 ms
+  status: COMPLETED | 0.3 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 61 ms
 
 ### drag a card to another column
   result: moved = 1
-  status: COMPLETED | 0.5 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 277 ms
+  status: COMPLETED | 0.5 s | model calls 2 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 256 ms
 
 ### link that opens a new tab, then read it
   result: summary: Spade price seen: $39.00
-  status: COMPLETED | 0.6 s | model calls 3 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 54, 251 ms
+  status: COMPLETED | 0.6 s | model calls 3 (right answer needs 2) | approvals 0 | Sidekick's own time between calls: 55, 267 ms
 
 problems [] []

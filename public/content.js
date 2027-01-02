@@ -22,9 +22,16 @@
   // When the page last received a click, so Sidekick never repeats one that arrived
   let lastClickAt = 0;
   const noteClick = () => { lastClickAt = Date.now(); };
+  // Esc on the page stops a task, just like Esc in the panel
+  const noteEscape = (e) => {
+    if (e.key === "Escape" && e.isTrusted && !e.repeat) {
+      try { chrome.runtime.sendMessage({ type: "ESC_ON_PAGE" }).catch(() => {}); } catch {}
+    }
+  };
   if (typeof window !== "undefined" && window.addEventListener) {
     window.addEventListener("pointerdown", noteClick, true);
     window.addEventListener("click", noteClick, true);
+    window.addEventListener("keydown", noteEscape, true);
   }
 
   // Message Dispatcher
@@ -1472,6 +1479,7 @@
   function listedDetails(item, goalWords) {
     let desc = ` [${item.spatialAnchor}]`;
     if (item.layer) desc += item.layer;
+    if (item.icon) desc += ` [picture: ${item.icon}]`;
     if (item.group) desc += ` [in "${item.group}"]`;
     if (item.isSensitive) return `${desc} [PROTECTED_FIELD]`;
     if (item.options && item.options.length > 0) {
@@ -1679,6 +1687,7 @@
         disabled: Boolean(el.matches(":disabled") || el.getAttribute("aria-disabled") === "true"),
         readOnly: Boolean(el.readOnly && isTextBox(el)),
         group,
+        icon: !label && (kind === "button" || kind === "link") ? iconHint(el).replace("harmless", "") : "",
         format: PICKER_FORMATS[inputType] || "",
         layer: activeModal ? (inActiveModal ? " [FRONT_MODAL_LAYER - CLICKABLE]" : " [BEHIND_MODAL_OVERLAY - OCCLUDED]") : "",
         inActiveModal,
@@ -1974,6 +1983,7 @@
       teardownMutationTracking();
       window.removeEventListener("pointerdown", noteClick, true);
       window.removeEventListener("click", noteClick, true);
+      window.removeEventListener("keydown", noteEscape, true);
       cleanupSidekickOverlays(false);
     };
   }
@@ -2909,6 +2919,22 @@
     return sanitizeString(String(raw).replace(/\s+/g, " ").trim()).slice(0, 100);
   }
 
+  const HARMLESS_ICON_RE = /\b(?:close|dismiss|menu|hamburger|nav|search|magnif\w*|next|prev\w*|arrow|chevron|caret|angle|play|pause|mute|volume|expand|collapse|more|ellipsis|dots|kebab|back|forward|up|down|left|right|toggle|dropdown|drop|info|help|question|zoom|fullscreen|calendar|date|clock|eye|filter|sort|home|settings?|gear|cog|theme|dark|light|sun|moon|refresh|reload|copy|plus|minus|slide|carousel|swiper|accordion|tab)\b/i;
+  const TELLING_ICON_RE = /\b(?:trash|delete|remove|bin|send|paper\s?plane|submit|pay\w*|credit|cart|basket|bag|buy|checkout|heart|like|share|download|upload|edit|pencil|user|log\s?out|sign\s?out|power|lock|archive|star|bell|reply|check|tick|save)\b/i;
+
+  /** What the picture on a nameless button suggests: a word, "harmless", or nothing. */
+  function iconHint(el) {
+    const bits = [];
+    for (const e of [el, ...Array.from(el.querySelectorAll("*")).slice(0, 12)]) {
+      bits.push(typeof e.className === "string" ? e.className : (e.getAttribute("class") || ""), e.id || "", e.getAttribute("data-testid") || "", e.getAttribute("data-icon") || "",
+        e.getAttribute("alt") || "", e.getAttribute("name") || "", (e.getAttribute("href") || e.getAttribute("xlink:href") || "").replace(/^.*#/, ""), e.tagName === "title" ? e.textContent : "");
+    }
+    const words = bits.join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_\-./]+/g, " ");
+    const telling = words.match(TELLING_ICON_RE);
+    if (telling) return telling[0].toLowerCase();
+    return HARMLESS_ICON_RE.test(words) || el.hasAttribute("aria-expanded") || el.hasAttribute("aria-haspopup") ? "harmless" : "";
+  }
+
   const SUBMIT_LIKE_LABEL_RE = /^\W*(?:send|post|reply|comment|publish|submit|pay|buy|order|purchase|place|check\s?out|confirm|transfer|donate|subscribe)\b/i;
 
   /**
@@ -2965,7 +2991,12 @@
       isComposer,
       submitLabel,
       formHasPayment: Boolean(form && form.querySelector('[autocomplete*="cc-"], [name*="cardnumber" i], [name*="card_number" i], [name*="card-number" i], [name*="cvc" i], [name*="cvv" i], iframe[src*="stripe" i], iframe[src*="braintree" i], iframe[src*="paypal" i]')),
+      formHasAddress: Boolean(form && form.querySelector('[autocomplete*="street-address"], [autocomplete*="address-line"], [name*="address1" i], [name*="address_1" i], [name*="address-line" i], [name*="addressline" i], [name*="street" i]')),
       isPayment: isPaymentWidgetOrSensitiveField(el),
+      opensPage: tag === "a" && /^https?:/.test(el.href || "") && !el.hasAttribute("onclick") && role !== "button",
+      aboutCookies: isButton && Boolean(el.closest('[id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [class*="gdpr" i]')
+        || (/cookie/i.test(el.closest('dialog, [role="dialog"], [role="alertdialog"], [class*="banner" i], [class*="modal" i], [class*="popup" i]')?.innerText || ""))),
+      iconHint: isButton && !isInput ? iconHint(el) : "",
       type
     };
   }

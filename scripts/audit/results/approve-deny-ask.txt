@@ -3,10 +3,10 @@ approve: status WAITING_APPROVAL, Approve button visible true, text: Consequenti
 deny: COMPLETED, order placed undefined, last message: Done.
 
 model asks a question: PAUSED_FOR_USER; shown: Which city should I use?; Resume visible true, Skip visible true
-   user types "Use Porto": COMPLETED; the model is told the answer: true; city box: SpringfieldPorto
+   user types "Use Porto": COMPLETED; the model is told the answer: true; city box: Porto
 resumePausedBtn: visible true, afterwards COMPLETED Ready?, model calls 2
 skipPausedStepBtn: visible true, afterwards COMPLETED , model calls 2
 
 finished run reads: I pressed step 1.
-debugger taken away mid-run: ERROR Debugger is not attached to the tab with id: 1967220219.
+debugger taken away mid-run: PAUSED_FOR_USER Possible stuck loop detected after repeated identical actions (3 consecutive, 3 total).
 problems [] []

@@ -95,16 +95,12 @@ if (chrome.runtime && chrome.runtime.onStartup) {
 // ============================================================================
 const KEEP_ALIVE_ALARM = "sidekick-keep-alive-alarm";
 
-chrome.alarms.get(KEEP_ALIVE_ALARM, (alarm) => {
-  if (!alarm) {
-    chrome.alarms.create(KEEP_ALIVE_ALARM, { periodInMinutes: 1.0 });
-  }
-});
-
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === KEEP_ALIVE_ALARM) {
     if (activeAgentEngine && (activeAgentEngine.state.status === "RUNNING" || activeAgentEngine.state.status === "PAUSED_429")) {
       chrome.storage.session.set({ _keepAliveTick: Date.now() }).catch(() => {});
+    } else if (!_keepAliveInterval) {
+      chrome.alarms.clear(KEEP_ALIVE_ALARM).catch(() => {});
     }
     return;
   }
@@ -116,8 +112,17 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   }
 });
 
+/** The user pressed Esc on a page. Sidekick's own Escape key presses arrive the same way, so those are left out. */
+let ownEscapeAt = 0;
+function onEscapeOnPage(tabId) {
+  if (Date.now() - ownEscapeAt < 1000 || !tabId) return;
+  const taskHere = activeAgentEngine?.tabId === tabId && ["RUNNING", "PAUSED_429"].includes(activeAgentEngine.state.status);
+  if (taskHere || macroTabId === tabId) stopAllAutomation("Stopped because you pressed Esc.");
+}
+
 let _keepAliveInterval = null;
 function startLoopKeepAlive() {
+  chrome.alarms.create(KEEP_ALIVE_ALARM, { periodInMinutes: 1.0 }); // wakes the worker if Chrome stops it half way
   if (_keepAliveInterval) clearInterval(_keepAliveInterval);
   _keepAliveInterval = setInterval(() => {
     chrome.storage.session.set({ _activeLoopTick: Date.now() }).catch(() => {});
@@ -127,6 +132,7 @@ function startLoopKeepAlive() {
 function stopLoopKeepAlive() {
   if (_keepAliveInterval) clearInterval(_keepAliveInterval);
   _keepAliveInterval = null;
+  chrome.alarms.clear(KEEP_ALIVE_ALARM).catch(() => {});
 }
 
 // Sidepanel port connection keeper + SSE Streaming Port
@@ -212,7 +218,20 @@ function broadcastToSidepanel(message) {
 // ============================================================================
 // 2. DOMAIN DENY-LIST & PAYMENT SENSITIVITY SHIELD
 // ============================================================================
+// Banks, brokers and wallets that use many country addresses: hsbc.co.uk, santander.com.mx, ing.de ...
+const BLOCKED_BRANDS = new RegExp("(?:^|\\.)(?:" + [
+  "hsbc", "barclays", "barclaycard", "santander", "lloydsbank", "natwest", "rbs", "halifax", "tsb", "monzo", "starlingbank", "firstdirect", "co-operativebank", "metrobankonline",
+  "n26", "bunq", "ing", "bbva", "caixabank", "bankinter", "bancsabadell", "unicredit", "intesasanpaolo", "deutsche-bank", "commerzbank", "dkb", "comdirect", "sparkasse", "postbank",
+  "ubs", "credit-suisse", "postfinance", "bnpparibas", "societegenerale", "credit-agricole", "labanquepostale", "boursorama", "boursobank", "creditmutuel", "rabobank", "abnamro", "kbc", "belfius",
+  "nordea", "danskebank", "swedbank", "seb", "handelsbanken", "dnb", "rbcroyalbank", "scotiabank", "bmo", "cibc", "tangerine", "commbank", "westpac", "nab", "anz", "itau", "bradesco", "nubank",
+  "banamex", "banorte", "citibank", "citi", "pnc", "truist", "keybank", "chime", "varomoney", "aibgroup", "standardchartered", "dbs", "ocbc", "icicibank", "hdfcbank", "axisbank", "onlinesbi",
+  "interactivebrokers", "etoro", "trading212", "webull", "degiro", "metamask", "trustwallet", "ledger", "trezor", "coinbase", "binance", "kraken", "bitstamp", "bitfinex", "okx", "bybit", "kucoin",
+  "payoneer", "skrill", "neteller", "paypal", "revolut", "wise", "venmo", "klarna"
+].join("|") + ")\\.(?:com|net|org|io|app|bank|[a-z]{2}|(?:com?|net|org)\\.[a-z]{2})$");
+
 const AUTOMATION_DENYLIST = [
+  "mercury.com", "cashapp.com", "phantom.app", "exodus.com", "blockchain.com", "crypto.com", "td.com", "tdbank.com", "usaa.com", "navyfederal.org", "regions.com", "brex.com", "ramp.com",
+  "nationwide.co.uk", "virginmoney.com", "aib.ie", "bankofireland.com",
   "chase.com", "wellsfargo.com", "bankofamerica.com", "citibank.com",
   "capitalone.com", "usbank.com", "americanexpress.com", "amex.com",
   "schwab.com", "fidelity.com", "vanguard.com", "etrade.com",
@@ -292,6 +311,8 @@ function checkDomainAllowed(urlStr) {
     return true;
   }
 
+  const brand = hostname.match(BLOCKED_BRANDS);
+  if (brand) throw new Error(`Security Exception: Automation is strictly prohibited on sensitive domain (${brand[0].replace(/^\./, "")}).`);
   for (const denied of AUTOMATION_DENYLIST) {
     if (hostname === denied || hostname.endsWith("." + denied)) {
       throw new Error(`Security Exception: Automation is strictly prohibited on sensitive domain (${denied}).`);
@@ -992,6 +1013,7 @@ async function executeCDPActionOnTab(tabId, action, params = {}) {
 
       case "key_press": {
         const spec = resolveCdpKeySpec(params.key || "Enter");
+        if (spec.key === "Escape") ownEscapeAt = Date.now();
         await sendCDPCommand(debugTarget, "Input.dispatchKeyEvent", {
           type: spec.text ? "keyDown" : "rawKeyDown",
           key: spec.key,
@@ -1816,8 +1838,7 @@ class AutonomousAgentEngine {
 Output ONLY JSON matching: {"steps":[{"description":"...","requiresUserInfo":false,"precondition":{"requiredElementHint":"","urlIncludes":"","requiredUserInfo":""},"expectedPostcondition":{"type":"dom_mutated|text_value|dropdown_selected|checkbox_state|scroll_changed|navigation|element_present|evidence_captured","expectedText":"","expectedLabel":""}}]}
 
 ${this.conversationBlock()}USER OBJECTIVE: ${objective}
-CURRENT PAGE TITLE: ${domData?.title || "Untitled"}
-CURRENT PAGE URL: ${domData?.url || ""}
+${Core ? Core.wrapUntrustedContent("CURRENT_PAGE", `Title: ${domData?.title || "Untitled"}\nAddress: ${domData?.url || ""}`, planNonce) : ""}
 ${Core ? Core.wrapUntrustedContent("INTERACTIVE_ELEMENTS", (domData?.elementsSummary || "").slice(0, 3000), planNonce) : ""}`;
         const rawPlan = await geminiClient.executeInference(
           planPrompt,
@@ -1895,6 +1916,10 @@ ${Core ? Core.wrapUntrustedContent("INTERACTIVE_ELEMENTS", (domData?.elementsSum
     if (acted) {
       // The action did run: record it, so it is not repeated after the answer.
       this.recordActionOutcome(acted.actionType, acted.targetId, `OPENED_${String(dialog.type).toUpperCase()}_POPUP`);
+      this.evaluateAndRecordAction(acted.actionType, {
+        preState: null, postState: null,
+        contentVerifyResult: { success: true, outcome: "modal_opened", reason: `The page answered with a popup: "${dialog.message.slice(0, 120)}"` }
+      });
       this.lastActionFailure = null;
       this.state.currentStep++;
     }
@@ -2325,7 +2350,7 @@ ACTION ENUM RULES:
 - OPEN_TAB: set value to "https://..." to open a new tab
 - SWITCH_TAB / READ_TAB / CLOSE_TAB: set value to numeric tabId
 - ASK_USER: set summary to concise question for the user
-- FINISH: set summary to grounded final answer/conclusion (include verbatim quotes/numbers when factual)`;
+- FINISH: set summary to grounded final answer/conclusion (include verbatim quotes/numbers when factual)${await describeUser()}`;
 
         const recentHistoryStr = this.actionHistory.length > 0
           ? this.actionHistory.slice(-6).map(h => `Step ${h.step}: ${h.actionType} on ${h.targetId} -> Outcome: ${h.outcome}`).join("\n")
@@ -2408,6 +2433,8 @@ ${this.lastActionFailure.blockedTargetId ? `Blocked target for this turn: ${this
         const wrappedElements = Core
           ? Core.wrapUntrustedContent("INTERACTIVE_ELEMENTS", rawDomSummary || "(Excluded by Context X-Ray)", enclaveNonce)
           : (rawDomSummary || "(Excluded by Context X-Ray)");
+        const pageInfo = `Title: ${domData?.title || "Untitled"}\nAddress: ${domData?.url || ""}${domData?.scrollMax > 0 ? `\nScrolled to ${domData.scrollY} of ${domData.scrollMax} px` : ""}`;
+        const wrappedPageInfo = Core ? Core.wrapUntrustedContent("PAGE_INFO", pageInfo, enclaveNonce) : pageInfo;
         const wrappedPageText = Core
           ? Core.wrapUntrustedContent("PAGE_TEXT", excerptText || "(Excluded by Context X-Ray)", enclaveNonce)
           : (excerptText || "(Excluded by Context X-Ray)");
@@ -2435,8 +2462,7 @@ ${this.lastActionFailure.blockedTargetId ? `Blocked target for this turn: ${this
 
         const userPrompt = `${this.conversationBlock()}USER OBJECTIVE: ${this.state.objective}
 CURRENT STEP: ${this.state.currentStep} of ${this.state.maxSteps}
-PAGE TITLE: ${domData?.title || "Untitled"}
-PAGE URL: ${domData?.url || ""}
+${wrappedPageInfo}
 DOM DELTA: ${deltaInfo.summary}${screenshotNotice}${failureFeedbackStr}
 ${domData?.hasActiveModal ? "NOTICE: Active modal dialog layer detected in DOM! Prioritize front modal controls.\n" : ""}
 WORKING MEMORY:
@@ -3530,7 +3556,7 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
     }
     if (act === "KEY_PRESS" || act === "SHORTCUT") {
       const live = await inspectLiveTarget(this.tabId, { focus: true });
-      const risk = assessTargetRisk({ actionType: act, actionArg: parsed.actionArg, live });
+      const risk = assessTargetRisk({ actionType: act, actionArg: parsed.actionArg, live, objective: this.state.objective });
       return this.pauseForApprovalIfNeeded({
         parsed, risk, live, domData, myRunId,
         targetLabel: live?.submitLabel || live?.text || live?.ariaLabel || `Key: ${parsed.actionArg}`
@@ -3587,7 +3613,8 @@ ${wrappedPageText}${this.lastTabRead && Core ? `\n\nTEXT OF THE OTHER TAB YOU RE
       live,
       actionArg: parsed.actionArg,
       textToType: parsed.textToType,
-      pressEnter: Boolean(parsed.pressEnter)
+      pressEnter: Boolean(parsed.pressEnter),
+      objective: this.state.objective
     });
     const label = live?.text || meta?.text || live?.ariaLabel || meta?.ariaLabel || meta?.title || "";
     if (!risk.requiresApproval && parsed.actionType !== "TYPE") {
@@ -4077,6 +4104,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "LOCATE_QUOTE") {
     locateQuote(message.tabId, message.quote).then((found) => sendResponse({ success: found }));
     return true;
+  }
+
+  if (message.type === "ESC_ON_PAGE") {
+    onEscapeOnPage(sender?.tab?.id);
+    return false;
   }
 
   if (message.type === "IS_DEBUGGER_BUSY") {
