@@ -1,0 +1,7 @@
+1006 elements: read for a question 20 ms (23 KB), read for an agent step 18 ms (104 KB), hidden-text scan 3 ms
+5006 elements: read for a question 74 ms (59 KB), read for an agent step 207 ms (517 KB), hidden-text scan 11 ms
+10006 elements: read for a question 147 ms (107 KB), read for an agent step 796 ms (1002 KB), hidden-text scan 20 ms
+25006 elements: read for a question 182 ms (112 KB), read for an agent step 4846 ms (2457 KB), hidden-text scan 56 ms
+   where the time goes (question, ms incl. callees): extractVisibleSanitizedContext 197, extractStructuredEvidence 143, traverse 143, isVisible 95, describeBuild 34, getEffectiveBackgroundColor 16, indexInteractiveElements 15, sanitizeString 13, getBoundingClientRect 12
+   where the time goes (agent step, ms incl. callees): stripAndExtractDOM 5182, walkAllNodes 5159, getUniqueSelectorPath 4733, isElementStrippedVisible 166, sanitizeUrl 62, getBoundingClientRect 56, sanitizeString 28, isInteractiveCandidate 26, getComputedStyle 20
+50006 elements: read for a question 240 ms (112 KB), read for an agent step 18244 ms (4888 KB), hidden-text scan 121 ms

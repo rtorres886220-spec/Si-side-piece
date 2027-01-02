@@ -1,0 +1,2 @@
+Gemini asked for a 7 s wait. Sidekick tried again after 60.0 s. Answer after 60.1 s: Reply to "what does the rake cost?". Title seen: Garden tools shop. Price seen: 
+shown to the user while waiting: ["Thinking… | toast: none"]

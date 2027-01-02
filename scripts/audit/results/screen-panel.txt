@@ -1,0 +1,11 @@
+debugging bar, first try: asked for "Mark as read", page got ["Mark as read"], COMPLETED
+debugging bar, second try: asked for "Mark as read", page got ["Mark as read"], COMPLETED
+debugging bar, model takes 0.9 s: asked for "Mark as read", page got ["Mark as read"], COMPLETED
+
+Esc pressed on the page during a task: status RUNNING, steps before 1, 2.6 s later 3
+panel closed during a task (closed: true): steps then 1, at the end 6, COMPLETED 
+   after opening it again the chat shows: ["All six pressed."]
+panel closed while an answer is coming: calls 1, cut off false; saved chats [["assistant: All six pressed."]]
+
+/bookmarks before allowing it: "PERMISSION_REQUIRED: Grant Bookmarks access in Settings. (grant inside Settings)." / []
+   Chrome's question answered with the keyboard: allowed true; caption "Granted \"bookmarks\" access."

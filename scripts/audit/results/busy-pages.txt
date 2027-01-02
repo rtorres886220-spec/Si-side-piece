@@ -1,0 +1,9 @@
+page busy for 15 s: answer after 14.9 s
+page showing an alert: no answer and no message after 20 s, still Thinking…
+   after pressing stop: ["Thinking…"] busy: false
+new tab page: question -> Reply to "what is the capital of France?". Title seen: . Price seen: none. (calls 1)
+   task -> Doctor Diagnostic Agent Paused Security Exception: This is a blank new tab. Navigate to any website to begin. Run System Doctor Open Doctor
+extensions page: question -> Reply to "what is the capital of France?". Title seen: . Price seen: none. (calls 1)
+   task -> undefined
+blank page: question -> Reply to "what is the capital of France?". Title seen: . Price seen: none. (calls 1)
+   task -> undefined

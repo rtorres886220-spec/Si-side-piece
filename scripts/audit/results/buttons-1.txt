@@ -1,0 +1,52 @@
+
+tabs: opens true, Escape closes it true, wider than the panel: []
+   + Add Current Tab [addActiveTabBtn]: ok (Added active tab to Si)
+   Bind / Create Workgroup [createBindGroupBtn]: ok (Si group bound and active)
+   Unbind Group [unbindGroupBtn]: ok (Group unbound and isolation turned off)
+
+history: opens true, Escape closes it true, wider than the panel: []
+
+settings: opens true, Escape closes it true, wider than the panel: []
+   show [toggleKeyVisibilityBtn]: ok
+   Verify free-tier models [verifyModelsBtn]: ok (Failed to fetch)
+   Bookmarks [#settingsDrawer-3]: NOTHING VISIBLE HAPPENS
+   History [#settingsDrawer-4]: NOTHING VISIBLE HAPPENS
+   Downloads [#settingsDrawer-5]: ok
+   Push Sync [syncPushBtn]: ok (Synced 0 preference keys (no API keys).)
+   Pull Sync [syncPullBtn]: ok (Pulled 0 synced keys.)
+   Save [saveSettingsBtn]: ok (Settings verified and updated successfully)
+
+workflows: opens true, Escape closes it false, wider than the panel: ["wf-tab"]
+   Recipes [#workflowsDrawer-1]: ok
+   Watchers [#workflowsDrawer-2]: ok
+   Profile [#workflowsDrawer-3]: ok
+   Memory [#workflowsDrawer-4]: ok
+   Diff [#workflowsDrawer-5]: ok
+   Lab [#workflowsDrawer-6]: ok
+   Save Recipe [saveRecipeBtn]: ok (Enter recipe name and prompt.)
+   Watch [saveWatcherBtn]: ok (Watcher scheduled)
+   Save Profile [saveProfileBtn]: ok
+   Search [memorySearchBtn]: ok
+   Save Baseline [saveSnapshotBtn]: ok (Snapshot saved)
+   Compare Now [runDiffBtn]: ok
+   Compile [labCompileMacroBtn]: ok (No recorded agent run yet. Run an automation task first.)
+   Verify Latest [labVerifyLatestBtn]: ok
+   Clear Highlight [labClearHighlightBtn]: NOTHING VISIBLE HAPPENS
+   Measure [labRefreshContextBtn]: ok
+   Pin Selection [labPinSelectionBtn]: ok (Excerpt pinned to prompt context.)
+   Save Case [labEvalSaveBtn]: ok (Enter a prompt to test.)
+   Run Batch [labEvalRunBtn]: ok
+   Stop [labEvalStopBtn]: hidden in this state
+   Snapshot [labSaveCheckpointBtn]: ok (Checkpoint saved.)
+   Clear [labClearCheckpointsBtn]: ok
+   Scan Tab [labFirewallScanBtn]: ok
+   Clear Log [labFirewallClearBtn]: ok
+
+doctor: opens true, Escape closes it true, wider than the panel: []
+   Test Now [#doctorDrawer-1]: gone in this state
+   Auto-Fix All Issues [doctorAutoFixBtn]: ok (No automatic fixes required.)
+   Retest System [doctorRunTestBtn]: ok (Diagnostic tests re-run)
+   Open Diagnostic Console (Ctrl+Shift+D) [doctorOpenCopilotBtn]: ERROR panel console: Failed to load resource: net::ERR_CONNECTION_REFUSED | toast: 
+   Connect [doctorSaveKeyBtn]: hidden in this state
+
+help: opens true, Escape closes it true, wider than the panel: []

@@ -1,0 +1,29 @@
+
+### React-style field that already has a value
+  result: saved = "Old nickFalcon" (want "Falcon")
+  status: COMPLETED | 1.4 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 495, 633 ms
+
+### form inside a web component
+  result: applied = "undefined" (want "SAVE10")
+  status: COMPLETED | 1.6 s | model calls 5 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 354, 354, 353, 354 ms
+  told the model: Step 1: TYPE on [input_1] FAILED. Target [input_1] is occluded by x-form. Dismiss the modal dialog first or click the button inside the modal.
+                  Step 2: CLICK on [button_1] FAILED. Target [button_1] is occluded by x-form. Dismiss the modal dialog first or click the button inside the modal.
+                  Step 3: FINISH on PLAN FAILED. Cannot finish yet. Unverified step(s) remain: Step 1: "Apply the coupon SAVE10". Complete and verify each step (or ASK_USER if blocked/missing info).
+                  Step 4: FINISH on PLAN FAILED. Cannot finish yet. Unverified step(s) remain: Step 1: "Apply the coupon SAVE10". Complete and verify each step (or ASK_USER if blocked/missing info).
+
+### form in an embedded frame (same site)
+  result: joined = "undefined" (want "Ana")
+  status: COMPLETED | 1.1 s | model calls 3 (right answer needs 3) | approvals 0 | Sidekick's own time between calls: 517, 355 ms
+  told the model: Step 1: TYPE on [f6_input_1] FAILED. Expected input containing "Ana", observed "unreadable" (after fallback).
+                  Step 2: CLICK on NONE FAILED. CLICK requires a valid live [tag_id] from INTERACTIVE ELEMENTS.
+
+### cookie box covering the page
+  result: clicked = subscribe, cookies = accepted
+  status: RUNNING | 40.0 s | model calls 3 (right answer needs 3) | approvals 1 | Sidekick's own time between calls: 354, 666 ms
+
+### scroll an endless list until the voucher shows
+  result: voucher claimed = false, turns used 6
+  status: PAUSED_FOR_USER | 18.3 s | model calls 7 (right answer needs 13) | approvals 0 | Sidekick's own time between calls: 500, 633, 525, 538, 526, 540 ms
+  asked the user: Possible stuck loop detected after repeated identical actions (3 consecutive, 3 total).
+
+problems [] []

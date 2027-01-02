@@ -1,0 +1,24 @@
+
+## https://github.com/facebook/react
+what is this page about?: 0.1 s, calls answer 13k chars -> Reply to "what is this page about?". Title seen: GitHub - react/react: The library for web and native user interfaces. · GitHub. Price seen: none.
+/summarize: 0.2 s, calls summarize 9k chars -> A short overview of the page. 1. First point
+/verify the version: 0.1 s, calls verify 10k chars -> Plain reply for verify.
+   first hidden blocks found: [[null,null,"You signed in with another tab or window. Reload to refresh your session. You si"],[null,null,"You signed in with another tab or window. Reload to refresh your session."],[null,null,"You signed out in another tab or window. Reload to refresh your session."],[null,null,"You switched accounts on another tab or window. Reload to refresh your session."]]
+
+## https://nodejs.org/api/fs.html
+what is this page about?: 0.5 s, calls answer 106k chars -> Reply to "what is this page about?". Title seen: File system | Node.js v26.15.1 Documentation. Price seen: none.
+/summarize: 0.1 s, calls summarize 102k chars -> A short overview of the page. 1. First point
+/verify the version: 0.2 s, calls verify 103k chars -> Plain reply for verify.
+   first hidden blocks found: [[null,null,"import { unlink } from 'node:fs/promises'; try { await unlink('/tmp/hello'); con"],[null,null,"import { unlink } from 'node:fs'; unlink('/tmp/hello', (err) => { if (err) throw"],[null,null,"import { unlinkSync } from 'node:fs'; try { unlinkSync('/tmp/hello'); console.lo"],[null,null,"import { open } from 'node:fs/promises'; import { text } from 'node:stream/iter'"]]
+
+## https://promptworkstudio.com/
+what is this page about?: 0.1 s, calls answer 6k chars -> Reply to "what is this page about?". Title seen: PromptWorks Studio — Custom 3D & Conversion Web Design Agency. Price seen: none.
+/summarize: 0.1 s, calls summarize 1k chars -> A short overview of the page. 1. First point
+/verify the version: 0.2 s, calls verify 2k chars -> Plain reply for verify.
+   first hidden blocks found: [[null,null,"Material™PRODUCT UI"],[null,null,"ContactContactContact"]]
+
+## https://pypi.org/project/requests/
+what is this page about?: 0.1 s, calls answer 12k chars -> Reply to "what is this page about?". Title seen: requests · PyPI. Price seen: none.
+/summarize: 0.2 s, calls summarize 6k chars -> A short overview of the page. 1. First point
+/verify the version: 0.1 s, calls verify 8k chars -> Plain reply for verify.
+   first hidden blocks found: [[null,null,"Release files for requests 2.34.2 For a detailed explanation of source distribut"],[null,null,"No files match the current filters. Reset filters"]]

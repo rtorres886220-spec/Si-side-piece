@@ -1,0 +1,11 @@
+keys Chrome assigned: _execute_action: Ctrl+Shift+Space, emergency-stop: NO KEY, quick-summarize: Alt+Shift+S
+
+Alt+Shift+S (summarize): panel DID NOT OPEN, model calls []
+address bar, "si" then a question: panel DID NOT OPEN, model calls []
+Ctrl+Shift+Space: panel opened after 30 ms, usable after 100 ms, cursor already in the box: false
+   the address bar question now runs by surprise: ["what does it cost"]
+Alt+Shift+S with the panel already open: model calls ["summarize"]
+
+microphone button, first use: messages ["Mic error: not-allowed"], recording false, permission prompt (Chrome showed no question)
+
+right click on a word > Sidekick > Ask: panel opened after 34 ms, model calls ["answer"]

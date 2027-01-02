@@ -1,0 +1,13 @@
+first screen: S uper I ntelligence Si · 0 tabs + New Tab No Gemini API key is configured in Sidekick settings. Configure API Key Doctor A little clarity A new perspective Where would you like to begin? FIRST-TIME SETUP Welcome to Sidekick Connect your free Gemini API key to start summarizing pages, verifying claims, and dispatching automation. Connect Key Get a free key in Google AI Studio ↗ Engineered for Agentic Intelligence by 
+question with no key: Doctor Diagnostic Gemini API Key Missing CONFIG_ERROR: Gemini API Key is not configured. Please open Sidekick Settings (or Doctor) and enter your Google AI Studio API key. Configure API Key Open Doctor
+paste nonsense: {"toast":"Gemini key verified & connected!","card":false}
+paste a key Google refuses: {"toast":"","card":false}
+paste a good key: {"toast":"Gemini key verified & connected!","card":false}
+question after setup: Reply to "what is this page?". Title seen: Garden tools shop. Price seen: none.
+run a recipe with {{target}}: [] | box:  | toast: Recipe saved
+watch clock page: nothing changed on purpose -> clock page 5m +1 added, -1 removed Check Now Delete | toast: Watcher changed: clock page / +1 added, -1 removed
+   after "sold out" became "TICKETS AVAILABLE" -> clock page 5m +2 added, -2 removed Check Now Delete | toast: Watcher changed: clock page / +2 added, -2 removed
+watch script page: nothing changed on purpose -> script page 5m No textual changes detected Check Now Delete | toast: No textual changes detected
+   after "sold out" became "TICKETS AVAILABLE" -> script page 5m No textual changes detected Check Now Delete | toast: No textual changes detected
+desktop notifications showing: 1
+problems ["panel console: Failed to load resource: the server responded with a status of 400 (Bad Request)"] []

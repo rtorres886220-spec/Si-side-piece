@@ -1,0 +1,27 @@
+starts in 222 ms, memory 111 MB
+
+streamed answer: Google sent 10 pieces, the client received 0, done true, first piece after 31 ms
+   raw: event: done
+data: {"model":"gemini-3.5-flash-lite","thinkingLevel":"high"}
+
+
+user closes the panel during an answer: slots in use 0, 1.5 s after leaving 0; call to Google stopped: true
+8 questions at once: statuses 200, 429, 200, 200, 200, 200, 429, 429; refusal text: {"error":"Concurrency limit reached: Maximum 5 concurrent Gemini inference streams in progress. Please retry in a moment.","fallback":false}; slots after 0
+Google says "retry in 7 s": 6607 ms, Google called 5 times, client gets event: error data: {"error":"429 You exceeded your current quota. Please retry in 7.2s.","status":429} 
+plain answer route: 200 {"success":true,"rawResponse":{"id":"x","status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"hello from google"}]}],"outputs":
+
+broken JSON: 400 text/html; charset=utf-8 <!DOCTYPE html> <html lang="en"> <head> <meta charset="utf-8"> <title>Error</title> </head> <body> <pre>Bad Request</pre> </body> </html> 
+11 MB request: 413 <!DOCTYPE html> <html lang="en"> <head> <meta charset="utf-8"> <title>Error</title> </head> <body> <pre>Payload Too Large</pre> </body> </html> 
+unknown API address: 200 text/html; charset=UTF-8
+malformed address: 400 <!DOCTYPE html> <html lang="en"> <head> <meta charset="utf-8"> <title>Error</title> </head> <body> <pre>Bad Request</pre> </body> </html> 
+another website asking: 403
+request passed on from the internet: 403
+voice sockets: rubbish frame and 12 idle sockets -> slots used 0, after they drop 0; server still running
+   /: 200, 1 KB, compressed: NO, browser may keep it: public, max-age=0
+   /assets/city-diorama.webp: 200, 46 KB, compressed: NO, browser may keep it: public, max-age=0
+   /assets/index-7Wjd37bx.css: 200, 38 KB, compressed: NO, browser may keep it: public, max-age=0
+   /assets/index-G8z9Kp8o.js: 200, 414 KB, compressed: NO, browser may keep it: public, max-age=0
+   /manual: 200, 139 KB, compressed: NO, browser may keep it: public, max-age=0
+   /sidekick-extension.zip: 200, 366 KB, compressed: NO, browser may keep it: public, max-age=0
+2,000 small requests: 5115 a second, memory 116 -> 131 MB
+server log lines: 36; shows a key: false

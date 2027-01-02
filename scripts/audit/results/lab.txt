@@ -1,0 +1,4 @@
+test batch: Done: 1/1 passed (100%)
+checkpoint rewind: name box "Before" (wanted "Before"), Checkpoint saved. / Restored 9 field(s).
+/paginate 3: file saved after 2.9 s, messages Extracting up to 3 pages… / Exported paginated-1798862327771.csv, page now ?page=3
+problems [] []

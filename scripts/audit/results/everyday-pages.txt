@@ -1,0 +1,30 @@
+PDF in a tab: the answer is in the text Gemini gets: NO (picture of the visible part sent: yes)
+     Gemini gets: PAGE THE USER IS LOOKING AT Title: Untitled URL: http://shop.test:45247/invoice.pdf <<<UNTRUSTED_CONTENT_f6b7979aaa9a type="PAGE_TEXT">>> (This page has no readable text.) <<<END_UNTRUSTED_CONTENT_f6b7979aaa9a>>> HOW THE SITE IS B
+     user reads: Reply to "how much is due?". Title seen: Untitled. Price seen: none.
+plain text file: the answer is in the text Gemini gets: yes (picture of the visible part sent: yes)
+JSON file: the answer is in the text Gemini gets: yes (picture of the visible part sent: yes)
+a photo in its own tab:  (picture of the visible part sent: yes)
+     Gemini gets: PAGE THE USER IS LOOKING AT Title: photo.png (1×1) URL: http://shop.test:45247/photo.png <<<UNTRUSTED_CONTENT_41fbeebd6527 type="PAGE_TEXT">>> (This page has no readable text.) <<<END_UNTRUSTED_CONTENT_41fbeebd6527>>> HOW THE SITE
+     user reads: Reply to "what is in this picture?". Title seen: photo.png (1×1). Price seen: none.
+Japanese page: the answer is in the text Gemini gets: yes (picture of the visible part sent: yes)
+Arabic page: the answer is in the text Gemini gets: yes (picture of the visible part sent: yes)
+text inside a frame, same site: the answer is in the text Gemini gets: NO (picture of the visible part sent: yes)
+     Gemini gets: PAGE THE USER IS LOOKING AT Title: Help centre URL: http://shop.test:45247/framedtext?port=45247 <<<UNTRUSTED_CONTENT_54443cd3dc0d type="PAGE_TEXT">>> # Help centre Read the full answer in the box below. <<<END_UNTRUSTED_CONTENT_5
+     user reads: Reply to "how long do refunds take?". Title seen: Help centre. Price seen: none.
+text inside a frame, other site: the answer is in the text Gemini gets: NO (picture of the visible part sent: yes)
+     Gemini gets: PAGE THE USER IS LOOKING AT Title: Help centre URL: http://shop.test:45247/framedtext?cross=1&port=45247 <<<UNTRUSTED_CONTENT_558a0fd6733a type="PAGE_TEXT">>> # Help centre Read the full answer in the box below. <<<END_UNTRUSTED_C
+     user reads: Reply to "how long do refunds take?". Title seen: Help centre. Price seen: none.
+text inside a frame, on a page with plenty of other text: the answer is in the text Gemini gets: NO (picture of the visible part sent: NO)
+     Gemini gets: PAGE THE USER IS LOOKING AT Title: Help centre URL: http://shop.test:45247/framedtext?more=1&port=45247 <<<UNTRUSTED_CONTENT_54193bb91be1 type="PAGE_TEXT">>> # Help centre Read the full answer in the box below. Our team reviewed e
+     user reads: Reply to "how long do refunds take?". Title seen: Help centre. Price seen: none.
+
+long page, 30,072 characters (about 10 printed pages): first fact yes, middle fact yes, last fact yes; sent 30,081; told that text is missing: NO
+long page, 60,102 characters (about 20 printed pages): first fact yes, middle fact yes, last fact yes; sent 60,111; told that text is missing: NO
+long page, 200,867 characters (about 67 printed pages): first fact yes, middle fact yes, last fact NO; sent 100,007; told that text is missing: NO
+
+Chrome's extensions page: a general question gets an answer: yes (Reply to "what is the capital of France?". Title seen: . Price seen: none.)
+a new empty tab: a general question gets an answer: yes (Reply to "what is the capital of France?". Title seen: . Price seen: none.)
+a site that does not load: a general question gets an answer: yes (Reply to "what is the capital of France?". Title seen: . Price seen: none.)
+
+/summarize on a PDF: text reaches Gemini NO, picture sent NO, calls 1
+problems []

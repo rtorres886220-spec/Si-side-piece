@@ -1,0 +1,10 @@
+accessibility problems found by axe-core:
+   moderate region: 33 places (settings, history, workflows, doctor, help), e.g. #settingsDrawer > .drawer-header > .drawer-title — Some page content is not contained by landmarks
+   moderate page-has-heading-one: 4 places (chat, history, workflows, doctor), e.g. html — Page must have a level-one heading
+   critical label: 1 places (settings), e.g. #verifyWebToggle — Element does not have an implicit (wrapped) <label>
+   critical aria-required-children: 1 places (workflows), e.g. .wf-tabs — Element has children which are not allowed: button
+   serious scrollable-region-focusable: 1 places (help), e.g. #helpModalList — Element should have focusable content
+history list: 1 chats, reachable by keyboard 0, can delete one chat: false
+keyboard: focus moves into Settings false; after Escape focus is on settingsBtn
+at 320 px wide, cut off: ["choreo-conic-inner"]
+at 300 px wide, cut off: ["choreo-conic-inner"]

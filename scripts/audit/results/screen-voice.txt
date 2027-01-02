@@ -1,0 +1,6 @@
+before: microphone permission prompt
+asked in a normal tab: allowed
+after: permission seen by the docked panel granted
+microphone button in the docked panel: recording true; box now "hello from the microphone"; messages ["Recording voice… click mic again to transcribe","Transcribing audio…","Transcribed via Gemini STT"]
+live voice with a server running on port 3000: connections that reached it 0; panel says "Connecting gemini-4-live…", 10 s later "Connecting gemini-4-live…"; messages []
+requests the server saw: ["/api/models","/api/models","/api/transcribe"]

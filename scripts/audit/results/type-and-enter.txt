@@ -1,0 +1,3 @@
+TYPE with pressEnter, empty box: COMPLETED, page /search, events: beforeinput keydown:Enter keyup:Enter
+TYPE, then KEY_PRESS Enter: COMPLETED, page /results?q=blue+kettle, events: beforeinput keydown:Enter keypress:Enter beforeinput submit
+real keyboard: /results?q=blue+kettle

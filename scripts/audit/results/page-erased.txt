@@ -1,0 +1,24 @@
+
+drop-down with a search box inside (React-Select style)
+   given to the model: [select_1] SELECT: "City picker" (x: 195, y: 162, w: 342, h: 58) [Top-Left] || [button_1] BUTTON: "Book it later" (x: 82, y: 229, w: 116, h: 44) [Left Sidebar 
+   before: Choose a city… 
+   after:  Lis
+   html:   Lis
+   boxes:  []
+   COMPLETED 
+
+box that turns into a tag as you type
+   given to the model: [input_1] INPUT: "Add person" (x: 253, y: 214, w: 416, h: 40) [Left Sidebar / Co
+   before: Team: Ana, Bo, Cy. Each person below gets an invite when you save. Draft saved 2 minutes ago. Message: "Hello all, see you on Friday at the harbour."
+   after:  Team: Ana, Bo, Cy. Each person below gets an invite when you save. Draft saved 2 minutes ago. Dee Dee
+   html:   <p>Team: Ana, Bo, Cy. Each person below gets an invite when you save. Draft saved 2 minutes ago.</p><p data-sidekick-id="input_1">Dee</p><b>Dee</b>
+   boxes:  []
+   COMPLETED 
+
+phone box that formats as you type
+   given to the model: [input_1] INPUT: "Phone number" (x: 186, y: 113, w: 223, h: 40) [Top-Left]
+   before: Contact Phone 
+   after:  Contact Phone 
+   html:   <h1>Contact</h1><label>Phone <input id="ph" aria-label="Phone number" data-sidekick-id="input_1"></label><p id="o"></p><div id="sidekick-cursor-overlay" style="position: fixed; top: 0px; left: 0px; wi
+   boxes:  ["(415) 555-0132"]
+   PAUSED_FOR_USER Step 1 ("Type 4155550132 in Phone number") could not be verified after 2 attempts: Expected input containing "4155550132", observed "(415) 555-0132" (after fallback). How should I proceed?

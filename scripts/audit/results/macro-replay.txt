@@ -1,0 +1,26 @@
+
+### /form: run COMPLETED; Compiled "Fill the for" (3 steps).
+   step TYPE: best match 0.38 (needs 0.62)
+      recorded {"accessibleName":"fullname","hrefHost":"","idHint":"fullname","label":"","nameAttr":"fullname","neighborText":"","path":"","placeholder":"","role":"input","tag":"input","type":"text"}
+      on page  {"tag":"input","role":"","type":"","accessibleName":"","label":"Full name","placeholder":"","neighborText":"Full name","idHint":"fullname","nameAttr":"fullname","path":"html > body > form > label:nth-of-type(1) > input","hrefHost":""}
+   step CLICK: best match 0.81 (needs 0.62)
+      recorded {"accessibleName":"Pro","hrefHost":"","idHint":"","label":"","nameAttr":"plan","neighborText":"","path":"","placeholder":"","role":"input","tag":"input","type":"radio"}
+      on page  {"tag":"input","role":"","type":"radio","accessibleName":"pro","label":"Pro","placeholder":"","neighborText":"Pro","idHint":"","nameAttr":"plan","path":"body > form > fieldset > label:nth-of-type(2) > input","hrefHost":""}
+   step SELECT: best match 0.72 (needs 0.62)
+      recorded {"accessibleName":"Choose… Canada Mexico Portugal","hrefHost":"","idHint":"country","label":"","nameAttr":"country","neighborText":"","path":"","placeholder":"","role":"select","tag":"select","type":"select-one"}
+      on page  {"tag":"select","role":"","type":"","accessibleName":"Choose… Canada Mexico Portugal","label":"Country Choose… Canada Mexico Portugal","placeholder":"","neighborText":"Country Choose… Canada Mexico Portugal","idHint":"country","nameAttr":"country","path":"html > body > form > label:nth-of-type(3) > select","hrefHost":""}
+replay, same page: page now {"name":"","plan":"","country":""}, 4.3 s, model calls 1
+   toast: Running Fill the for (0 tokens)…
+   box: Step 1 (TYPE) drifted (confidence 38%).
+preview, same page: page now {"name":"","plan":"","country":""}, 4.3 s, model calls 1
+   toast: Previewing Fill the for…
+   box: Step 1 (TYPE) drifted (confidence 38%).
+
+### /buttons: run COMPLETED; Compiled "Press a butt" (1 steps).
+   step CLICK: best match 0.66 (needs 0.62)
+      recorded {"accessibleName":"Next","hrefHost":"","idHint":"","label":"","nameAttr":"","neighborText":"","path":"","placeholder":"","role":"button","tag":"button","type":"submit"}
+      on page  {"tag":"button","role":"","type":"","accessibleName":"Next","label":"","placeholder":"","neighborText":"Next","idHint":"","nameAttr":"","path":"html > body > p:nth-of-type(11) > button","hrefHost":""}
+replay, buttons page: page now "Buttons", 0.3 s, model calls 0
+   toast: Running Press a butt (0 tokens)…   Macro finished (1 steps, 0 LLM calls).
+   box: 
+problems [] []

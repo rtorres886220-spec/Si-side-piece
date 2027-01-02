@@ -1,0 +1,16 @@
+{"cmd":"/click Subscribe","page":"/modal","secs":0.2,"calls":"agent,agent","newReplies":[],"toasts":[],"downloads":[],"open":["safetyModal"],"agent":"WAITING_APPROVAL","check":"clicked=undefined cookies=accepted"}
+{"cmd":"/fill Full name = Ana Silva","page":"/form","secs":1.3,"calls":"agent,agent,agent,agent","newReplies":["Filled it."],"toasts":[],"downloads":[],"open":[],"agent":"COMPLETED","check":"value="}
+{"cmd":"/hover Create account","page":"","secs":1.5,"calls":"agent,agent,agent,agent","newReplies":["Hovered."],"toasts":[],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
+{"cmd":"/key Tab","page":"/form","secs":0.1,"calls":"","newReplies":[],"toasts":["Sent Tab"],"downloads":[],"open":[],"agent":"COMPLETED","check":"focus=fullname"}
+{"cmd":"/key Ctrl+A","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["Sent Ctrl+A"],"downloads":[],"open":[],"agent":"COMPLETED","check":"selected=11 of 11"}
+{"cmd":"/scroll down","page":"/article","secs":0.1,"calls":"","newReplies":[],"toasts":["Scrolled down"],"downloads":[],"open":[],"agent":"COMPLETED","check":"y=550"}
+{"cmd":"/scroll bottom","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["Scrolled bottom"],"downloads":[],"open":[],"agent":"COMPLETED","check":"y=8901 max=8901"}
+{"cmd":"/scroll top","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["Scrolled top"],"downloads":[],"open":[],"agent":"COMPLETED","check":"y=0"}
+{"cmd":"/extract table","page":"/table","secs":0.1,"calls":"","newReplies":[],"toasts":["Exported tables-1798862300838.csv"],"downloads":["tables-1798862300838.csv"],"open":[],"agent":"COMPLETED","check":""}
+{"cmd":"/extract json","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":["Exported tables-1798862301936.json"],"downloads":["tables-1798862301936.json"],"open":[],"agent":"COMPLETED","check":""}
+{"cmd":"/extract links","page":"/links","secs":0.1,"calls":"","newReplies":[],"toasts":["No HTML tables found on this page."],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
+{"cmd":"/extract table","page":"/form","secs":0.1,"calls":"","newReplies":[],"toasts":["No HTML tables found on this page."],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
+{"cmd":"/compare-tabs price of the spade","page":"/","secs":0.1,"calls":"compare","newReplies":["Plain reply for compare."],"toasts":[],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
+{"cmd":"/paginate 3","page":"/table","secs":0.1,"calls":"","newReplies":[],"toasts":["Extracting up to 3 pages…"],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
+{"cmd":"/speak","page":"","secs":0.1,"calls":"","newReplies":[],"toasts":[],"downloads":[],"open":[],"agent":"COMPLETED","check":""}
+PROBLEMS tier2 ["panel console: Failed to load resource: net::ERR_CONNECTION_REFUSED"] []
