@@ -313,7 +313,7 @@ async function runAllTests() {
   // ---------------------------------------------------------------------------
   console.log('\n--- TEST 6: UNAVAILABLE MODEL (404) SINGLE-MODEL POLICY ---');
   const calledModels: string[] = [];
-  (globalThis as any).fetch = async (url: string) => {
+  const failWith404 = async (url: string) => {
     if (url.includes('gemini-3.5-flash-lite')) {
       calledModels.push('gemini-3.5-flash-lite');
     } else {
@@ -328,6 +328,16 @@ async function runAllTests() {
     };
   };
 
+  const bigModelUrls: string[] = [];
+  (globalThis as any).fetch = async (url: string, opts: any) => {
+    bigModelUrls.push(`${opts.method || 'GET'} ${url}`);
+    return { ok: true, status: 200, json: async () => ({ name: 'models/gemini-helium' }) };
+  };
+  const bigModelResult = await verifyApiKey('TEST_VALID_KEY_123', 'gemini-helium');
+  assert(bigModelResult.valid === true && bigModelResult.model === 'gemini-helium', 'A thinking model is accepted from its lookup');
+  assert(bigModelUrls.length === 1 && bigModelUrls[0].startsWith('GET ') && bigModelUrls[0].endsWith('/models/gemini-helium'), 'The check looks the model up and never makes it write an answer');
+
+  (globalThis as any).fetch = failWith404;
   const single404Result = await verifyApiKey('KEY_ALL_404', 'gemini-3.5-flash-lite');
   assert(single404Result.valid === false, 'When gemini-3.5-flash-lite returns 404, result is valid: false');
   assert(single404Result.category === VERIFY_ERROR_CATEGORIES.MODEL_UNAVAILABLE, 'Categorized as MODEL_UNAVAILABLE');

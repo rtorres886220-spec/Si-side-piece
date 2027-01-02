@@ -5,9 +5,9 @@ paste a key Google refuses: {"toast":"","card":false}
 paste a good key: {"toast":"Gemini key verified & connected!","card":false}
 question after setup: Reply to "what is this page?". Title seen: Garden tools shop. Price seen: none.
 run a recipe with {{target}}: [] | box:  | toast: Recipe saved
-watch clock page: nothing changed on purpose -> clock page 5m No change · Jan 2, 08:15 AM Check Now Delete | toast: Watcher scheduled / No change
-   after "sold out" became "TICKETS AVAILABLE" -> clock page 5m Now says: "Status: TICKETS AVAILABLE" · Jan 2, 08:15 AM Check Now Delete | toast: Watcher changed: clock page / Now says: "Status: TICKETS AVAILABLE"
-watch script page: nothing changed on purpose -> script page 5m No change · Jan 2, 08:15 AM Check Now Delete | toast: Watcher scheduled / No change
-   after "sold out" became "TICKETS AVAILABLE" -> script page 5m Now says: "Status: TICKETS AVAILABLE (drawn by script)" · Jan 2, 08:15 AM Check Now Delete | toast: Watcher changed: script page / Now says: "Status: TICKETS AVAILABLE (drawn by script)"
+watch clock page: nothing changed on purpose -> clock page 5m No change · Jan 2, 07:24 PM Check Now Delete | toast: Watcher scheduled / No change
+   after "sold out" became "TICKETS AVAILABLE" -> clock page 5m Now says: "Status: TICKETS AVAILABLE" · Jan 2, 07:24 PM Check Now Delete | toast: Watcher changed: clock page / Now says: "Status: TICKETS AVAILABLE"
+watch script page: nothing changed on purpose -> script page 5m No change · Jan 2, 07:25 PM Check Now Delete | toast: Watcher scheduled / No change
+   after "sold out" became "TICKETS AVAILABLE" -> script page 5m Now says: "Status: TICKETS AVAILABLE (drawn by script)" · Jan 2, 07:25 PM Check Now Delete | toast: Watcher changed: script page / Now says: "Status: TICKETS AVAILABLE (drawn by script)"
 desktop notifications showing: 1
 problems ["panel console: Failed to load resource: the server responded with a status of 400 (Bad Request)"] []

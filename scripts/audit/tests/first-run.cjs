@@ -11,8 +11,9 @@ async function main() {
   console.log("question with no key:", r.text?.slice(0, 260));
   const save = async (k) => { await panel.evaluate((v) => { const i = document.getElementById("onboardingKeyInput"); i.value = v; document.getElementById("onboardingSaveBtn").click(); }, k); await sleep(1500); return panel.evaluate(() => ({ toast: window.__toasts.splice(0).join(" / "), card: Boolean(document.getElementById("onboardingKeyInput")?.offsetParent) })); };
   console.log("paste nonsense:", JSON.stringify(await save("hello")));
-  rig.model.brain = () => ({ status: 400, body: { error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } } });
+  rig.model.lookup = rig.model.brain = () => ({ status: 400, body: { error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } } });
   console.log("paste a key Google refuses:", JSON.stringify(await save(["AI", "zaWRONGWRONGWRONGWRONGWRONGWRONGWRONG"].join(""))));
+  rig.model.lookup = null;
   rig.model.brain = rig.model.defaultBrain;
   console.log("paste a good key:", JSON.stringify(await save(KEY)));
   r = await ask(panel, "what is this page?", { timeout: 6000 });

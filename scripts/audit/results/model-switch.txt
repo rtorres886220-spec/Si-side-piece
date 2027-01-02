@@ -1,0 +1,13 @@
+pick gemini-helium: 0.1 s, panel says "Verified & Saved ✓", saved model: gemini-helium, answers asked of Gemini: 0
+   next question went to gemini-helium: Reply to "what does the rake cost?". Title seen: Garden tool
+pick gemini-4-hydrogen: 1.0 s, panel says "Verified & Saved ✓", saved model: gemini-4-hydrogen, answers asked of Gemini: 0
+   next question went to gemini-4-hydrogen: Reply to "what does the rake cost?". Title seen: Garden tool
+pick gemini-3.5-flash-lite: 0.0 s, panel says "Verified & Saved ✓", saved model: gemini-3.5-flash-lite, answers asked of Gemini: 0
+-- this key cannot use Helium
+pick gemini-helium: 0.9 s, panel says "Not saved: your key works, but it cannot use gemini-helium. Pick another model.", saved model: gemini-3.5-flash-lite, answers asked of Gemini: 0
+-- a key Google refuses
+pick gemini-4-hydrogen: 0.0 s, panel says "Invalid: Invalid Gemini API key: API key not valid. Please pass a valid API key.", saved model: gemini-3.5-flash-lite, answers asked of Gemini: 0
+   key kept: true
+-- Verify free-tier models
+1.0 s: gemini-3.5-flash-lite (56ms) verified gemini-helium (53ms) verified gemini-4-hydrogen (55ms) verified gemini-flash-latest (56ms) verified
+problems ["panel console: Failed to load resource: the server responded with a status of 404 (Not Found)","panel console: Failed to load resource: the server responded with a status of 400 (Bad Request)"] []

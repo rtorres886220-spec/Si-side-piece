@@ -196,6 +196,7 @@ let state = {
   model: DEFAULT_MODEL
 };
 
+/** Looks the model up instead of asking it something: a thinking model can take longer to say "hi" than anyone waits, and each answer counts against the key's daily limit. */
 async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = null) {
   if (!apiKey || typeof apiKey !== 'string' || apiKey.trim() === '') {
     return { valid: false, category: VERIFY_ERROR_CATEGORIES.AUTH_INVALID, error: "API key cannot be empty" };
@@ -232,25 +233,13 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
     }, 15000);
 
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'x-goog-api-key': apiKey,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: 'hi' }] }]
-        }),
-        signal
-      });
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}`;
+      const res = await fetch(url, { headers: { 'x-goog-api-key': apiKey }, signal });
       clearTimeout(timeoutId);
 
       if (res.ok) {
-        const data = await res.json();
-        if (data && (data.candidates || data.text)) {
-          return { valid: true, model: m };
-        }
+        await res.json(); // a sign-in page of a public network is not an answer from Google
+        return { valid: true, model: m };
       }
 
       const status = res.status;
@@ -282,7 +271,7 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
         return { valid: false, category: VERIFY_ERROR_CATEGORIES.ABORTED, error: "Request aborted" };
       }
       if (err.name === 'TimeoutError' || (err.message && err.message.toLowerCase().includes('timeout'))) {
-        return { valid: false, category: VERIFY_ERROR_CATEGORIES.TIMEOUT, error: sanitizeKeyFromError(`Request timed out: ${err.message}`) };
+        return { valid: false, category: VERIFY_ERROR_CATEGORIES.TIMEOUT, error: "Request timed out. Google did not answer within 15 s." };
       }
       return { valid: false, category: VERIFY_ERROR_CATEGORIES.NETWORK_ERROR, error: sanitizeKeyFromError(`Network connection failed: ${err.message}`) };
     } finally {
@@ -1792,8 +1781,15 @@ async function verifyApiKey(apiKey, modelName = DEFAULT_MODEL, externalSignal = 
         const verification = await verifyApiKey(key, chosenModel);
         await cacheKeyValidation(key, verification.valid, verification.valid ? { model: verification.model || chosenModel } : { error: verification.error, category: verification.category, model: chosenModel });
         if (!verification.valid) {
-          if (saveStatus) saveStatus.textContent = `Invalid: ${verification.error}`;
+          const keyIsBad = verification.category === VERIFY_ERROR_CATEGORIES.AUTH_INVALID;
+          if (saveStatus) saveStatus.textContent = `${keyIsBad ? "Invalid" : "Not saved"}: ${verification.error}`;
           if (typeof showToast === 'function') showToast(`API key verification failed: ${verification.error}`);
+          return;
+        }
+        if (verification.model !== chosenModel) {
+          const msg = `Not saved: your key works, but it cannot use ${chosenModel}. Pick another model.`;
+          if (saveStatus) saveStatus.textContent = msg;
+          showToast(msg);
           return;
         }
       } else {

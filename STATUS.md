@@ -1,6 +1,23 @@
-# STATUS: security fixes (2027-01-01), dead code removal and bug fixes, answer quality, full test and its fixes (2027-01-02)
+# STATUS: security fixes (2027-01-01), dead code removal and bug fixes, answer quality, full test and its fixes, model switching (2027-01-02)
 
 Locks not loaded (no DECISIONS.md or DESIGN_SPEC.md in repo).
+
+## Switching to Helium or Hydrogen (2027-01-02)
+
+PROVEN. Reproduce with `scripts/audit/run.sh model-switch` (real Chrome, stand-in for Gemini that thinks for 20 s). Output: `scripts/audit/results/model-switch.txt`.
+- Cause: Save made the chosen model answer "hi" and gave up after 15 s. Nothing was saved then. Before the fix, both models ended in "Request timed out" and stayed on flash-lite.
+- Save now looks the model up at Google. Both models are saved in about a second or less, and the next question goes to them. The check no longer asks for an answer.
+- A model the key cannot use is refused with the reason. Before, it was saved as "Verified".
+- "Verify free-tier models" asks for the least thinking the model allows. Before, it gave up on both models after 20 s.
+- Google's model lookup refuses a made-up key (HTTP 400, API_KEY_INVALID) for all three models.
+- Project tests: 138 pass, 0 fail, 1 skipped (needs a key). `tsc` clean.
+
+UNPROVEN: that the 15 s limit is what the owner hit with real Gemini; that the owner's key may use both models. The lookup does not show whether today's limit is used up.
+BLOCKED: real Helium and Hydrogen (no key here). Try it where a key is set.
+FAKE: the key, the 20 s delay and the answers in the test.
+Locks touched: none.
+Open: after Google refuses a call for its limit, all models are paced at 14 a minute. Helium's free limit may be lower.
+Next action: load the new zip, pick gemini-helium, press Save.
 
 ## UI fixes (2027-01-02)
 

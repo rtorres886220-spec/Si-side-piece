@@ -34,6 +34,7 @@ Needs Node 22, `unzip` and Playwright with Chromium (`npm install --no-save play
 | `real-sites-1`, `real-sites-2` | Reading time, prompt size and commands on real websites |
 | `commands-1` to `-3`, `buttons-1`, `buttons-2` | Every command, drawer and button |
 | `first-run` | Setup without a key, saved recipes, page watchers |
+| `model-switch` | Can I switch to a model that thinks for a long time, and does a refused switch say why? |
 | `right-click-prompts`, `shortcut-keys`, `screen-shortcuts` | Every way to open Sidekick |
 | `screen-panel`, `screen-two-windows`, `screen-voice`, `voice` | Real window: closing the panel mid-task, Esc, two windows, microphone, live voice |
 | `screen-fix-ideas` | Stop key, opening the closed panel, and live voice in a real window |
