@@ -826,12 +826,6 @@
     return { ...profile };
   }
 
-  const AVAILABLE_MODELS = [
-    { id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Default · Fast)", tier: "default" },
-    { id: "gemini-helium", label: "gemini-helium (Gemini 4 Flash · xhigh thinking)", tier: "escalation" },
-    { id: "gemini-4-hydrogen", label: "gemini-4-hydrogen (Hydrogen · xhigh thinking)", tier: "escalation" }
-  ];
-
   const ESCALATION_ALLOWED_SET = new Set([
     "gemini-3.5-flash-lite",
     "gemini-helium",
@@ -1471,7 +1465,6 @@
 
   return {
     LOCKED_MODEL,
-    AVAILABLE_MODELS,
     MODEL_CAPABILITIES,
     THINKING_PROFILES,
     VALID_ACTION_TYPES,

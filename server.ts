@@ -425,7 +425,7 @@ ARCHITECTURE & SYSTEM SPECIFICATION:
    - Manifest: V3 ('manifest.json').
    - Permissions: 'sidePanel', 'tabs', 'tabGroups', 'activeTab', 'webNavigation', 'scripting', 'storage', 'debugger'.
    - Host Permissions: '<all_urls>', 'https://generativelanguage.googleapis.com/*'.
-   - Background Worker ('background.js'): Manages the extension lifecycle, listens for runtime messages ('EXECUTE_CDP_ACTION', 'CAPTURE_VISION_SCREENSHOT'), and performs JIT CDP debugging.
+   - Background Worker ('background.js'): Manages the extension lifecycle, listens for runtime messages ('EXECUTE_CDP_ACTION'), and performs JIT CDP debugging.
    - Sidepanel ('sidepanel.html', 'sidepanel.js', 'sidepanel.css'): Client for background autonomous browser agents, handles chat turns, human-in-the-loop gates, settings drawers, and model verification.
    - Content Script ('content.js'): Injected on document_idle across all frames. Traverses the live DOM, redacts PII (SSN, credit card, tokens), purges injected hidden payloads (zero-width characters, hidden tags), gathers interactive elements and structured tables, and communicates with background.js.
 

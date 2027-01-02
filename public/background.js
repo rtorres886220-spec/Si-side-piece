@@ -148,14 +148,6 @@ chrome.runtime.onConnect.addListener((port) => {
   }
   if (port.name === "sidekick-stream") {
     port.onMessage.addListener((msg) => {
-      if (msg.type === "CANCEL_STREAM") {
-        const ctrl = activeStreamControllers.get(msg.requestId);
-        if (ctrl) {
-          ctrl.abort();
-          activeStreamControllers.delete(msg.requestId);
-        }
-        return;
-      }
       if (msg.type === "START_STREAM") {
         handleStreamingInference(port, msg).catch((err) => {
           try {
@@ -484,7 +476,6 @@ if (chrome.tabs && chrome.tabs.onActivated) {
 // 4. CDP CONTROLLER WITH NAVIGATION DETACHMENT RECOVERY
 // ============================================================================
 let activeDebuggerTabId = null;
-let navigationWaiters = new Map();
 
 // Monitor debugger detachments
 if (chrome.debugger && chrome.debugger.onDetach) {
@@ -1054,17 +1045,6 @@ async function executeCDPActionOnTab(tabId, action, params = {}) {
         });
         if (pendingJsDialog && pendingJsDialog.tabId === tabId) pendingJsDialog = null;
         return { handled: true, accept };
-      }
-
-      case "set_file_input": {
-        if (!params.userConfirmed || !params.selector || !Array.isArray(params.files) || params.files.length === 0) {
-          throw new Error("File input bridging requires explicit user confirmation, selector, and local file path(s).");
-        }
-        const doc = await sendCDPCommand(debugTarget, "DOM.getDocument", { depth: 1 });
-        const found = await sendCDPCommand(debugTarget, "DOM.querySelector", { nodeId: doc.root.nodeId, selector: String(params.selector) });
-        if (!found || !found.nodeId) throw new Error("File input element not found.");
-        await sendCDPCommand(debugTarget, "DOM.setFileInputFiles", { nodeId: found.nodeId, files: params.files.map(String) });
-        return { fileSet: true, count: params.files.length };
       }
 
       default:
@@ -2352,9 +2332,7 @@ ${wrappedPageText}`;
         if (this.isStaleRun(myRunId, signal)) break;
 
         // Step 5: Strictly parse structured JSON decision (never loose regex FINISH guessing)
-        const parsed = Core && typeof Core.parseStructuredAgentDecision === "function"
-          ? Core.parseStructuredAgentDecision(responseText)
-          : this.parseAgentDecision(responseText);
+        const parsed = Core.parseStructuredAgentDecision(responseText);
 
         if (parsed.visualCheck) {
           this.addLog("info", `👁️ Visual Check: ${parsed.visualCheck}`);
@@ -3388,136 +3366,6 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
     });
   }
 
-  parseAgentDecision(text) {
-    if (Core && typeof Core.parseAgentDecision === "function") {
-      return Core.parseAgentDecision(text);
-    }
-    const lines = String(text || "").split("\n").map((l) => l.trim());
-    let visualCheck = "";
-    let thought = "";
-    let checklist = [];
-    let actionType = "UNKNOWN"; // Safe default: NEVER default to FINISH!
-    let actionArg = "";
-    let targetId = "";
-    let textToType = "";
-    let pressEnter = false;
-
-    // Helper to extract clean targetId from strings like [button_1], **[button_1]**, etc.
-    const extractTarget = (str) => {
-      const m = str.match(/\[([a-zA-Z0-9_\-]+)\]/);
-      return m ? `[${m[1]}]` : "";
-    };
-
-    const extractQuotedArg = (str) => {
-      const s = String(str || "");
-      const dq = s.indexOf('"');
-      const sq = s.indexOf("'");
-      let start = -1;
-      let quote = "";
-      if (dq !== -1 && (sq === -1 || dq < sq)) { start = dq; quote = '"'; }
-      else if (sq !== -1) { start = sq; quote = "'"; }
-      if (start === -1) return "";
-      let out = "";
-      for (let i = start + 1; i < s.length; i++) {
-        const ch = s[i];
-        if (ch === "\\" && i + 1 < s.length) {
-          out += s[++i];
-        } else if (ch === quote) {
-          const next = s[i + 1];
-          if (quote === "'" && /[a-zA-Z]/.test(next || "") && i > start + 1 && /[a-zA-Z]/.test(s[i - 1] || "")) {
-            out += ch;
-          } else {
-            return out;
-          }
-        } else {
-          out += ch;
-        }
-      }
-      return out;
-    };
-
-    for (let rawLine of lines) {
-      if (!rawLine) continue;
-      const strippedLine = rawLine.replace(/^(?:[-*+]\s+|\d+\.\s+)/, "").trim();
-      const cleanLine = strippedLine.replace(/\*\*/g, "").replace(/__/g, "").trim();
-
-      if (/^VISUAL_CHECK\s*:/i.test(cleanLine)) {
-        visualCheck = cleanLine.replace(/^VISUAL_CHECK\s*:\s*/i, "").trim();
-      } else if (/^THOUGHT\s*:/i.test(cleanLine)) {
-        thought = cleanLine.replace(/^THOUGHT\s*:\s*/i, "").trim();
-      } else if (/^CHECKLIST\s*:/i.test(cleanLine)) {
-        const raw = cleanLine.replace(/^CHECKLIST\s*:\s*/i, "").trim();
-        checklist = raw.split(",").map(c => c.trim()).filter(Boolean);
-      } else if (/^ACTION\s*:/i.test(cleanLine)) {
-        const rawAction = cleanLine.replace(/^ACTION\s*:\s*/i, "").trim();
-
-        if (/^FINISH/i.test(rawAction)) {
-          actionType = "FINISH";
-          const rest = rawAction.replace(/^FINISH\s*/i, "").trim();
-          actionArg = extractQuotedArg(rest) || rest.replace(/^["']|["']$/g, "").trim();
-        } else if (/^NAVIGATE/i.test(rawAction)) {
-          actionType = "NAVIGATE";
-          actionArg = rawAction.replace(/^NAVIGATE\s*/i, "").trim();
-        } else if (/^SCROLL/i.test(rawAction)) {
-          actionType = "SCROLL";
-          actionArg = rawAction.replace(/^SCROLL\s*/i, "").trim() || "down";
-        } else if (/^SELECT/i.test(rawAction)) {
-          actionType = "SELECT";
-          targetId = extractTarget(rawAction);
-          const quoted = extractQuotedArg(rawAction);
-          actionArg = quoted || rawAction.replace(/^SELECT\s*(\[[^\]]+\])?/i, "").trim();
-        } else if (/^CLICK/i.test(rawAction)) {
-          actionType = "CLICK";
-          targetId = extractTarget(rawAction) || rawAction.replace(/^CLICK\s*/i, "").trim();
-          if (targetId && !targetId.startsWith("[")) targetId = `[${targetId.replace(/^\[+|\]+$/g, "")}]`;
-        } else if (/^TYPE/i.test(rawAction)) {
-          actionType = "TYPE";
-          targetId = extractTarget(rawAction);
-          textToType = extractQuotedArg(rawAction);
-          pressEnter = /\[ENTER\]/i.test(rawAction) || /\bENTER\s*$/i.test(rawAction);
-        }
-      }
-    }
-
-    // Secondary fallback: If actionType is still UNKNOWN, scan text for markdown bolded actions
-    if (actionType === "UNKNOWN") {
-      const fullText = text.replace(/\*\*/g, "");
-      const actionMatch = fullText.match(/ACTION\s*:\s*(CLICK|TYPE|SELECT|SCROLL|NAVIGATE|FINISH)\s*(.*?)(?:\n|$)/i);
-      if (actionMatch) {
-        const cmd = actionMatch[1].toUpperCase();
-        const rest = (actionMatch[2] || "").trim();
-        if (cmd === "CLICK") {
-          actionType = "CLICK";
-          const m = rest.match(/\[([a-zA-Z0-9_\-]+)\]/);
-          targetId = m ? `[${m[1]}]` : rest;
-        } else if (cmd === "TYPE") {
-          actionType = "TYPE";
-          const m = rest.match(/\[([a-zA-Z0-9_\-]+)\]/);
-          targetId = m ? `[${m[1]}]` : "";
-          textToType = extractQuotedArg(rest);
-          pressEnter = /\[ENTER\]/i.test(rest) || /\bENTER\s*$/i.test(rest);
-        } else if (cmd === "SCROLL") {
-          actionType = "SCROLL";
-          actionArg = /up/i.test(rest) ? "up" : "down";
-        } else if (cmd === "SELECT") {
-          actionType = "SELECT";
-          const m = rest.match(/\[([a-zA-Z0-9_\-]+)\]/);
-          targetId = m ? `[${m[1]}]` : "";
-          actionArg = extractQuotedArg(rest) || rest;
-        } else if (cmd === "NAVIGATE") {
-          actionType = "NAVIGATE";
-          actionArg = rest;
-        } else if (cmd === "FINISH") {
-          actionType = "FINISH";
-          actionArg = extractQuotedArg(rest) || rest.replace(/^["']|["']$/g, "");
-        }
-      }
-    }
-
-    if (!thought) thought = text.slice(0, 150);
-    return { visualCheck, thought, checklist, actionType, actionArg, targetId, textToType, pressEnter };
-  }
-
   async handleNavigationDetach(tabId) {
     this.isNavigating = true;
     this.addLog("info", "CDP Detach by navigation. Pausing execution queue while page loads...");
@@ -3906,15 +3754,6 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
         const isShortcut = apprAct === "HOTKEY" || apprAct === "SHORTCUT" || String(approval.actionArg || approval.textToType || "").includes("+");
         const keyVal = approval.actionArg || approval.textToType || "";
         await executeCDPActionOnTab(targetTabId, isShortcut ? "shortcut" : "key_press", isShortcut ? { shortcut: keyVal } : { key: keyVal });
-      } else if (apprAct === "UPLOAD_FILE") {
-        const files = Array.isArray(approval.files)
-          ? approval.files
-          : (approval.actionArg ? [String(approval.actionArg)] : []);
-        await executeCDPActionOnTab(targetTabId, "set_file_input", {
-          userConfirmed: true,
-          selector: approval.selector || (approval.targetId ? `[data-sidekick-id="${approval.targetId}"]` : 'input[type="file"]'),
-          files
-        });
       }
 
       // Unified post-action verification on approved consequential actions too!
@@ -3930,7 +3769,7 @@ Return ONLY valid JSON: {"summary":"repaired grounded answer"}`;
           ? "select"
           : (apprAct === "PRESS_KEY" || apprAct === "HOTKEY" || apprAct === "KEY_PRESS" || apprAct === "SHORTCUT"
             ? "key_press"
-            : (apprAct === "UPLOAD_FILE" ? "upload" : "click")));
+            : "click"));
       const apprPostRes = await this.verifyTabPostState(
         apprVerifyAction,
         approval.targetId || "",
@@ -4044,7 +3883,7 @@ activeAgentEngine.restoreStateFromSession().then(() => detachOrphanedDebuggers()
 // 7. MESSAGE ROUTING DISPATCHER
 // ============================================================================
 const PRIVILEGED_MESSAGE_TYPES = new Set([
-  "START_AGENT_LOOP", "APPROVE_CONSEQUENTIAL_ACTION", "EXECUTE_CDP_ACTION", "RESPOND_TO_DIALOG", "SET_FILE_INPUT_WITH_CONFIRM",
+  "START_AGENT_LOOP", "APPROVE_CONSEQUENTIAL_ACTION", "EXECUTE_CDP_ACTION", "RESPOND_TO_DIALOG",
   "LAB_MACRO_RUN", "LAB_MACRO_APPROVE", "LAB_MACRO_HEAL_ACCEPT"
 ]);
 
@@ -4233,14 +4072,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  // Multimodal Vision Screenshot Capture (strictly scoped to requested tabId when active)
-  if (message.type === "CAPTURE_VISION_SCREENSHOT") {
-    captureTabScreenshot(message.tabId)
-      .then((dataUrl) => sendResponse({ success: true, dataUrl }))
-      .catch((err) => sendResponse({ success: false, error: err.message }));
-    return true;
-  }
-
   // JS Dialog Response (alert/confirm/prompt)
   if (message.type === "RESPOND_TO_DIALOG") {
     const tabId = message.tabId || pendingJsDialog?.tabId || activeAgentEngine?.tabId;
@@ -4273,34 +4104,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
   }
-  if (message.type === "STOP_PAGINATION_EXTRACT") {
-    paginationExtractStopFlag = true;
-    sendResponse({ success: true });
-    return false;
-  }
   if (message.type === "RUN_EXPORT_TABLES") {
     extractTablesFromTab(message.tabId)
       .then((tables) => sendResponse({ success: true, tables }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
   }
-  if (message.type === "FETCH_REMOTE_PDF") {
-    fetchAndParseRemotePdf(message.url)
-      .then((res) => sendResponse({ success: true, ...res }))
-      .catch((err) => sendResponse({ success: false, error: err.message }));
-    return true;
-  }
-  if (message.type === "SET_FILE_INPUT_WITH_CONFIRM") {
-    executeCDPActionOnTab(message.tabId, "set_file_input", {
-      userConfirmed: Boolean(message.userConfirmed),
-      selector: message.selector,
-      files: message.files
-    })
-      .then((result) => sendResponse({ success: true, result }))
-      .catch((err) => sendResponse({ success: false, error: err.message }));
-    return true;
-  }
-
   // Optional-Permission Chrome Data Handlers
   if (message.type === "SEARCH_BOOKMARKS") {
     queryOptionalBookmarks(message.query || "")
@@ -4657,7 +4466,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message.type === "CALL_DECISIONS_GATE" || message.type === "CALL_EMBEDDINGS_RANK") {
+  if (message.type === "CALL_EMBEDDINGS_RANK") {
     (async () => {
       const storage = await chrome.storage.local.get(["gemini_sidekick_api_key", "gemini_sidekick_proxy_url"]).catch(() => ({}));
       const rawProxy = String(message.proxyUrl || storage.gemini_sidekick_proxy_url || "http://localhost:3000").trim();
@@ -4666,10 +4475,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         throw new Error(proxyCheck.error || "Invalid proxy URL");
       }
       const apiKey = String(message.apiKey || storage.gemini_sidekick_api_key || "").trim();
-      const endpoint = message.type === "CALL_DECISIONS_GATE" ? "/api/decisions" : "/api/embeddings";
       const bodyPayload = { ...(message.payload || {}) };
       if (apiKey && !bodyPayload.apiKey) bodyPayload.apiKey = apiKey;
-      const res = await fetch(`${proxyCheck.url}${endpoint}`, {
+      const res = await fetch(`${proxyCheck.url}/api/embeddings`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(await getProxyAuthHeaders(proxyCheck.url)) },
         body: JSON.stringify(bodyPayload)
@@ -4685,35 +4493,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   return false;
 });
-
-async function captureTabScreenshot(tabId) {
-  if (!tabId) {
-    throw new Error("TARGET_TAB_ID_REQUIRED: captureTabScreenshot requires an explicit tabId.");
-  }
-  const tab = await chrome.tabs.get(tabId);
-  if (!tab || tab.windowId === undefined) {
-    throw new Error("TARGET_TAB_NOT_FOUND");
-  }
-  if (!tab.active) {
-    throw new Error("TARGET_TAB_NOT_ACTIVE: Refusing to screenshot a different tab while the target tab is unfocused.");
-  }
-  checkDomainAllowed(tab.url || "");
-  return new Promise((resolve, reject) => {
-    try {
-      chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 80 }, (dataUrl) => {
-        if (chrome.runtime.lastError) {
-          reject(new Error(chrome.runtime.lastError.message));
-        } else if (!dataUrl) {
-          reject(new Error("Empty screenshot returned from captureVisibleTab"));
-        } else {
-          resolve(dataUrl);
-        }
-      });
-    } catch (err) {
-      reject(err);
-    }
-  });
-}
 
 function delay(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -5248,9 +5027,7 @@ async function extractTablesFromTab(tabId) {
   });
 }
 
-let paginationExtractStopFlag = false;
 async function runBoundedPaginationExtract(tabId, maxPages = 5) {
-  paginationExtractStopFlag = false;
   const bound = Math.min(10, Math.max(1, Number(maxPages || 5)));
   const tab = await verifyTabAllowedForOrchestration(tabId);
   const visitedUrls = new Set();
@@ -5259,7 +5036,6 @@ async function runBoundedPaginationExtract(tabId, maxPages = 5) {
   let pagesVisited = 0;
 
   for (let p = 0; p < bound; p++) {
-    if (paginationExtractStopFlag) break;
     const curTab = await chrome.tabs.get(tab.id);
     if (!curTab?.url || visitedUrls.has(curTab.url)) break;
     checkDomainAllowed(curTab.url);
@@ -5299,22 +5075,7 @@ async function runBoundedPaginationExtract(tabId, maxPages = 5) {
   const csv = Core && typeof Core.exportTableToCsv === "function"
     ? Core.exportTableToCsv(headers, dedupedRows)
     : "";
-  return { pagesVisited, headers, rows: dedupedRows, csv, stopped: paginationExtractStopFlag };
-}
-
-async function fetchAndParseRemotePdf(urlStr) {
-  if (!Core || !Core.isSafeHttpUrl(urlStr)) {
-    throw new Error("URL blocked: Only public http:// or https:// PDF links are allowed.");
-  }
-  checkDomainAllowed(urlStr);
-  const res = await fetch(urlStr);
-  if (!res.ok) throw new Error(`Failed to fetch PDF (HTTP ${res.status})`);
-  const buf = await res.arrayBuffer();
-  if (DocParser && typeof DocParser.extractPdfText === "function") {
-    const text = await DocParser.extractPdfText(buf);
-    return { url: urlStr, text, charCount: text.length };
-  }
-  throw new Error("PDF parser module unavailable.");
+  return { pagesVisited, headers, rows: dedupedRows, csv };
 }
 
 async function savePageSnapshot(tabId) {

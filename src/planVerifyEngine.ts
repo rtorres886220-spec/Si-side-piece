@@ -223,9 +223,6 @@ const MAX_FINISH_REJECTIONS = 2;
 const MULTI_STEP_CUE_RE =
   /\b(then|and then|after that|afterwards|next|finally|both|first|second|third|steps?|each|every|all of|fill out|complete|check out|checkout|sign up|register|submit|compare|find .+ and|search .+ and|open .+ and|go to .+ and|scroll .+ and|click .+ and|type .+ and|select .+ and)\b/i;
 
-const MISSING_USER_INFO_CUE_RE =
-  /\b(my name|my email|my phone|my address|my password|my account|my card|my birthday|my dob|my zip|my postal|email address|phone number|shipping address|billing address|street address|credit card|card number|cvv|otp|mfa|verification code|2fa|login|log in|sign in|password|promo code|coupon code|account number|date of birth|recipient|who to send|which account|which plan|which size|which color|which date|which time)\b/i;
-
 const GREETING_ONLY_RE = /^(hi|hello|hey|yo|sup|thanks|thank you|ok|okay|cool|great|good morning|good afternoon|good evening)[!.?\s]*$/i;
 
 function norm(s: unknown): string {

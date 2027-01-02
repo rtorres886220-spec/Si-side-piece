@@ -23,12 +23,6 @@ import {
   getOrCreateIndexedStore,
   FinishTaskPayload,
 } from "../src/groundingEngine.ts";
-import {
-  RateLimitScheduler,
-} from "../src/rateLimitScheduler.ts";
-import {
-  TelemetryCollector,
-} from "../src/instrumentation.ts";
 
 dotenv.config();
 
@@ -174,53 +168,6 @@ async function auditSection1_Claims() {
   claimResults["Grounding verification runs before UI display"] = {
     verified: groundingWorks,
     evidence: `validateAndEnforceGrounding caught ungrounded claim (issues detected: ${testGroundingAudit.auditReport.issuesDetected.length}) and sanitized response.`,
-  };
-
-  // Claim 11: 429/503 handling uses bounded backoff
-  const scheduler = new RateLimitScheduler();
-  const d1 = scheduler.computeBackoffDelay(1, 429);
-  const d4 = scheduler.computeBackoffDelay(4, 503);
-  claimResults["429/503 handling uses bounded backoff"] = {
-    verified: d1 >= 400 && d4 <= 5000,
-    evidence: `Exponential backoff: Attempt 1 delay = ${d1}ms, Attempt 4 delay = ${d4}ms (bounded by max 5000ms with jitter).`,
-  };
-
-  // Claim 12: Instrumentation measures what report claims
-  const testCollector = new TelemetryCollector();
-  testCollector.record({
-    id: "test-req-1",
-    timestamp: Date.now(),
-    model: "gemini-3.5-flash-lite",
-    intent: "informational",
-    requestType: "lite_synthesis",
-    tokens: {
-      system: 30,
-      tools: 20,
-      page: 50,
-      evidence: 10,
-      selection: 5,
-      history: 5,
-      inputTotal: 120,
-      outputEstimated: 25,
-    },
-    toolsCount: 1,
-    geminiCallsCount: 1,
-    timings: {
-      payloadMs: 10,
-      inferenceMs: 120,
-      validationMs: 20,
-      totalMs: 150,
-    },
-    httpStatus: 200,
-    retries: 0,
-    verified: true,
-    conflationIssuesCount: 0,
-    isSuccess: true,
-  });
-  const testSummary = testCollector.getAggregateSummary();
-  claimResults["Instrumentation measures required metrics"] = {
-    verified: testSummary.totalRequests === 1 && testSummary.avgLatencyMs === 150,
-    evidence: `TelemetryCollector recorded ${testSummary.totalRequests} request, avg latency ${testSummary.avgLatencyMs}ms.`,
   };
 
   for (const [claim, res] of Object.entries(claimResults)) {
@@ -729,35 +676,6 @@ async function auditSection11_FallbackCascade() {
 }
 
 // ============================================================================
-// AUDIT SECTION 12: VERIFY RATE LIMITING
-// ============================================================================
-async function auditSection12_RateLimiting() {
-  console.log("\n==================================================");
-  console.log("AUDIT SECTION 12: VERIFY RATE LIMITING SCHEDULER");
-  console.log("==================================================");
-
-  const scheduler = new RateLimitScheduler();
-
-  // Test rolling window
-  for (let i = 0; i < 10; i++) {
-    scheduler.recordOutcome({
-      timestamp: Date.now(),
-      model: "gemini-3.5-flash-lite",
-      durationMs: 120,
-      isError: false,
-    });
-  }
-
-  const rpm = scheduler.getRollingRpm();
-  console.log(`Recorded 10 requests. Current rolling RPM: ${rpm}`);
-  console.log(`Is within 15 RPM free tier budget: ${rpm <= 15 ? "YES ✓" : "NO ✗"}`);
-
-  // Test backoff calculation
-  const delays = [1, 2, 3, 4].map(att => scheduler.computeBackoffDelay(att, 429));
-  console.log(`Backoff delays across attempts 1-4: ${delays.join("ms, ")}ms (monotonic increase with jitter)`);
-}
-
-// ============================================================================
 // AUDIT SECTION 13: VERIFY THINKING CONFIGURATION (HIGH)
 // ============================================================================
 async function auditSection13_ThinkingConfig() {
@@ -829,7 +747,6 @@ async function runAllAudits() {
   await auditSection9_HybridRequests();
   await auditSection10_FlashLiteFailureModes();
   await auditSection11_FallbackCascade();
-  await auditSection12_RateLimiting();
   await auditSection13_ThinkingConfig();
   await auditSection14_RealWorldMatrix();
 

@@ -192,7 +192,6 @@ test("background.js preserves Map trace lookup, idAttr fingerprint, multi-action
   assert.ok(bg.includes("d.idAttr || d.domId"), "recordLabTraceStep must capture d.idAttr");
   assert.ok(bg.includes('apprAct === "SELECT" || apprAct === "SELECT_OPTION"'), "approvePendingAction must handle SELECT/SELECT_OPTION");
   assert.ok(bg.includes('apprAct === "PRESS_KEY" || apprAct === "HOTKEY"'), "approvePendingAction must handle keyboard actions");
-  assert.ok(bg.includes('apprAct === "UPLOAD_FILE"'), "approvePendingAction must handle UPLOAD_FILE");
   assert.ok(!bg.includes("parsed.objective"), "Decisions objective context must reference goal/prompt rather than undefined parsed.objective");
 });
 

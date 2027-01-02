@@ -28,7 +28,6 @@ import {
   extractNumbersWithContext,
   getEvidenceAwareWindow,
 } from "./groundingEngine";
-import { RateLimitScheduler, globalRateLimitScheduler } from "./rateLimitScheduler";
 import {
   decomposeObjectiveDeterministic,
   isMultiStepRequest,
@@ -95,8 +94,6 @@ export const SidekickPipeline = {
   extractCriticalGroundingIssues,
 
   // Pacing
-  RateLimitScheduler,
-  globalRateLimitScheduler,
 };
 
 const g = globalThis as Record<string, unknown>;

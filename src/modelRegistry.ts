@@ -263,24 +263,9 @@ const MODEL_MAP = new Map<string, GeminiModelSpec>(
 export const SELECTABLE_TEXT_MODELS: readonly GeminiModelSpec[] =
   FREE_TIER_MODELS.filter((m) => m.selectable && m.category === 'text');
 
-export const SELECTABLE_TEXT_MODEL_IDS = new Set<string>(
-  SELECTABLE_TEXT_MODELS.map((m) => m.id)
-);
-
 export function getModelSpec(id: string | undefined | null): GeminiModelSpec | undefined {
   if (!id) return undefined;
   return MODEL_MAP.get(String(id).trim());
-}
-
-export function isModelSelectableText(
-  id: string | undefined | null,
-  verifiedAliases?: Set<string>
-): boolean {
-  const clean = String(id || '').trim();
-  if (!clean) return false;
-  if (SELECTABLE_TEXT_MODEL_IDS.has(clean)) return true;
-  if (clean === 'gemini-flash-latest' && verifiedAliases?.has(clean)) return true;
-  return false;
 }
 
 export function validateTextModelSelection(

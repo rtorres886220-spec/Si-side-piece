@@ -29,14 +29,6 @@
       return false;
     }
 
-    if (message.action === "SET_CURSOR_TYPE" || message.type === "SET_CURSOR_TYPE") {
-      if (typeof setCursorType === "function") {
-        setCursorType(message.cursorType || "arrow");
-      }
-      sendResponse({ success: true });
-      return false;
-    }
-
     // Strict citation extraction restriction - never allow subframes to impersonate top page citations
     if (!isTopFrame && message.action === "extractContext") {
       sendResponse({ success: false, error: "Subframe extraction prohibited", isTopFrame: false });
@@ -121,9 +113,7 @@
 
     if (
       message.action === "CLEANUP_OVERLAYS" ||
-      message.type === "CLEANUP_OVERLAYS" ||
-      message.action === "HIDE_CURSOR_OVERLAY" ||
-      message.type === "HIDE_CURSOR_OVERLAY"
+      message.type === "CLEANUP_OVERLAYS"
     ) {
       try {
         cleanupSidekickOverlays(Boolean(message.clearDataIds));
@@ -318,16 +308,6 @@
       try {
         const success = locateAndHighlight(message.quote);
         sendResponse({ success });
-      } catch (e) {
-        sendResponse({ success: false });
-      }
-      return false;
-    }
-
-    if (message.action === "highlightTarget" && message.x !== undefined && message.y !== undefined) {
-      try {
-        showActionIndicator(message.x, message.y, message.label);
-        sendResponse({ success: true });
       } catch (e) {
         sendResponse({ success: false });
       }

@@ -13,7 +13,6 @@ import {
   X,
   ShieldCheck,
   Zap,
-  Lock,
   Pencil,
   Volume2,
   VolumeX,
@@ -296,7 +295,6 @@ export default function App() {
   const diagnosticLogRef = useRef<HTMLDivElement | null>(null);
 
   // Chrome Tab Grouping & Strict Workgroup Isolation State (Matching MV3 Extension)
-  const [managedTabs, setManagedTabs] = useState<string[]>([]);
   const [isolationEnabled, setIsolationEnabled] = useState<boolean>(false);
   const [isGroupDrawerOpen, setIsGroupDrawerOpen] = useState<boolean>(false);
   const [safetyModal, setSafetyModal] = useState<{
@@ -1871,9 +1869,6 @@ export default function App() {
     }
 
     setActiveFollowUps([]);
-
-    // Track active context in workgroup
-    setManagedTabs((prev) => (prev.includes(currentPage.id) ? prev : [...prev, currentPage.id]));
 
     // Check Domain Deny-List
     if (denylistDomains.includes(currentPage.domain)) {

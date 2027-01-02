@@ -1,4 +1,4 @@
-# STATUS: security fixes, 2027-01-01
+# STATUS: security fixes (2027-01-01) and dead code removal (2027-01-02)
 
 Locks not loaded (no DECISIONS.md or DESIGN_SPEC.md in repo).
 
@@ -17,6 +17,11 @@ Reproduce with `npx tsx --test scripts/test-security-gates.ts` (17 tests: runs t
 
 17 test scripts exit 0. eval-flash-lite-live was not run (needs a key). tsc and build clean.
 
+### Dead code removal
+- Removed: 3 unused web components, 2 modules only tests used (rate-limit scheduler, telemetry), unused background and content-script messages, the file-upload path nothing could reach, 2 duplicate fallbacks, unused CSS, one screenshot.
+- Removed with them: the test sections that only exercised that code. No other test was weakened.
+- Checked: tsc and build clean, the same 17 scripts exit 0, approval cases replayed in Chromium. Computed styles of 485 side panel elements are identical before and after.
+
 ## UNPROVEN
 - Hosted deployment (Cloud Run / AI Studio) with the token.
 - Live voice after sign-in, against real Gemini.
@@ -34,7 +39,8 @@ Reproduce with `npx tsx --test scripts/test-security-gates.ts` (17 tests: runs t
 - Macros with a page navigation always fail. Emergency Stop does not interrupt a macro mid-step.
 - Checkpoint restore ignores which site it came from.
 - `npm install` fails (esbuild vs vite peer range). `bun install` works.
-- Dead code is listed in the audit and untouched.
+- `/paginate` never goes past page 1: content.js replies with `next`, background.js reads `found`. Reproduced in Chromium, also on the version before these changes. It has no stop control either.
+- `.aistudio/` and the reports in docs/ are left for the owner to decide.
 
 ## LOCKS TOUCHED
 None.
