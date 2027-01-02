@@ -1838,10 +1838,25 @@
       const canvases = Array.from(document.querySelectorAll("canvas")).filter((c) => c.clientWidth * c.clientHeight > 10000).length;
       const screens = Math.max(1, Math.round(document.documentElement.scrollHeight / Math.max(1, window.innerHeight)));
       const animations = typeof document.getAnimations === "function" ? document.getAnimations().length : 0;
+      // 3D made with plain CSS has no canvas or library to spot
+      const layers3d = Array.from(document.body.querySelectorAll("*")).slice(0, 4000).filter((e) => {
+        const style = getComputedStyle(e);
+        return style.transformStyle === "preserve-3d" || style.transform.startsWith("matrix3d");
+      }).length;
+      const ownCode = performance.getEntriesByType("resource")
+        .filter((e) => e.name.startsWith(location.origin) && /\.m?js(?:[?#]|$)/.test(e.name))
+        .reduce((sum, e) => sum + (e.decodedBodySize || 0), 0);
+      // Picture-led sites keep their content in image descriptions and control labels, which page text leaves out
+      const labels = new Set();
+      for (const e of document.querySelectorAll("img[alt], [aria-label]")) {
+        const label = (e.getAttribute("alt") || e.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 80);
+        if (label.length > 2) labels.add(label);
+      }
       return [
         `Tools detected: ${tools.join(", ") || "none recognised (bundled code can hide them)"}${made ? `. Generator tag: ${made}` : ""}`,
         `This page: about ${screens} screens tall, ${count("section, main > div, main > article")} sections, ${count("h1, h2, h3")} headings, ${count("img, picture")} images, ${count("video")} videos, ${count("svg")} SVG graphics`,
-        `Interactive: ${canvases} large canvases (3D or custom drawing), ${animations} animations running now, ${count("form")} forms, ${count("input, select, textarea")} fields, ${count("button, [role=button]")} buttons, ${count("iframe")} embeds`,
+        `Interactive: ${canvases} large canvases (3D or custom drawing), ${layers3d} elements in CSS 3D, ${animations} animations running now, ${count("form")} forms, ${count("input, select, textarea")} fields, ${count("button, [role=button]")} buttons, ${count("iframe")} embeds, ${Math.round(ownCode / 1024)} KB of its own JavaScript`,
+        `Image descriptions and control labels: ${Array.from(labels).slice(0, 40).join("; ") || "none"}`,
         `Pages linked from here on the same site: ${paths.size}${paths.size ? ` (${Array.from(paths).slice(0, 25).join(", ")})` : ""}`
       ].map(sanitizeString).join("\n");
     } catch {
