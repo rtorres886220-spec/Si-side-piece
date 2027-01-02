@@ -62,6 +62,7 @@ import {
   validateAndEnforceGrounding
 } from "./groundingEngine";
 import { routeUserRequest } from "./deterministicRouter";
+import { runSystemChecks, scrubText, type SystemCheck } from "./systemChecks";
 import { getProxyToken, postToProxy, setProxyToken } from "./proxyAuth";
 
 interface ParagraphData {
@@ -86,6 +87,10 @@ interface AssistantResponseData {
 }
 
 // 3 Monochrome Expanding & Shrinking Wordmark Effects Metadata
+const CHECK_COLORS = { pass: "text-[#96c4a6]", warn: "text-[#e6bf7a]", fail: "text-[#e49b9b]" } as const;
+const CHECK_WORDS = { pass: "Pass", warn: "Warn", fail: "Fail" } as const;
+const worstState = (checks: SystemCheck[]) => (["fail", "warn"] as const).find((s) => checks.some((c) => c.state === s)) || "pass";
+
 const EFFECT_META = [
   { id: "warp", name: "Warp", className: "wm-effect-warp", icon: "", desc: "Horizontal aperture fold" },
   { id: "bloom", name: "Bloom", className: "wm-effect-bloom", icon: "", desc: "Quiet tracking bloom" },
@@ -287,7 +292,7 @@ export default function App() {
   const [diagnosticMessages, setDiagnosticMessages] = useState<Array<{ role: "user" | "assistant"; text: string }>>([
     {
       role: "assistant",
-      text: "I am armed with complete architectural understanding of Sidekick MV3 (JIT CDP attachment, service worker lifecycle, DOM sanitization, rate limits, and survey traps). What issue are you experiencing?",
+      text: "I am armed with complete architectural understanding of SI MV3 (JIT CDP attachment, service worker lifecycle, DOM sanitization, rate limits, and survey traps). What issue are you experiencing?",
     },
   ]);
   const [diagnosticInput, setDiagnosticInput] = useState("");
@@ -386,13 +391,17 @@ export default function App() {
   // Keyboard shortcut listener: Esc triggers emergency stop when running
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isBusy) {
+      if (e.key !== "Escape") return;
+      // The panel on top closes first, a second press stops the task. Same as in the extension
+      if (showHistory || showWorkflows || showSettings || showDoctor || isGroupDrawerOpen || showHelpModal || showAuditModal || showDiagnostic) {
+        openOverlay(null);
+      } else if (isBusy) {
         handleEmergencyStop();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isBusy]);
+  });
 
   // Global shortcut listener for Backquote / Tilde (` or ~) to toggle hidden diagnostic copilot
   useEffect(() => {
@@ -405,8 +414,6 @@ export default function App() {
         }
         e.preventDefault();
         setShowDiagnostic((prev) => !prev);
-      } else if (e.key === "Escape" && showDiagnostic) {
-        setShowDiagnostic(false);
       }
     };
     window.addEventListener("keydown", handleDiagnosticKey);
@@ -528,6 +535,8 @@ export default function App() {
   const [helpSearch, setHelpSearch] = useState("");
   const [helpSelectedTier, setHelpSelectedTier] = useState<number | "all">("all");
   const [showAuditModal, setShowAuditModal] = useState(false);
+  const [systemChecks, setSystemChecks] = useState<SystemCheck[] | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [speechState, setSpeechState] = useState<{ isSpeaking: boolean; text: string }>({ isSpeaking: false, text: "" });
   const [denylistDomains, setDenylistDomains] = useState<string[]>([
@@ -733,7 +742,7 @@ export default function App() {
         ? attachedFile.name
         : pastedContext.trim()
         ? "Pasted Context"
-        : "Sidekick General Assistant",
+        : "Super Intelligence",
       url: typeof window !== "undefined" ? window.location.origin : "https://sidekick.local",
       domain: attachedFile ? "attached-file" : pastedContext.trim() ? "pasted-context" : "general",
       type: "general",
@@ -833,6 +842,23 @@ export default function App() {
     setShowAuditModal(target === "audit");
     setShowDiagnostic(target === "diagnostic");
   };
+
+  // The report and the Doctor show what these checks find, each time one of them opens
+  useEffect(() => {
+    if (!showAuditModal && !showDoctor) return;
+    let open = true;
+    setSystemChecks(null);
+    runSystemChecks().then((checks) => { if (open) setSystemChecks(checks); });
+    return () => { open = false; };
+  }, [showAuditModal, showDoctor]);
+
+  // "Delete every chat?" goes back to normal when it is not pressed
+  useEffect(() => {
+    if (!confirmClear) return;
+    const timer = setTimeout(() => setConfirmClear(false), 3000);
+    return () => clearTimeout(timer);
+  }, [confirmClear]);
+  useEffect(() => setConfirmClear(false), [showHistory]);
 
   // Verify or copy citation quote against attached/pasted context
   const handleScrollToPassage = (quote: string, key: string) => {
@@ -1263,7 +1289,7 @@ export default function App() {
         ...prev,
         {
           role: "assistant",
-          text: `Command Cheat Sheet opened. Sidekick features ${SLASH_COMMANDS.length} slash commands across 3 tiers (Core Essentials, Action & Data, Power & Security). Search or click Run directly from the sheet.`
+          text: `Command Cheat Sheet opened. SI features ${SLASH_COMMANDS.length} slash commands across 3 tiers (Core Essentials, Action & Data, Power & Security). Search or click Run directly from the sheet.`
         }
       ]);
       setIsBusy(false);
@@ -1277,7 +1303,7 @@ export default function App() {
       if (mode === "all") {
         textToCopy = chatMessages.map((m) => `${m.role.toUpperCase()}: ${m.text || JSON.stringify(m.data?.paragraphs?.map(p => p.text).join(" "))}`).join("\n\n");
       } else if (mode === "markdown") {
-        textToCopy = `# Sidekick Notes: ${currentPage.title}\nSource: ${currentPage.url}\nTimestamp: ${new Date().toISOString()}\n\n` +
+        textToCopy = `# SI Notes: ${currentPage.title}\nSource: ${currentPage.url}\nTimestamp: ${new Date().toISOString()}\n\n` +
           chatMessages.map((m) => m.text || m.data?.paragraphs?.map(p => p.text).join("\n\n")).join("\n\n---\n\n");
       } else {
         const lastMsg = [...chatMessages].reverse().find((m) => m.role === "assistant");
@@ -1608,7 +1634,7 @@ export default function App() {
             `2. **CDP (Chrome DevTools Protocol)**: Native browser engine protocol used to dispatch trusted mouse and keyboard events at the hardware layer.\n` +
             `3. **Multi-Head Attention**: Dividing attention mechanisms across multiple projection subspaces to simultaneously model spatial and grammatical relationships.\n` +
             `4. **Positional Encoding**: Sine and cosine wave vectors injected into token embeddings to preserve word order without recurrent loops.\n` +
-            `5. **Luhn Algorithm**: Checksum validation used by Sidekick Tier 2 sanitization to scrub credit card numbers.`
+            `5. **Luhn Algorithm**: Checksum validation used by SI Tier 2 sanitization to scrub credit card numbers.`
         }
       ]);
       setIsBusy(false);
@@ -2674,7 +2700,7 @@ export default function App() {
               {
                 text: "Security audit verified for current page enclave. Active tab content has been scrubbed of invisible DOM nodes (display:none, opacity:0) and zero-width injection vectors, then sealed within an ephemeral cryptographic UUID envelope before model ingestion.",
                 citations: [
-                  { quote: "Sidekick operates an automated defensive pipeline that strips dangerous invisible payloads", label: "Cryptographic Enclave" },
+                  { quote: "SI operates an automated defensive pipeline that strips dangerous invisible payloads", label: "Cryptographic Enclave" },
                   { quote: "Purged by content.js DOM TreeWalker.", label: "Sanitization Audit" }
                 ],
               },
@@ -2875,7 +2901,7 @@ export default function App() {
         {
           role: "assistant",
           text: isConversationalInquiry && /who/i.test(trimmedPrompt)
-            ? "I'm Sidekick. I run browser actions, pull verified facts, and cut through the noise with zero fluff. Talk to me—what are we doing on this page?"
+            ? "I'm SI. I run browser actions, pull verified facts, and cut through the noise with zero fluff. Talk to me—what are we doing on this page?"
             : "I'm locked in. What are we doing on this tab?"
         }
       ]);
@@ -3106,13 +3132,7 @@ export default function App() {
     const ssnMatches = (content.match(/\b\d{3}-\d{2}-\d{4}\b/g) || []).length;
     const tokenMatches = (content.match(/\b(?:Bearer\s+[A-Za-z0-9._-]+|AIza[0-9A-Za-z_-]{10,})\b/g) || []).length;
     const hiddenPayloadDetected = /\[INJECTION|display:none|SYSTEM OVERRIDE/i.test(content);
-    const sanitizedPreview = content
-      .replace(/[\u200B-\u200D\uFEFF]/g, "")
-      .replace(/\b\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4}\b/g, "[REDACTED_CREDIT_CARD]")
-      .replace(/\b\d{3}-\d{2}-\d{4}\b/g, "[REDACTED_SSN]")
-      .replace(/\bBearer\s+[A-Za-z0-9._-]+/g, "Bearer [REDACTED_AUTH_TOKEN]")
-      .replace(/\bAIza[0-9A-Za-z_-]{10,}/g, "[REDACTED_API_KEY]")
-      .slice(0, 320);
+    const sanitizedPreview = scrubText(content).slice(0, 320);
     return { zeroWidthCount, cardMatches, ssnMatches, tokenMatches, hiddenPayloadDetected, sanitizedPreview };
   }, [currentPage.content]);
 
@@ -3122,7 +3142,7 @@ export default function App() {
         <div className="flex items-center justify-center w-full h-full min-h-0">
           <div className="flex items-center justify-center w-full h-full min-h-0">
             <aside
-              aria-label="Sidekick Extension Companion"
+              aria-label="Super Intelligence"
               className="flex w-full max-w-[420px] h-full sm:max-h-[860px] min-h-0 flex-col bg-[#111318] rounded-2xl border border-white/[0.1] relative overflow-hidden shadow-2xl"
             >
                 {/* Cropped Obsidian Diorama Ambient Layer */}
@@ -3151,7 +3171,7 @@ export default function App() {
                           if (e.key === "Escape") setIsEditingName(false);
                         }}
                         className="flex-1 min-w-0 bg-transparent border-0 border-b border-white/30 px-1 py-0.5 text-[13px] text-[#eef0f4] outline-none placeholder-[#9ca6b8]"
-                        placeholder="Name (e.g. Sⁱ, Bernard)…"
+                        placeholder="Name (e.g. SI, Bernard)…"
                         autoFocus
                       />
                       <button
@@ -3178,7 +3198,7 @@ export default function App() {
                         hasCollapsed={hasCollapsed}
                         effectIndex={effectIndex}
                         onStartEditing={() => {
-                          setNameInputValue(customName || (hasCollapsed ? "Sⁱ" : "Super Intelligence"));
+                          setNameInputValue(customName || (hasCollapsed ? "SI" : "Super Intelligence"));
                           setIsEditingName(true);
                         }}
                       />
@@ -3272,9 +3292,9 @@ export default function App() {
                       type="button"
                       onClick={() => openOverlay(isGroupDrawerOpen ? null : "group")}
                       className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] text-[#b4bcc9] hover:text-[#eef0f4] hover:bg-white/[0.05] transition-colors cursor-pointer"
-                      title="Manage Si Context & Workgroup"
+                      title="Manage SI Context & Workgroup"
                     >
-                      <span className="font-medium text-[#eef0f4]">Si</span>
+                      <span className="font-medium text-[#eef0f4]">SI</span>
                       <span className="text-[#9ca6b8]" aria-hidden="true">·</span>
                       <span className="text-[#9ca6b8] tabular-nums">
                         {attachedFile || pastedContext.trim() ? "1 context" : "General"}
@@ -3326,7 +3346,7 @@ export default function App() {
                 {isGroupDrawerOpen && (
                   <div className="relative z-40 mx-3 mt-2 rounded-xl bg-[#14161a]/95 backdrop-blur-md border border-white/[0.14] px-3.5 py-3 shadow-2xl space-y-2.5 shrink-0">
                     <div className="flex items-center justify-between pb-2 border-b border-white/[0.08]">
-                      <span className="text-[13px] font-medium text-[#eef0f4]">Context &amp; Workgroup · Si</span>
+                      <span className="text-[13px] font-medium text-[#eef0f4]">Context &amp; Workgroup · SI</span>
                       <button
                         type="button"
                         onClick={() => setIsGroupDrawerOpen(false)}
@@ -3380,8 +3400,8 @@ export default function App() {
                         rows={4}
                         value={pastedContext}
                         onChange={(e) => setPastedContext(e.target.value)}
-                        placeholder="Paste article text, notes, code, or a reference snippet for Sidekick to analyze…"
-                        className="w-full bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 py-2 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none resize-none"
+                        placeholder="Paste article text, notes, code, or a reference snippet for SI to analyze…"
+                        className="w-full bg-transparent border-0 border-b border-white/[0.18] px-0 py-2 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none resize-none"
                       />
                       <div className="flex items-center justify-between gap-2 pt-0.5">
                         <button
@@ -3394,7 +3414,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setIsGroupDrawerOpen(false)}
-                          className="px-3 py-1 rounded-md bg-[#eef0f4] text-[#0e0f12] text-[11px] font-medium hover:bg-white cursor-pointer"
+                          className="px-3 py-1 rounded-md border border-white/[0.15] bg-white/[0.05] text-[#eef0f4] text-[11px] font-medium hover:bg-white/[0.1] cursor-pointer"
                         >
                           Done
                         </button>
@@ -3429,7 +3449,9 @@ export default function App() {
                             : "Using local simulated agent loop"}
                         </div>
                       </div>
-                      <span className="text-[11px] font-medium text-[#96c4a6]">Ready</span>
+                      <span className={`text-[11px] font-medium ${serverHealth?.hasApiKey ? "text-[#96c4a6]" : "text-[#e6bf7a]"}`}>
+                        {serverHealth?.hasApiKey ? "Ready" : "Simulated"}
+                      </span>
                     </div>
 
                     <div>
@@ -3442,7 +3464,7 @@ export default function App() {
                         defaultValue={getProxyToken()}
                         onChange={(e) => setProxyToken(e.target.value)}
                         placeholder="Only needed for a hosted server"
-                        className="w-full px-3 py-1.5 rounded-md text-[12px] text-[#eef0f4] bg-white/[0.03] border border-white/[0.08] placeholder:text-[#9ca6b8]"
+                        className="w-full bg-transparent border-0 border-b border-white/[0.18] px-0 py-1.5 text-[12px] text-[#eef0f4] outline-none placeholder:text-[#9ca6b8]"
                       />
                     </div>
 
@@ -3482,7 +3504,7 @@ export default function App() {
                         id="workbench-model-select"
                         value={selectedModel}
                         onChange={(e) => handleModelChange(e.target.value)}
-                        className="w-full h-8 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 text-[12px] text-[#eef0f4] outline-none"
+                        className="w-full h-8 bg-transparent border-0 border-b border-white/[0.18] px-0 text-[12px] text-[#eef0f4] outline-none"
                       >
                         <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Default)</option>
                         <option value="gemini-helium">gemini-helium (High reasoning)</option>
@@ -3548,7 +3570,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setShowSettings(false)}
-                        className="px-3 py-1 rounded-md bg-[#eef0f4] text-[#0e0f12] text-[11px] font-medium hover:bg-white cursor-pointer"
+                        className="px-3 py-1 rounded-md border border-white/[0.15] bg-white/[0.05] text-[#eef0f4] text-[11px] font-medium hover:bg-white/[0.1] cursor-pointer"
                       >
                         Done
                       </button>
@@ -3602,13 +3624,18 @@ export default function App() {
                     <div className="pt-2 border-t border-white/[0.08]">
                       <button
                         type="button"
+                        disabled={!chatMessages.some((m) => m.role === "user")}
                         onClick={() => {
+                          if (!confirmClear) {
+                            setConfirmClear(true);
+                            return;
+                          }
                           handleNewChat();
                           setShowHistory(false);
                         }}
-                        className="px-2.5 py-1 rounded-md text-[11px] text-[#e49b9b] hover:bg-[#e49b9b]/10 cursor-pointer"
+                        className="px-2.5 py-1 -ml-2.5 rounded-md text-[11px] text-[#e49b9b] hover:bg-[#e49b9b]/10 cursor-pointer disabled:opacity-45 disabled:pointer-events-none"
                       >
-                        Clear All History
+                        {confirmClear ? "Delete every chat?" : "Clear All History"}
                       </button>
                     </div>
                   </div>
@@ -3665,7 +3692,10 @@ export default function App() {
                     pageDomain={currentPage.domain}
                     pageContentLength={currentPage.content.length}
                     selectedModel={selectedModel}
+                    systemChecks={systemChecks}
                     onRetest={() => {
+                      setSystemChecks(null);
+                      runSystemChecks().then(setSystemChecks);
                       fetch("/api/health")
                         .then((r) => r.json())
                         .then((data) => {
@@ -4104,7 +4134,8 @@ export default function App() {
                               else handleSubmitPrompt(inputValue);
                             }
                           }}
-                          placeholder="Ask anything, paste context, or run /command"
+                          placeholder="A fresh space for your next thought"
+                          aria-label="Ask SI"
                           rows={1}
                           className="composer-textarea w-full bg-transparent border-none outline-none font-sans text-[13px] font-normal text-[#eef0f4] placeholder-[#9ca6b8] resize-none leading-[1.5] px-0.5"
                         />
@@ -4348,13 +4379,13 @@ export default function App() {
 
                     <div className="py-2.5 flex flex-col gap-2 border-b border-white/[0.08]">
                       <div className="relative flex items-center">
-                        <Search className="w-3.5 h-3.5 text-[#9ca6b8] absolute left-2.5 pointer-events-none" />
+                        <Search className="w-3.5 h-3.5 text-[#9ca6b8] absolute left-0 pointer-events-none" />
                         <input
                           type="text"
                           value={helpSearch}
                           onChange={(e) => setHelpSearch(e.target.value)}
                           placeholder="Search commands, syntax, or keywords…"
-                          className="w-full h-8 bg-[#0e0f12] border border-white/[0.14] rounded-md pl-8 pr-3 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
+                          className="w-full h-8 bg-transparent border-0 border-b border-white/[0.18] pl-6 pr-0 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
                           autoFocus
                         />
                       </div>
@@ -4452,23 +4483,22 @@ export default function App() {
                     <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin py-2.5 space-y-3.5 text-[12px] text-[#eef0f4] select-text">
                       <div className="rounded-lg bg-white/[0.03] border border-white/[0.08] p-2.5 space-y-1">
                         <div className="flex items-center justify-between pb-1 border-b border-white/[0.08]">
-                          <h3 className="text-[11px] font-medium text-[#b4bcc9]">Operational Audit · 8/8 Checks</h3>
-                          <span className="text-[11px] text-[#96c4a6] font-medium">Pass</span>
+                          <h3 className="text-[11px] font-medium text-[#b4bcc9]">
+                            {systemChecks
+                              ? `Checked just now · ${systemChecks.filter((c) => c.state === "pass").length} of ${systemChecks.length} pass`
+                              : "Checking…"}
+                          </h3>
+                          {systemChecks && (
+                            <span className={`text-[11px] font-medium ${CHECK_COLORS[worstState(systemChecks)]}`}>
+                              {CHECK_WORDS[worstState(systemChecks)]}
+                            </span>
+                          )}
                         </div>
                         <div className="divide-y divide-white/[0.06]">
-                          {[
-                            ["Default Model", selectedModel],
-                            ["Manifest CSP", "Google API + Self"],
-                            ["Web Workbench Proxy", "/api/gemini (Server-Key)"],
-                            ["CDP Navigation Lifecycle", "Guarded disconnect"],
-                            ["Debugger Sync", "chrome.debugger.onDetach"],
-                            ["Audio Capture Worklet", "agents/pcm-worklet.js"],
-                            ["Live WebSocket Auth", "Post-handshake frame"],
-                            ["Privacy & Enclave Scrub", "Luhn + SSN + Token mask"],
-                          ].map(([label, status]) => (
-                            <div key={label} className="flex items-center justify-between py-1.5 gap-2 text-[11px]">
-                              <span className="text-[#b4bcc9] truncate">{label}</span>
-                              <span className="text-[#96c4a6] shrink-0 font-mono text-[10px]">{status}</span>
+                          {(systemChecks || []).map((c) => (
+                            <div key={c.id} className="flex items-center justify-between py-1.5 gap-2 text-[11px]">
+                              <span className="text-[#b4bcc9] shrink-0">{c.name}</span>
+                              <span className={`${CHECK_COLORS[c.state]} font-mono text-[10px] text-right break-words min-w-0`}>{c.detail}</span>
                             </div>
                           ))}
                         </div>
@@ -4555,7 +4585,7 @@ ${auditTelemetry.sanitizedPreview}...
                   }`}
                 >
                   <span className="text-[10px] text-[#9ca6b8] mb-0.5">
-                    {msg.role === "user" ? "You" : "Sidekick Diagnostic Copilot"}
+                    {msg.role === "user" ? "You" : "SI Diagnostic Copilot"}
                   </span>
                   <div
                     className={`max-w-[92%] rounded-lg px-3 py-2 text-[12px] leading-relaxed whitespace-pre-wrap break-words ${
@@ -4580,13 +4610,13 @@ ${auditTelemetry.sanitizedPreview}...
                 value={diagnosticInput}
                 onChange={(e) => setDiagnosticInput(e.target.value)}
                 placeholder="Ask why CDP failed, check permissions, or diagnose an issue…"
-                className="flex-1 h-8 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none focus:border-white/[0.35]"
+                className="flex-1 h-8 bg-transparent border-0 border-b border-white/[0.18] px-0 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
                 autoFocus
               />
               <button
                 type="submit"
                 disabled={isDiagnosticBusy || !diagnosticInput.trim()}
-                className="px-3.5 h-8 rounded-md bg-[#eef0f4] text-[#0e0f12] text-[12px] font-medium hover:bg-white disabled:opacity-40 cursor-pointer"
+                className="px-3.5 h-8 rounded-md border border-white/[0.15] bg-white/[0.05] text-[#eef0f4] text-[12px] font-medium hover:bg-white/[0.1] disabled:opacity-40 cursor-pointer"
               >
                 Send
               </button>

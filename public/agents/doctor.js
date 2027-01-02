@@ -114,7 +114,9 @@
           status: CHECK_STATUS.FAIL,
           valid: false,
           category: "MISSING_KEY",
-          message: "No Gemini API key is configured in Sidekick settings.",
+          message: "No Gemini API key is configured in SI settings.",
+          shortMessage: "No Gemini API key yet.",
+          shortAction: "Add key",
           actionText: "Configure API Key",
           actionId: "OPEN_SETTINGS_KEY"
         };
@@ -317,6 +319,7 @@
           eligible: false,
           category: "NO_ACTIVE_TAB",
           message: "No active browser tab found to inspect or automate.",
+          shortAction: "Open a page",
           actionText: "Open Test Webpage",
           actionId: "OPEN_TEST_PAGE",
           suggestedUrl: "https://en.wikipedia.org/wiki/Artificial_intelligence"
@@ -335,6 +338,8 @@
           category: "PDF_VIEWER_UNSUPPORTED",
           currentUrl: tab.url,
           message: "Chrome's built-in PDF viewer cannot be automated by extensions.",
+          shortMessage: "Chrome's PDF viewer cannot be automated.",
+          shortAction: "Open a page",
           actionText: "Open Test Webpage (Wikipedia)",
           actionId: "OPEN_TEST_PAGE",
           suggestedUrl: "https://en.wikipedia.org/wiki/Artificial_intelligence"
@@ -362,6 +367,8 @@
             category: "RESTRICTED_BROWSER_PAGE",
             currentUrl: tab.url,
             message: specificHint,
+            shortMessage: /newtab|about:blank/.test(urlLower) ? "New tab. Open a website to begin." : "Chrome does not allow SI on this page.",
+            shortAction: "Open a page",
             actionText: "Open Test Webpage (Wikipedia)",
             actionId: "OPEN_TEST_PAGE",
             suggestedUrl: "https://en.wikipedia.org/wiki/Artificial_intelligence"
@@ -379,6 +386,8 @@
           category: "CHROME_WEBSTORE_RESTRICTED",
           currentUrl: tab.url,
           message: "Google Chrome strictly prohibits extension debugging and automation on the Chrome Web Store.",
+          shortMessage: "Chrome does not allow SI on the Web Store.",
+          shortAction: "Open a page",
           actionText: "Open Test Webpage",
           actionId: "OPEN_TEST_PAGE",
           suggestedUrl: "https://en.wikipedia.org/wiki/Artificial_intelligence"
@@ -403,6 +412,8 @@
             category: "SENSITIVE_FINANCIAL_DENYLIST",
             currentUrl: tab.url,
             message: `Automation is strictly prohibited on sensitive domain (${denied}) to protect credentials and funds.`,
+            shortMessage: `SI does not act on ${denied}, to keep it safe.`,
+            shortAction: "Open a page",
             actionText: "Switch to Benign Tab",
             actionId: "OPEN_TEST_PAGE",
             suggestedUrl: "https://en.wikipedia.org/wiki/Artificial_intelligence"

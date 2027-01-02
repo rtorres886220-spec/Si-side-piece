@@ -1,11 +1,11 @@
 
 tabs: opens true, Escape closes it true, wider than the panel: []
-   + Add Current Tab [addActiveTabBtn]: ok (Added active tab to Si)
-   Bind / Create Workgroup [createBindGroupBtn]: ok (Si group bound and active)
+   + Add Current Tab [addActiveTabBtn]: ok (Added active tab to SI)
+   Bind / Create Workgroup [createBindGroupBtn]: ok (SI group bound and active)
    Unbind Group [unbindGroupBtn]: ok (Group unbound and isolation turned off)
 
 history: opens true, Escape closes it true, wider than the panel: []
-   what is this page? • Jan 2, 05:11 AM · 2 [#historyDrawer-1]: ok
+   what is this page? • Jan 2, 08:17 AM · 2 [#historyDrawer-1]: ok
    × [#historyDrawer-2]: ok
 
 settings: opens true, Escape closes it true, wider than the panel: []

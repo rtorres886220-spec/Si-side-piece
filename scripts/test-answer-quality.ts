@@ -182,6 +182,6 @@ test("the agent is told what was said before", async () => {
   await s.send({ type: "START_AGENT_LOOP", prompt: "click the second one", history: [{ role: "assistant", text: "1. Notebook 14  2. Notebook 16" }] });
   for (const end = Date.now() + 8000; Date.now() < end && s.calls.length === 0;) await new Promise((r) => setTimeout(r, 50));
   s.send({ type: "STOP_AGENT_LOOP" });
-  assert.match(sent(s.calls[0]), /Sidekick: 1\. Notebook 14 {2}2\. Notebook 16/);
+  assert.match(sent(s.calls[0]), /SI: 1\. Notebook 14 {2}2\. Notebook 16/);
   assert.match(sent(s.calls[0]), /Returns are accepted within 45 days/);
 });

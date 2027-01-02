@@ -8,7 +8,7 @@ async function ask() {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     stream.getTracks().forEach((t) => t.stop());
     title.textContent = "The microphone is ready";
-    text.textContent = "You can close this tab and press the microphone button in Sidekick.";
+    text.textContent = "You can close this tab and press the microphone button in SI.";
     button.hidden = true;
     chrome.runtime.sendMessage({ type: "MIC_ALLOWED" }).catch(() => {});
     setTimeout(() => window.close(), 1800);

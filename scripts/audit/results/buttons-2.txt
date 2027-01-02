@@ -1,25 +1,25 @@
 history shows: [
-  'second chat question • Jan 2, 05:11 AM · 2 msgs ×',
-  'first chat question Jan 2, 05:11 AM · 2 msgs ×'
+  'second chat question • Jan 2, 08:17 AM · 2 msgs ×',
+  'first chat question Jan 2, 08:17 AM · 2 msgs ×'
 ]
 opening the older chat shows: [
-  ' first chat question ',
+  'first chat question',
   'Reply to "first chat question". Title seen: Garden tools sho'
 ]
 follow-up sends earlier turns: true
 settings kept after reload: { model: 'gemini-helium', web: true, key: true }
 model used after the change: gemini-helium
 saving a wrong key: Settings verified and updated successfully | stored: not-a-key
-attach notes.txt (0 KB): Attached notes.txt; calls 1 (attachment, 2 KB text, 0 KB image); reply Plain reply for attachment.; 574 ms
+attach notes.txt (0 KB): Attached notes.txt; calls 1 (attachment, 2 KB text, 0 KB image); reply Plain reply for attachment.; 577 ms
 attach data.csv (0 KB): Attached data.csv; calls 1 (attachment, 2 KB text, 0 KB image); reply Plain reply for attachment.; 555 ms
-attach page.html (0 KB): Attached page.html; calls 1 (attachment, 2 KB text, 0 KB image); reply Plain reply for attachment.; 559 ms
-attach empty.txt (0 KB): Attached empty.txt; calls 1 (attachment, 2 KB text, 0 KB image); reply Plain reply for attachment.; 555 ms
-attach big.txt (12695 KB): Document "big.txt" exceeds the 10 MB local parser limit.; calls 1 (answer, 6 KB text, 0 KB image); reply Reply to "what does the file say?". Title seen: Garden tools shop. Price seen: none.; 555 ms
-attach fake.pdf (0 KB): File does not appear to be a valid PDF.; calls 1 (answer, 6 KB text, 0 KB image); reply Reply to "what does the file say?". Title seen: Garden tools shop. Price seen: none.; 559 ms
-attach pic.png (0 KB): Attached pic.png; calls 1 (attachment, 3 KB text, 0 KB image); reply Plain reply for attachment.; 557 ms
-attach virus.exe (0 KB): Unsupported file type "virus.exe". Supported: PDF, DOCX, CSV, TSV, JSON, TXT, MD, HTML, PNG, JPG, WEBP.; calls 1 (answer, 6 KB text, 0 KB image); reply Reply to "what does the file say?". Title seen: Garden tools shop. Price seen: none.; 556 ms
+attach page.html (0 KB): Attached page.html; calls 1 (attachment, 2 KB text, 0 KB image); reply Plain reply for attachment.; 556 ms
+attach empty.txt (0 KB): Attached empty.txt; calls 1 (attachment, 2 KB text, 0 KB image); reply Plain reply for attachment.; 556 ms
+attach big.txt (12695 KB): Document "big.txt" exceeds the 10 MB local parser limit.; calls 1 (answer, 6 KB text, 0 KB image); reply Reply to "what does the file say?". Title seen: Garden tools shop. Price seen: none.; 556 ms
+attach fake.pdf (0 KB): File does not appear to be a valid PDF.; calls 1 (answer, 6 KB text, 0 KB image); reply Reply to "what does the file say?". Title seen: Garden tools shop. Price seen: none.; 555 ms
+attach pic.png (0 KB): Attached pic.png; calls 1 (attachment, 3 KB text, 0 KB image); reply Plain reply for attachment.; 558 ms
+attach virus.exe (0 KB): Unsupported file type "virus.exe". Supported: PDF, DOCX, CSV, TSV, JSON, TXT, MD, HTML, PNG, JPG, WEBP.; calls 1 (answer, 6 KB text, 0 KB image); reply Reply to "what does the file say?". Title seen: Garden tools shop. Price seen: none.; 558 ms
 renamed to: Bernard <b>x</b> | toasts: 
 slash menu for /su: [ '/summarize' ]
    Enter picks it:  | A short overview of the page.First point
-diagnostics chat (no server running): dekick MV3 (JIT CDP attachment, service worker lifecycle, DOM sanitization, rate limits, and survey traps). What issue are you experiencing? You why is it broken? Diagnostic Copilot Optional diagnostic server at http://localhost:3000 is offline or unreachable. Normal Sidekick features work directly with your Gemini API key. Send
+diagnostics chat (no server running): anding of SI MV3 (JIT CDP attachment, service worker lifecycle, DOM sanitization, rate limits, and survey traps). What issue are you experiencing? You why is it broken? Diagnostic Copilot Optional diagnostic server at http://localhost:3000 is offline or unreachable. Normal SI features work directly with your Gemini API key. Send
 problems ["panel console: Failed to load resource: net::ERR_CONNECTION_REFUSED","panel console: Failed to load resource: net::ERR_CONNECTION_REFUSED"] []

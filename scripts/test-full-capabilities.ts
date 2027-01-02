@@ -156,7 +156,7 @@ describe("Sidekick v1.2.0 — Diff, Memory, Recipes, Exports & Command Registry"
       { role: "user", text: "Check claim" },
       { role: "assistant", text: "Verified.", citations: [{ url: "https://example.com", title: "Example" }] }
     ], { title: "Demo" });
-    assert.match(md, /# Sidekick Export: Demo/);
+    assert.match(md, /# SI Export: Demo/);
     assert.match(md, /\[Example\]\(https:\/\/example\.com\)/);
   });
 

@@ -243,5 +243,5 @@ test("Phases 0-3: background.js, content.js, server.ts, sidepanel.html structura
   assert.match(server, /SERVER_THINKING_PROFILES/);
 
   assert.match(html, /agents\/pipeline\.bundle\.js/);
-  assert.match(html, /Adaptive/);
+  assert.match(html, /Max on answers[\s\S]*Medium on clicks/); // what THINKING_PROFILES in core.js does
 });

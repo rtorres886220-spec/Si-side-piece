@@ -28,6 +28,7 @@
 
 /* 3. Global Design Tokens */
 :root {
+  color-scheme: dark;
   --bg: #0e0f12;
   --bg-deep: #090a0c;
   --surface: #14161a;
@@ -78,12 +79,18 @@
 }
 
 button:focus-visible,
-select:focus-visible,
 a:focus-visible,
-input:focus-visible,
-textarea:focus-visible {
+input[type="checkbox"]:focus-visible {
   outline: 1.5px solid var(--rim);
   outline-offset: 2px;
+}
+
+/* Fields are a line, as in the extension. The line brightens */
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: rgba(238, 240, 244, 0.55);
 }
 
 .composer-textarea:focus,
@@ -219,7 +226,7 @@ textarea:focus-visible {
 
 .wm-fold {
   display: inline-block;
-  white-space: nowrap;
+  white-space: pre; /* keeps the space between the two words */
   max-width: 140px;
   opacity: 0.92;
   transition: max-width 0.55s cubic-bezier(0.16, 1, 0.3, 1),
@@ -238,16 +245,9 @@ textarea:focus-visible {
   display: inline-block;
   color: var(--ink);
   font-weight: 500;
-  font-size: 13px;
   transition: font-size 0.45s cubic-bezier(0.16, 1, 0.3, 1),
               transform 0.45s cubic-bezier(0.16, 1, 0.3, 1),
               margin-left 0.45s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.wm-collapsed .wm-letter-i {
-  font-size: 10px !important;
-  transform: translateY(-4px) !important;
-  margin-left: 1.5px;
 }
 
 /* ECG flow runs ONLY while active/busy */
