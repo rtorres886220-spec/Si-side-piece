@@ -39,8 +39,7 @@ async function callFlashLite(core: any, prompt: string, systemInstruction: strin
     contents: [{ role: "user", parts: [{ text: prompt }] }],
     systemInstruction: { parts: [{ text: systemInstruction }] },
     generationConfig: {
-      temperature: 0.1,
-      maxOutputTokens: level === "HIGH" ? 6144 : level === "MEDIUM" ? 4096 : 2048,
+      maxOutputTokens: core.outputTokenCap(level),
       thinkingConfig: { thinkingLevel: level },
       ...(useSchema
         ? {
