@@ -2,6 +2,26 @@
 
 Locks not loaded (no DECISIONS.md or DESIGN_SPEC.md in repo).
 
+## UI review (2027-01-02), nothing fixed yet
+
+Packed extension and web app opened in Chromium with a stand-in for Gemini. The review scripts were not kept in the repo; each item names its source.
+
+PROVEN
+- Message box never grows: 28 px tall with 166 px of text (`public/sidepanel.css` `.composer-textarea`; no auto-size code in `public/sidepanel.js`).
+- A one-line question takes 141 px: `white-space: pre-wrap` keeps the template's line breaks (`buildUserRow`, `.user-bubble`).
+- Header Stop button ends at 371 px, so it is cut off in a 360 px panel or narrower.
+- Notice bar cuts its message to 88 of 381 px at panel width 380.
+- Web app: the "8/8 Checks, Pass" list is fixed text, nothing is checked (`src/App.tsx:4455`).
+- Web app: Esc closes none of the six header panels.
+- Settings says clicks use minimal/low thinking. The code uses medium, or high after a failure (`public/agents/core.js:852`).
+- Closing Settings without Save drops changes silently. The isolation switch saves at once.
+- "Clear All History" has no confirmation. Deleting one chat does (`public/sidepanel.js:1887`, `:856`).
+- Stopping before any answer text leaves the question with no note in the chat.
+
+UNPROVEN: look on Windows, Mac and Chromebook, and in Chrome's real docked side panel (tested as a page at panel width).
+BLOCKED: none. FAKE: the key, page and answers used. Locks touched: none.
+Next action: fix the message box and message spacing first.
+
 ## PROVEN
 
 ### Full test of the extension, and the fixes (2027-01-02)
