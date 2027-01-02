@@ -1,4 +1,4 @@
-# STATUS: security fixes (2027-01-01), dead code removal and bug fixes (2027-01-02)
+# STATUS: security fixes (2027-01-01), dead code removal and bug fixes, answer quality (2027-01-02)
 
 Locks not loaded (no DECISIONS.md or DESIGN_SPEC.md in repo).
 
@@ -16,6 +16,21 @@ Reproduce with `npx tsx --test scripts/test-security-gates.ts` (17 tests: runs t
 - Oversized WebSocket frames and malformed upgrade URLs no longer crash the server.
 
 17 test scripts exit 0. eval-flash-lite-live was not run (needs a key). tsc and build clean.
+
+### Answer quality
+Reproduce with `npm run test:answers` (11 tests on the real background worker). Items marked * were also compared in Chromium, old build against new, with a stand-in model server.
+
+- * Questions reach the answer model. Before, the page reader was called with its arguments swapped, crashed every time, and all 15 test questions fell through to the click agent. That agent ran on minimal thinking and was told each question was a step that must change the page.
+- * The model gets the conversation so far, so follow-ups work. Before, every message was sent alone.
+- * One model call per question instead of three, and no debugging bar.
+- * Answers use the model's highest thinking level. Operating pages uses medium, or high after a failure. Both were minimal or medium.
+- The model gets the whole page (up to 100,000 characters). Nothing is cut because the question used other words than the page.
+- The output cap leaves room for thinking (up to 65,536). Temperature is no longer sent: Google has deprecated it for these models.
+- The old answer checker sent 5 of 8 correct sample answers to be rewritten. Now only a quote or figure that is not in the sources triggers a check, and the check keeps correct sums.
+- Cut-off, blocked and empty replies are shown as errors. Before, they could appear as an answer.
+- `/cite`, `/factcheck`, `/explain` and `/verify` now get the page text.
+- The hidden-text firewall, pinned notes and Lab exclusions apply to answers too.
+- Old settings asserted in 4 test files were updated to the new ones. No test was removed.
 
 ### Dead code removal
 - Removed: 3 unused web components, 2 modules only tests used (rate-limit scheduler, telemetry), unused background and content-script messages, the file-upload path nothing could reach, 2 duplicate fallbacks, unused CSS, one screenshot.
@@ -40,13 +55,16 @@ Reproduce with `npm run test:bugs` (14 tests on the real background worker). Ite
 - `npm test` now includes the audit, red-team and regression scripts. All 18 scripts exit 0 when run one by one.
 
 ## UNPROVEN
+- How good real Gemini answers are after this change: `GEMINI_API_KEY=... npm run eval:answers` asks 10 questions and prints the answers.
+- Conversation history through a hosted server with real Gemini (only the request was checked).
+- Very slow answers (over 30 s) in Chrome when a server proxy is used.
 - Cancelling the debugging bar by hand: the cancel event was simulated.
 - Chrome Sync between two real devices.
 - Hosted deployment (Cloud Run / AI Studio) with the token.
 - Live voice after sign-in, against real Gemini.
 
 ## BLOCKED
-- Live Gemini behaviour: no API key here. Run scripts/eval-flash-lite-live.ts where GEMINI_API_KEY is set.
+- Live Gemini behaviour: no API key here. Run `npm run eval:answers` and scripts/eval-flash-lite-live.ts where GEMINI_API_KEY is set.
 
 ## FAKE
 - Test keys and tokens in scripts/ are placeholders.
@@ -59,4 +77,5 @@ Reproduce with `npm run test:bugs` (14 tests on the real background worker). Ite
 None.
 
 ## NEXT ACTION
+Run `npm run eval:answers` with a Gemini key and read the answers.
 Before redeploying a hosted server, set SIDEKICK_PROXY_SECRET and enter it in Settings.

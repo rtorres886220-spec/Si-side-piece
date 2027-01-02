@@ -61,7 +61,7 @@ describe("Sidekick v1.2.0 — Safety, Model Allowlist & URL Validation", () => {
     assert.equal(Core.resolveEffectiveModel("gemini-4-neon", "answer_deep"), "gemini-3.5-flash-lite");
     assert.equal(Core.resolveEffectiveModel("gemini-4-carbon", "critic"), "gemini-3.5-flash-lite");
     assert.equal(Core.resolveEffectiveModel("gemini-helium", "action"), "gemini-helium");
-    assert.equal(Core.getModelThinkingForRole("gemini-helium", "action"), "MINIMAL");
+    assert.equal(Core.getModelThinkingForRole("gemini-helium", "action"), "MEDIUM");
   });
 
   it("blocks localhost, private IPs, and non-http URLs in isSafeHttpUrl", () => {

@@ -362,7 +362,7 @@ test("background.js regression checks: urlLower scope, WAITING_APPROVAL keep-ali
   assert.match(sp, /f\.detectedText/);
   assert.match(sp, /f\.type === "prechecked_opt_in"/);
   assert.match(sp, /step\.status === "complete" \|\| step\.status === "completed"/);
-  assert.match(sp, /\.slice\(0,\s*28000\)/);
+  assert.match(sp, /\.slice\(0,\s*100000\)/);
   assert.match(sp, /keyFingerprint:\s*fp/);
   assert.match(sp, /if \(isAgentActivelyRunning\(\)\)\s*\{\s*stopAgentLoop\(\);/);
 });

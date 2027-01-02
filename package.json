@@ -30,7 +30,9 @@
     "test:security": "npx --yes tsx --test scripts/test-security-gates.ts",
     "test:regressions": "npx --yes tsx --test scripts/test-audit-regressions.ts",
     "test:bugs": "npx --yes tsx --test scripts/test-automation-bugs.ts",
-    "test": "npm run test:security && npm run test:bugs && npm run test:regressions && npm run test:models && npm run test:plan && npm run test:chromebook && npm run test:pipeline && npm run test:capabilities && npm run test:lab && npm run test:doctor && npm run test:apikey && npm run test:grounding && npm run test:benchmark && npm run test:tokens && npm run test:scope && npm run test:audit && npm run test:red-team && npm run test:pack"
+    "test:answers": "npx --yes tsx --test scripts/test-answer-quality.ts",
+    "eval:answers": "NODE_USE_ENV_PROXY=1 tsx scripts/eval-answers-live.ts",
+    "test": "npm run test:answers && npm run test:security && npm run test:bugs && npm run test:regressions && npm run test:models && npm run test:plan && npm run test:chromebook && npm run test:pipeline && npm run test:capabilities && npm run test:lab && npm run test:doctor && npm run test:apikey && npm run test:grounding && npm run test:benchmark && npm run test:tokens && npm run test:scope && npm run test:audit && npm run test:red-team && npm run test:pack"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",

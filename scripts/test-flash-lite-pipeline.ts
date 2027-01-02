@@ -136,12 +136,12 @@ test("Phase 2: wrapUntrustedContent neutralizes delimiter breakout injection att
 });
 
 test("Phase 2: thinking profiles calibrate levels and generous maxOutputTokens", () => {
-  assert.equal(core.getThinkingProfile("router").thinkingLevel, "LOW");
-  assert.equal(core.getThinkingProfile("action").thinkingLevel, "LOW");
-  assert.equal(core.getThinkingProfile("action_recovery").thinkingLevel, "MEDIUM");
-  assert.equal(core.getThinkingProfile("answer").thinkingLevel, "MEDIUM");
+  assert.equal(core.getThinkingProfile("router").thinkingLevel, "MEDIUM");
+  assert.equal(core.getThinkingProfile("action").thinkingLevel, "MEDIUM");
+  assert.equal(core.getThinkingProfile("action_recovery").thinkingLevel, "HIGH");
+  assert.equal(core.getThinkingProfile("answer").thinkingLevel, "HIGH");
   assert.equal(core.getThinkingProfile("answer_deep").thinkingLevel, "HIGH");
-  assert.equal(core.getThinkingProfile("critic").thinkingLevel, "MEDIUM");
+  assert.equal(core.getThinkingProfile("critic").thinkingLevel, "HIGH");
   for (const role of Object.keys(core.THINKING_PROFILES)) {
     const p = core.getThinkingProfile(role);
     assert.ok(p.maxOutputTokens >= 2048, `${role} maxOutputTokens must leave headroom for thinking`);

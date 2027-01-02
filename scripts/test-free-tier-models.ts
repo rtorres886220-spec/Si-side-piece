@@ -72,15 +72,15 @@ test('gemini-flash-latest alias is blocked until verified by live probe', () => 
 
 test('role-to-thinking mapping enforces max on answers and adaptive on clicks', () => {
   assert.equal(resolveThinkingLevelForRole('gemini-3.5-flash-lite', 'answer'), 'high');
-  assert.equal(resolveThinkingLevelForRole('gemini-3.5-flash-lite', 'action_route'), 'minimal');
+  assert.equal(resolveThinkingLevelForRole('gemini-3.5-flash-lite', 'action_route'), 'medium');
 
   assert.equal(resolveThinkingLevelForRole('gemini-helium', 'answer'), 'xhigh');
   assert.equal(resolveThinkingLevelForRole('gemini-helium', 'plan'), 'xhigh');
-  assert.equal(resolveThinkingLevelForRole('gemini-helium', 'action_route'), 'minimal');
+  assert.equal(resolveThinkingLevelForRole('gemini-helium', 'action_route'), 'medium');
 
   assert.equal(resolveThinkingLevelForRole('gemini-4-hydrogen', 'answer'), 'xhigh');
   assert.equal(resolveThinkingLevelForRole('gemini-4-hydrogen', 'critic'), 'xhigh');
-  assert.equal(resolveThinkingLevelForRole('gemini-4-hydrogen', 'action_route'), 'low');
+  assert.equal(resolveThinkingLevelForRole('gemini-4-hydrogen', 'action_route'), 'medium');
 
   // Live API caps at HIGH (XHIGH closes WS 1007)
   assert.equal(resolveThinkingLevelForRole('gemini-4-live', 'live'), 'high');
@@ -131,7 +131,7 @@ test('parameter sanitizer strips forbidden params and clamps unsupported levels'
     'answer',
     'generateContent'
   );
-  assert.equal(lite.temperature, 0.1);
+  assert.equal(lite.temperature, undefined);
   assert.deepEqual(lite.thinkingConfig, { thinkingLevel: 'HIGH' });
 
   assert.equal(clampThinkingLevelForModel('gemini-4-live', 'xhigh'), 'high');
@@ -197,12 +197,12 @@ test('extension core.js exports parity helpers, keeps baseline THINKING_PROFILES
   fn(mod, mod.exports);
   const Core = mod.exports;
 
-  assert.equal(Core.getThinkingProfile('router').thinkingLevel, 'LOW');
-  assert.equal(Core.getThinkingProfile('answer').thinkingLevel, 'MEDIUM');
+  assert.equal(Core.getThinkingProfile('router').thinkingLevel, 'MEDIUM');
+  assert.equal(Core.getThinkingProfile('answer').thinkingLevel, 'HIGH');
   assert.equal(Core.getModelThinkingForRole('gemini-helium', 'answer'), 'XHIGH');
-  assert.equal(Core.getModelThinkingForRole('gemini-helium', 'action'), 'MINIMAL');
+  assert.equal(Core.getModelThinkingForRole('gemini-helium', 'action'), 'MEDIUM');
   assert.equal(Core.getModelThinkingForRole('gemini-4-hydrogen', 'answer'), 'XHIGH');
-  assert.equal(Core.getModelThinkingForRole('gemini-4-hydrogen', 'action'), 'LOW');
+  assert.equal(Core.getModelThinkingForRole('gemini-4-hydrogen', 'action'), 'MEDIUM');
   assert.equal(Core.resolveEffectiveModel('gemini-helium', 'action'), 'gemini-helium');
   assert.equal(Core.resolveEffectiveModel('gemini-4-hydrogen', 'action'), 'gemini-4-hydrogen');
   assert.equal(Core.resolveEffectiveModel('gemini-flash-latest', 'answer'), 'gemini-flash-latest');
@@ -210,7 +210,7 @@ test('extension core.js exports parity helpers, keeps baseline THINKING_PROFILES
   assert.equal(Core.sanitizeModelThinkingLevel('gemini-3.5-flash-lite', 'XHIGH'), 'HIGH');
   assert.equal(Core.supportsModelTemperature('gemini-helium'), false);
   assert.equal(Core.supportsModelTemperature('gemini-4-hydrogen'), false);
-  assert.equal(Core.supportsModelTemperature('gemini-3.5-flash-lite'), true);
+  assert.equal(Core.supportsModelTemperature('gemini-3.5-flash-lite'), false);
 });
 
 test('server and client integration checks align Interactions API, security guards, and all free-tier modalities', () => {

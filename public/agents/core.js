@@ -781,27 +781,29 @@
   // =========================================================================
 
   const THINKING_PROFILES = {
-    router: { thinkingLevel: "LOW", temperature: 0.0, maxOutputTokens: 2048 },
-    action: { thinkingLevel: "LOW", temperature: 0.1, maxOutputTokens: 2048 },
-    action_recovery: { thinkingLevel: "MEDIUM", temperature: 0.1, maxOutputTokens: 4096 },
-    answer: { thinkingLevel: "MEDIUM", temperature: 0.1, maxOutputTokens: 4096 },
-    answer_deep: { thinkingLevel: "HIGH", temperature: 0.1, maxOutputTokens: 6144 },
-    critic: { thinkingLevel: "MEDIUM", temperature: 0.0, maxOutputTokens: 4096 },
-    transform: { thinkingLevel: "LOW", temperature: 0.5, maxOutputTokens: 4096 },
-    conversational: { thinkingLevel: "LOW", temperature: 0.5, maxOutputTokens: 2048 },
-    summarize: { thinkingLevel: "HIGH", temperature: 0.1, maxOutputTokens: 4096 }
+    router: { thinkingLevel: "MEDIUM", maxOutputTokens: 32768 },
+    action: { thinkingLevel: "MEDIUM", maxOutputTokens: 32768 },
+    action_recovery: { thinkingLevel: "HIGH", maxOutputTokens: 65536 },
+    answer: { thinkingLevel: "HIGH", maxOutputTokens: 65536 },
+    answer_deep: { thinkingLevel: "HIGH", maxOutputTokens: 65536 },
+    critic: { thinkingLevel: "HIGH", maxOutputTokens: 65536 },
+    transform: { thinkingLevel: "HIGH", maxOutputTokens: 65536 },
+    conversational: { thinkingLevel: "HIGH", maxOutputTokens: 65536 },
+    summarize: { thinkingLevel: "HIGH", maxOutputTokens: 65536 }
   };
 
+  // adaptiveThinking is used while operating a page. Google advises medium or high for multi-step
+  // tool use (minimal makes the model stop early), and has deprecated temperature on all of these.
   const MODEL_CAPABILITIES = {
-    "gemini-3.5-flash-lite": { maxThinking: "HIGH", adaptiveThinking: "MINIMAL", supportsTemperature: true, supportsMinimal: true },
-    "gemini-helium": { maxThinking: "XHIGH", adaptiveThinking: "MINIMAL", supportsTemperature: false, supportsMinimal: true },
-    "gemini-4-hydrogen": { maxThinking: "XHIGH", adaptiveThinking: "LOW", supportsTemperature: false, supportsMinimal: false },
-    "gemini-flash-latest": { maxThinking: "HIGH", adaptiveThinking: "LOW", supportsTemperature: false, supportsMinimal: false }
+    "gemini-3.5-flash-lite": { maxThinking: "HIGH", adaptiveThinking: "MEDIUM", supportsTemperature: false, supportsMinimal: true },
+    "gemini-helium": { maxThinking: "XHIGH", adaptiveThinking: "MEDIUM", supportsTemperature: false, supportsMinimal: true },
+    "gemini-4-hydrogen": { maxThinking: "XHIGH", adaptiveThinking: "MEDIUM", supportsTemperature: false, supportsMinimal: false },
+    "gemini-flash-latest": { maxThinking: "HIGH", adaptiveThinking: "MEDIUM", supportsTemperature: false, supportsMinimal: false }
   };
 
   function getModelThinkingForRole(modelId = LOCKED_MODEL, role = "answer") {
     const caps = MODEL_CAPABILITIES[modelId] || MODEL_CAPABILITIES[LOCKED_MODEL];
-    if (role === "action_recovery") return "MEDIUM";
+    if (role === "action_recovery") return "HIGH";
     const isAction = role === "action" || role === "action_route" || role === "router";
     return isAction ? caps.adaptiveThinking : caps.maxThinking;
   }
@@ -819,6 +821,79 @@
   function supportsModelTemperature(modelId = LOCKED_MODEL) {
     const caps = MODEL_CAPABILITIES[modelId];
     return caps ? caps.supportsTemperature : false;
+  }
+
+  /** Thinking tokens count against the output cap, so a small cap cuts the answer off or leaves it empty. */
+  function outputTokenCap(thinkingLevel, requested = 0) {
+    const floor = { MINIMAL: 8192, LOW: 16384, MEDIUM: 32768 }[thinkingLevel] || 65536;
+    return Math.min(65536, Math.max(floor, Number(requested) || 0));
+  }
+
+  // =========================================================================
+  // Chat: telling questions from browser tasks, conversation memory, answer checks
+  // =========================================================================
+
+  const POLITE_PREFIX = /^(?:(?:hey|hi|ok|okay|please|pls|now|then|so|just|sidekick|si|can you|could you|would you|will you|i want you to|i need you to|go ahead and|help me)\b[\s,]*)+/i;
+  const BROWSER_COMMAND = new RegExp("^(?:" + [
+    "(?:double[- ]?|right[- ]?)?click\\b", "tap\\b", "press\\s+(?!releases?\\b|coverage\\b)", "type\\s+(?!of\\b)", "fill\\b", "hover\\b", "drag\\b", "scroll\\b",
+    "open\\s+(?!source\\b|issues?\\b|questions?\\b)", "go\\s*to\\b", "go\\s+(?:back|forward)\\b", "navigate\\b", "visit\\b", "browse\\b", "reload\\b", "refresh\\b",
+    "search\\s+(?:for|google|the\\s+(?:web|internet))\\b", "google\\s+\\S", "(?:sign|log)\\s*(?:in|out|up)\\b", "submit\\b", "buy\\b", "purchase\\b",
+    "add\\b.+\\bto\\s+(?:my\\s+|the\\s+)?(?:cart|basket|bag|wishlist)\\b", "switch\\s+(?:to|tabs?)\\b", "close\\s+(?:this|the|all|my)\\b", "cancel\\s+my\\b", "unsubscribe\\b"
+  ].join("|") + ")", "i");
+
+  /**
+   * True only for a plain command to operate the browser. Everything else goes to the answer model,
+   * which can still hand the request over to the browser agent when it really is a task.
+   */
+  function isBrowserTask(prompt) {
+    return BROWSER_COMMAND.test(String(prompt || "").trim().replace(POLITE_PREFIX, ""));
+  }
+
+  /** Saved chat messages -> alternating Gemini turns that start with the user. */
+  function toModelTurns(history, maxTurns = 16) {
+    const turns = [];
+    for (const m of (Array.isArray(history) ? history : []).slice(-maxTurns)) {
+      const text = String(m?.text || "").trim();
+      if (!text) continue;
+      const role = m.role === "user" ? "user" : "model";
+      const last = turns[turns.length - 1];
+      if (last && last.role === role) last.parts[0].text += `\n\n${text}`;
+      else if (last || role === "user") turns.push({ role, parts: [{ text }] });
+    }
+    // The new question is added as a user turn, so the history has to end with the model.
+    if (turns.length > 0 && turns[turns.length - 1].role === "user") {
+      turns.push({ role: "model", parts: [{ text: "(No reply was given.)" }] });
+    }
+    return turns;
+  }
+
+  function formatConversation(history, maxMessages = 8, maxChars = 1500) {
+    return (Array.isArray(history) ? history : [])
+      .filter((m) => m && String(m.text || "").trim())
+      .slice(-maxMessages)
+      .map((m) => `${m.role === "user" ? "User" : "Sidekick"}: ${String(m.text).trim().slice(0, maxChars)}`)
+      .join("\n");
+  }
+
+  /** Reads a JSON object out of a model reply, tolerating code fences and text around it. */
+  function parseModelJson(rawText) {
+    const raw = String(rawText || "");
+    const start = raw.indexOf("{");
+    const end = raw.lastIndexOf("}");
+    if (start === -1 || end <= start) return null;
+    try {
+      const obj = JSON.parse(raw.slice(start, end + 1));
+      return obj && typeof obj === "object" ? obj : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Numbers of two digits or more in the answer that appear nowhere in the sources. */
+  function findUnsupportedNumbers(answer, sources) {
+    const numbersIn = (t) => (String(t || "").match(/\d[\d,]*(?:\.\d+)?/g) || []).map((n) => n.replace(/,/g, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""));
+    const known = new Set(numbersIn(sources));
+    return [...new Set(numbersIn(answer))].filter((n) => n.length >= 2 && !known.has(n));
   }
 
   function getThinkingProfile(role = "action") {
@@ -1087,7 +1162,7 @@
       const seen = new Set(base.scratchpad || []);
       const next = [...(base.scratchpad || [])];
       for (const note of patch.evidenceNotes) {
-        const clean = String(note || "").trim().slice(0, 220);
+        const clean = String(note || "").trim().slice(0, 600);
         if (clean && !seen.has(clean)) {
           seen.add(clean);
           next.push(clean);
@@ -1503,6 +1578,12 @@
     parseAgentDecision,
     parseStructuredAgentDecision,
     getThinkingProfile,
+    outputTokenCap,
+    isBrowserTask,
+    toModelTurns,
+    formatConversation,
+    parseModelJson,
+    findUnsupportedNumbers,
     createEnclaveNonce,
     wrapUntrustedContent,
     shouldCaptureScreenshot,

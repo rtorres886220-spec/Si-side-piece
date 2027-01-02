@@ -220,12 +220,13 @@ async function startServer() {
   };
 
   const SERVER_THINKING_PROFILES = {
-    conversational: { thinkingLevel: ThinkingLevel.LOW, temperature: 0.5, maxOutputTokens: 2048 },
-    pure_action: { thinkingLevel: ThinkingLevel.LOW, temperature: 0.1, maxOutputTokens: 2048 },
-    informational: { thinkingLevel: ThinkingLevel.MEDIUM, temperature: 0.1, maxOutputTokens: 4096 },
-    informational_deep: { thinkingLevel: ThinkingLevel.HIGH, temperature: 0.1, maxOutputTokens: 6144 },
-    hybrid: { thinkingLevel: ThinkingLevel.MEDIUM, temperature: 0.1, maxOutputTokens: 4096 },
-    off_screen: { thinkingLevel: ThinkingLevel.LOW, temperature: 0.4, maxOutputTokens: 2048 },
+    // Thinking counts against the cap, so a small one cuts answers off
+    conversational: { thinkingLevel: ThinkingLevel.LOW, temperature: 0.5, maxOutputTokens: 65536 },
+    pure_action: { thinkingLevel: ThinkingLevel.LOW, temperature: 0.1, maxOutputTokens: 32768 },
+    informational: { thinkingLevel: ThinkingLevel.MEDIUM, temperature: 0.1, maxOutputTokens: 65536 },
+    informational_deep: { thinkingLevel: ThinkingLevel.HIGH, temperature: 0.1, maxOutputTokens: 65536 },
+    hybrid: { thinkingLevel: ThinkingLevel.MEDIUM, temperature: 0.1, maxOutputTokens: 65536 },
+    off_screen: { thinkingLevel: ThinkingLevel.LOW, temperature: 0.4, maxOutputTokens: 65536 },
   } as const;
 
   const isTransientGeminiError = (err: any): boolean => {
@@ -1549,7 +1550,13 @@ ${GROUNDING_SYSTEM_POLICY}`;
 
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
     if (!prompt) return res.status(400).json({ error: 'Missing prompt string.' });
-    if (prompt.length > 32000) return res.status(400).json({ error: 'Prompt exceeds 32,000 character limit.' });
+    if (prompt.length > 300000) return res.status(400).json({ error: 'Prompt exceeds 300,000 character limit.' });
+    const history = (Array.isArray(req.body?.history) ? req.body.history : []).slice(-20)
+      .map((t: any) => ({
+        type: t?.role === 'model' ? 'model_output' : 'user_input',
+        content: [{ type: 'text', text: (Array.isArray(t?.parts) ? t.parts : []).map((p: any) => String(p?.text || '')).join('\n').slice(0, 130000) }],
+      }))
+      .filter((t: any) => t.content[0].text);
 
     const modelCheck = validateTextModelSelection(req.body?.model, verifiedAliases);
     if (!modelCheck.ok) {
@@ -1588,7 +1595,9 @@ ${GROUNDING_SYSTEM_POLICY}`;
 
       const interactionParams: Record<string, any> = {
         model,
-        input: inputParts.length === 1 ? prompt : inputParts,
+        input: history.length > 0
+          ? [...history, { type: 'user_input', content: inputParts }]
+          : inputParts.length === 1 ? prompt : inputParts,
         store: false,
         stream: true,
       };

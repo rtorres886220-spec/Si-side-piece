@@ -71,7 +71,7 @@ export function loadWorker() {
   // Any chrome API the worker touches at load time but these tests do not care about
   const stub = (): any => new Proxy(function () {}, { get: (_t, k) => (k === "then" ? undefined : stub()), apply: () => Promise.resolve(undefined) });
   const chrome = new Proxy(known, { get: (t, k) => (k in t ? t[k as string] : stub()) });
-  const ctx: any = vm.createContext({ chrome, console: { ...console, debug() {}, log() {}, warn() {} }, setTimeout, clearTimeout, setInterval: (f: any, ms: number) => setInterval(f, ms).unref(), clearInterval, URL, AbortController, AbortSignal, DOMException, TextDecoder, TextEncoder, crypto: globalThis.crypto, fetch: (url: string) => world.fetch(url), performance });
+  const ctx: any = vm.createContext({ chrome, console: { ...console, debug() {}, log() {}, warn() {} }, setTimeout, clearTimeout, setInterval: (f: any, ms: number) => setInterval(f, ms).unref(), clearInterval, URL, AbortController, AbortSignal, DOMException, TextDecoder, TextEncoder, crypto: globalThis.crypto, fetch: (url: string, init?: any) => world.fetch(url, init), performance });
   ctx.self = ctx;
   ctx.globalThis = ctx;
   const load = (f: string) => vm.runInContext(fs.readFileSync(path.resolve("public", f), "utf8"), ctx, { filename: f });
