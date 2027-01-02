@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { X } from "lucide-react";
+import type { SystemCheck } from "../systemChecks";
 
 export type WorkflowTabId = "recipes" | "watchers" | "profile" | "memory" | "diff" | "lab";
 
@@ -640,14 +641,14 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
               value={recipeName}
               onChange={(e) => setRecipeName(e.target.value)}
               placeholder="Recipe name (e.g. Price Audit)"
-              className="w-full h-8 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 py-1 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none focus:border-white/[0.34]"
+              className="w-full h-8 bg-transparent border-0 border-b border-white/[0.18] px-0 py-1 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
             />
             <textarea
               value={recipePrompt}
               onChange={(e) => setRecipePrompt(e.target.value)}
               placeholder="Prompt template with optional {{target}} variable…"
               rows={2}
-              className="w-full min-h-[54px] bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 py-1.5 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none resize-none focus:border-white/[0.34]"
+              className="w-full min-h-[54px] bg-transparent border-0 border-b border-white/[0.18] px-0 py-1.5 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none resize-none"
             />
             <button
               type="button"
@@ -703,7 +704,7 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                                   [r.id]: { ...(prev[r.id] || {}), [v]: e.target.value },
                                 }))
                               }
-                              className="w-full h-7 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
+                              className="w-full h-7 bg-transparent border-0 border-b border-white/[0.18] px-0 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
                             />
                           ))}
                         </div>
@@ -723,14 +724,14 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
               value={watcherLabel}
               onChange={(e) => setWatcherLabel(e.target.value)}
               placeholder="Label (optional)"
-              className="w-full h-8 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
+              className="w-full h-8 bg-transparent border-0 border-b border-white/[0.18] px-0 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
             />
             <input
               type="text"
               value={watcherUrl}
               onChange={(e) => setWatcherUrl(e.target.value)}
               placeholder="https://... (blank uses current tab)"
-              className="w-full h-8 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
+              className="w-full h-8 bg-transparent border-0 border-b border-white/[0.18] px-0 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
             />
             <div className="flex items-center gap-2">
               <input
@@ -740,7 +741,7 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                 value={watcherInterval}
                 onChange={(e) => setWatcherInterval(Number(e.target.value))}
                 aria-label="Check interval in minutes"
-                className="w-20 h-8 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 text-[12px] text-[#eef0f4] outline-none tabular-nums"
+                className="w-20 h-8 bg-transparent border-0 border-b border-white/[0.18] px-0 text-[12px] text-[#eef0f4] outline-none tabular-nums"
               />
               <span className="text-[#9ca6b8] text-[11px]">min</span>
               <button
@@ -818,7 +819,7 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                 value={profile[field]}
                 onChange={(e) => setProfile((prev) => ({ ...prev, [field]: e.target.value }))}
                 placeholder={placeholder}
-                className="w-full h-8 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
+                className="w-full h-8 bg-transparent border-0 border-b border-white/[0.18] px-0 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
               />
             ))}
             <button
@@ -839,7 +840,7 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
               value={memoryQuery}
               onChange={(e) => setMemoryQuery(e.target.value)}
               placeholder="Search past chats & saved recipes…"
-              className="w-full h-8 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2.5 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
+              className="w-full h-8 bg-transparent border-0 border-b border-white/[0.18] px-0 text-[12px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
             />
             <div className="space-y-1.5">
               {memoryResults.length === 0 ? (
@@ -901,7 +902,7 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                     value={macroName}
                     onChange={(e) => setMacroName(e.target.value)}
                     placeholder="Macro name (optional)"
-                    className="flex-1 min-w-0 h-7 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
+                    className="flex-1 min-w-0 h-7 bg-transparent border-0 border-b border-white/[0.18] px-0 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
                   />
                   <button
                     type="button"
@@ -959,7 +960,7 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                                     [m.id]: { ...(prev[m.id] || {}), [p]: e.target.value },
                                   }))
                                 }
-                                className="w-full h-7 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
+                                className="w-full h-7 bg-transparent border-0 border-b border-white/[0.18] px-0 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
                               />
                             ))}
                           </div>
@@ -1130,21 +1131,21 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                   value={evalName}
                   onChange={(e) => setEvalName(e.target.value)}
                   placeholder="Case name"
-                  className="w-full h-7 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
+                  className="w-full h-7 bg-transparent border-0 border-b border-white/[0.18] px-0 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
                 />
                 <textarea
                   value={evalPrompt}
                   onChange={(e) => setEvalPrompt(e.target.value)}
                   placeholder="Prompt to test…"
                   rows={2}
-                  className="w-full min-h-[48px] bg-[#0e0f12] border border-white/[0.14] rounded-md px-2 py-1.5 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none resize-none"
+                  className="w-full min-h-[48px] bg-transparent border-0 border-b border-white/[0.18] px-0 py-1.5 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none resize-none"
                 />
                 <input
                   type="text"
                   value={evalAssert}
                   onChange={(e) => setEvalAssert(e.target.value)}
                   placeholder="Must contain (comma-separated, optional)"
-                  className="w-full h-7 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
+                  className="w-full h-7 bg-transparent border-0 border-b border-white/[0.18] px-0 text-[11px] text-[#eef0f4] placeholder-[#9ca6b8] outline-none"
                 />
                 <div className="flex items-center gap-2">
                   <button
@@ -1270,7 +1271,7 @@ export function WorkflowsDrawer(props: WorkflowsDrawerProps) {
                   value={firewallMode}
                   onChange={(e) => onFirewallModeChange(e.target.value as "quarantine" | "block_approve")}
                   aria-label="Firewall response policy"
-                  className="w-full h-7 bg-[#0e0f12] border border-white/[0.14] rounded-md px-2 text-[11px] text-[#eef0f4] outline-none"
+                  className="w-full h-7 bg-transparent border-0 border-b border-white/[0.18] px-0 text-[11px] text-[#eef0f4] outline-none"
                 >
                   <option value="quarantine">Quarantine &amp; strip</option>
                   <option value="block_approve">Block &amp; require approval</option>
@@ -1326,6 +1327,7 @@ interface DoctorDrawerProps {
   pageDomain: string;
   pageContentLength: number;
   selectedModel: string;
+  systemChecks: SystemCheck[] | null;
   onRetest: () => void;
 }
 
@@ -1335,8 +1337,16 @@ export function DoctorDrawer({
   pageDomain,
   pageContentLength,
   selectedModel,
+  systemChecks,
   onRetest,
 }: DoctorDrawerProps) {
+  const found = (ids: Array<SystemCheck["id"]>) => {
+    const list = (systemChecks || []).filter((c) => ids.includes(c.id));
+    return {
+      ok: list.length > 0 && list.every((c) => c.state === "pass"),
+      detail: systemChecks ? list.map((c) => `${c.name}: ${c.detail}`).join(" · ") : "Checking…",
+    };
+  };
   const checks = [
     {
       name: "Server Proxy",
@@ -1359,20 +1369,19 @@ export function DoctorDrawer({
         selectedModel === "gemini-helium" ||
         selectedModel === "gemini-4-hydrogen" ||
         selectedModel === "gemini-flash-latest",
-      detail: `${selectedModel} · Max answers / adaptive clicks`,
+      detail: `${selectedModel} · Max on answers, medium on clicks`,
     },
     {
-      name: "Security Enclave & Firewall",
-      ok: true,
-      detail: "DOM sanitizer, PII redactor, and taint firewall active",
+      name: "Private Details",
+      ...found(["private", "hidden"]),
     },
     {
       name: "Extension Package",
-      ok: true,
-      detail: "Sidekick v1.3.0 ready (core, docparser, lab, doctor, pipeline, pcm-worklet)",
+      ...found(["manifest", "download"]),
     },
   ];
-  const allOk = checks.every((c) => c.ok);
+  const problems = checks.filter((c) => !c.ok).length;
+  const allOk = problems === 0;
 
   return (
     <div className="relative z-30 mx-3 mb-2 rounded-xl px-3.5 py-3 bg-[#14161a]/95 backdrop-blur-md border border-white/[0.14] shadow-2xl space-y-2.5 shrink-0 font-sans">
@@ -1380,7 +1389,7 @@ export function DoctorDrawer({
         <div className="flex items-center gap-2 text-[13px] font-medium">
           <span className="text-[#eef0f4]">System Doctor</span>
           <span className="text-[#9ca6b8]" aria-hidden="true">·</span>
-          <span className={allOk ? "text-[#96c4a6]" : "text-[#e6bf7a]"}>{allOk ? "Healthy" : "Check"}</span>
+          <span className={allOk ? "text-[#96c4a6]" : "text-[#e6bf7a]"}>{!systemChecks ? "Checking…" : allOk ? "Healthy" : `${problems} ${problems === 1 ? "issue" : "issues"}`}</span>
         </div>
         <button
           type="button"
@@ -1400,7 +1409,7 @@ export function DoctorDrawer({
               <div className="text-[11px] text-[#9ca6b8]">{c.detail}</div>
             </div>
             <span className={`text-[11px] font-medium shrink-0 ${c.ok ? "text-[#96c4a6]" : "text-[#e6bf7a]"}`}>
-              {c.ok ? "OK" : "Warn"}
+              {c.ok ? "Pass" : "Warn"}
             </span>
           </div>
         ))}

@@ -42,6 +42,8 @@ Needs Node 22, `unzip` and Playwright with Chromium (`npm install --no-save play
 | `macro-replay`, `lab` | Macros, test batch, checkpoints, `/paginate` |
 | `limit-questions`, `limit-google`, `google-silent`, `google-errors`, `busy-pages`, `typing-while-busy` | Waiting and failing |
 | `private-details`, `hidden-numbers`, `page-gives-orders`, `risky-clicks` | Privacy and safety |
+| `ui-panel` | the panel's look and small habits: message box, spacing, Stop, drawers, settings, names |
+| `web-app-panels` | the web app's panels: Esc, real checks, clearing chats, names (after `npm run build`) |
 | `accessibility` | axe-core on each screen, keyboard reach, narrow widths |
 | `speed-*` | Timings. Run one at a time. |
 | `server`, `server-and-extension`, `web-app` | The Express server and its web page |

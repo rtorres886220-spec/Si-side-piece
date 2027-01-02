@@ -26,10 +26,10 @@ export interface ManualChapter {
 }
 
 export const MANUAL_META = {
-  title: "Sidekick Beginner's Manual",
+  title: "Super Intelligence Beginner's Manual",
   version: "v1.3.0",
   subtitle:
-    "A plain-English guide to every single button, tool, shortcut, and safety feature in Sidekick — no tech background needed.",
+    "A plain-English guide to every single button, tool, shortcut, and safety feature in SI — no tech background needed.",
 };
 
 export const MANUAL_CHAPTERS: ManualChapter[] = [
@@ -40,9 +40,9 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
     id: "start-here",
     number: "01",
     title: "Start Here (Your First 5 Minutes)",
-    subtitle: "What Sidekick is and how to get comfortable right away.",
+    subtitle: "What SI is and how to get comfortable right away.",
     intro:
-      "Sidekick is a calm helper that sits right beside any webpage you're reading. It can explain confusing text, find exact quotes to back up its answers, pull out lists or tables, click buttons or fill in forms when you ask, and double-check suspicious pages before you get tripped up.",
+      "Super Intelligence (SI for short) is a calm helper that sits right beside any webpage you're reading. It can explain confusing text, find exact quotes to back up its answers, pull out lists or tables, click buttons or fill in forms when you ask, and double-check suspicious pages before you get tripped up.",
     entries: [
       {
         id: "first-launch",
@@ -51,7 +51,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         why: "Keeping the screen uncluttered makes it easier to focus on the webpage you're reading without pop-ups or noisy dashboards fighting for your attention.",
         how: [
           "Open any normal website (like a news article, shopping page, or Wikipedia).",
-          "Click the Sidekick icon in your Chrome toolbar to open the side panel next to the page.",
+          "Click the SI icon in your Chrome toolbar to open the side panel next to the page.",
           "Type a question in plain English in the bottom box and press Enter — or type / to see quick shortcuts.",
         ],
         example: "Summarize this page in 3 simple bullet points",
@@ -61,7 +61,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "connect-key",
         title: "Connecting your free Gemini key",
         badge: "First-time setup",
-        what: "A personal passkey from Google AI Studio (it starts with AIzaSy...) that lets Sidekick think and write replies directly from your own browser.",
+        what: "A personal passkey from Google AI Studio (it starts with AIzaSy...) that lets SI think and write replies directly from your own browser.",
         why: "Your key is stored privately inside your own Chrome browser on your device — never shared with outsiders — so you stay in control.",
         how: [
           "Open Settings (the sliders icon at the top) or use the welcome card the very first time you launch the extension.",
@@ -73,10 +73,10 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
       {
         id: "rename-wordmark",
         title: "Renaming the title at the top",
-        what: "The 'SuperIntelligence' title in the top-left corner can be clicked and renamed to anything you like (for example, 'Si', 'Helper', or your own nickname).",
+        what: "The 'Super Intelligence' title in the top-left corner can be clicked and renamed to anything you like (for example, 'SI', 'Helper', or your own nickname).",
         why: "It makes the side panel feel personal and saves space on narrow screens.",
         how: [
-          "Click the title text in the top-left corner of Sidekick.",
+          "Click the title text in the top-left corner of SI.",
           "Type the name you want and press Enter to save.",
           "Clear the text or hit reset anytime to go back to the default name.",
         ],
@@ -93,7 +93,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
     title: "Buttons Along the Top",
     subtitle: "A quick tour of every icon in the top row.",
     intro:
-      "Every main view in Sidekick starts from the small row of icons across the very top edge. Here is what each one does from left to right.",
+      "Every main view in SI starts from the small row of icons across the very top edge. Here is what each one does from left to right.",
     entries: [
       {
         id: "btn-new-chat",
@@ -132,7 +132,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "btn-settings",
         title: "Settings (sliders icon)",
         what: "The control panel for your key, optional server address, which AI helper you prefer, live web checking, permissions, and syncing.",
-        why: "Lets you tune how Sidekick behaves without digging through Chrome menus.",
+        why: "Lets you tune how SI behaves without digging through Chrome menus.",
         how: [
           "Click the sliders icon at the top.",
           "Adjust any option and click Save (or Done in the preview).",
@@ -141,7 +141,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
       {
         id: "btn-doctor",
         title: "System Doctor (heartbeat line icon)",
-        what: "Runs a quick 5-point checkup on Sidekick — checking your connection, current page, model, safety shields, and extension bundle.",
+        what: "Runs a quick 5-point checkup on SI — checking your connection, current page, model, safety shields, and extension bundle.",
         why: "When something feels stuck or a button won't respond, Doctor tells you what's wrong in plain English and offers one-click fixes.",
         how: [
           "Click the heartbeat line icon at the top.",
@@ -172,8 +172,8 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "btn-audit-download",
         title: "Security Audit (shield) & Download (arrow)",
         badge: "Web preview",
-        what: "The shield opens a report showing what sensitive data Sidekick automatically hides. The download arrow saves the complete Chrome extension ZIP file to your computer.",
-        why: "Lets you double-check privacy safeguards and grab the latest ready-to-install version of Sidekick anytime.",
+        what: "The shield opens a report showing what sensitive data SI automatically hides. The download arrow saves the complete Chrome extension ZIP file to your computer.",
+        why: "Lets you double-check privacy safeguards and grab the latest ready-to-install version of SI anytime.",
         how: [
           "Click the shield icon (or type /audit) to inspect safety redactions.",
           "Click the download arrow to save sidekick-extension.zip.",
@@ -182,10 +182,10 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
       {
         id: "btn-stop-resume",
         title: "Stop · Esc & Resume buttons",
-        what: "Temporary action buttons that only appear when Sidekick is busy working on multi-step tasks or paused waiting for your go-ahead.",
+        what: "Temporary action buttons that only appear when SI is busy working on multi-step tasks or paused waiting for your go-ahead.",
         why: "Keeps you in full control — you can stop anything immediately with one click or the Esc key, and pick right back up with Resume when ready.",
         how: [
-          "Press Esc, on the page or in Sidekick, or click 'Stop · Esc' to halt an active task immediately.",
+          "Press Esc, on the page or in SI, or click 'Stop · Esc' to halt an active task immediately.",
           "From any window, press Alt+Shift+K.",
           "Click 'Resume' if a task paused for your attention and you want it to continue.",
         ],
@@ -201,24 +201,24 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
     id: "tab-group",
     number: "03",
     title: "Your Tab Group & Notice Banners",
-    subtitle: "How Sidekick knows which tabs it is allowed to touch.",
+    subtitle: "How SI knows which tabs it is allowed to touch.",
     intro:
-      "Just under the top icons sits a slim bar labeled 'Si · 1 tab' with '+ New Tab' on the right. This keeps Sidekick focused on the exact tabs you want it working with.",
+      "Just under the top icons sits a slim bar labeled 'SI · 1 tab' with '+ New Tab' on the right. This keeps SI focused on the exact tabs you want it working with.",
     entries: [
       {
         id: "si-group",
-        title: "The 'Si' tab group chip",
-        what: "A small button showing how many browser tabs belong to your active Sidekick group.",
-        why: "It keeps Sidekick organized and stops it from wandering into unrelated personal tabs like email or banking.",
+        title: "The 'SI' tab group chip",
+        what: "A small button showing how many browser tabs belong to your active SI group.",
+        why: "It keeps SI organized and stops it from wandering into unrelated personal tabs like email or banking.",
         how: [
-          "Click the 'Si · X tabs' label to open the Managed Chrome Tab Group drawer.",
+          "Click the 'SI · X tabs' label to open the Managed Chrome Tab Group drawer.",
           "Click '+ Add Current Tab' to include the page you're viewing, or 'Unbind Group' to detach it.",
         ],
       },
       {
         id: "new-group-tab",
         title: "+ New Tab",
-        what: "Opens a fresh blank tab and places it straight inside your Sidekick group.",
+        what: "Opens a fresh blank tab and places it straight inside your SI group.",
         why: "Saves you from dragging tabs around manually when you start a new search or comparison.",
         how: [
           "Click '+ New Tab' on the right side of the tab group bar.",
@@ -227,11 +227,11 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
       {
         id: "strict-isolation",
         title: "Strict Group Isolation switch",
-        what: "A safety lock inside the tab group drawer. When turned on, Sidekick will ONLY control tabs inside the Si group.",
+        what: "A safety lock inside the tab group drawer. When turned on, SI will ONLY control tabs inside the SI group.",
         why: "Great peace of mind if you have private tabs open in the same browser window.",
         how: [
-          "Click the 'Si' chip and toggle 'Strict Group Isolation' on.",
-          "If you switch to a tab outside the group, a warning banner lets you click '+ Add to Si' or 'Switch to Si'.",
+          "Click the 'SI' chip and toggle 'Strict Group Isolation' on.",
+          "If you switch to a tab outside the group, a warning banner lets you click '+ Add to SI' or 'Switch to SI'.",
         ],
       },
       {
@@ -240,7 +240,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         what: "Slim strips that appear only when something needs your attention — like a missing key, a restricted browser page, or a tab outside your group.",
         why: "Explains the exact reason something can't run yet and gives you a one-click button to fix it.",
         how: [
-          "Read the short sentence in the banner and click its action button (such as 'Resolve Issue', 'Doctor', or '+ Add to Si').",
+          "Read the short sentence in the banner and click its action button (such as 'Resolve Issue', 'Doctor', or '+ Add to SI').",
         ],
       },
     ],
@@ -255,16 +255,16 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
     title: "Typing, Voice, Attachments & Reading Bar",
     subtitle: "Everything inside and just above the message box at the bottom.",
     intro:
-      "You can talk to Sidekick however feels most natural: type normally, trigger a shortcut, attach a document or picture, drag a file right onto the box, highlight text on a page, or speak out loud.",
+      "You can talk to SI however feels most natural: type normally, trigger a shortcut, attach a document or picture, drag a file right onto the box, highlight text on a page, or speak out loud.",
     entries: [
       {
         id: "composer-box",
         title: "The message box & send / stop button",
-        what: "The rounded box where you write questions, plus the round arrow button on the right (which turns into a glowing moving line while Sidekick is thinking).",
+        what: "The rounded box where you write questions, plus the round arrow button on the right (which turns into a glowing moving line while SI is thinking).",
         why: "One button handles sending and stopping cleanly without cluttering the bottom bar.",
         how: [
           "Type what you want and press Enter (use Shift + Enter to add a new line).",
-          "Click the round button while it shows the moving line if you want Sidekick to stop right away.",
+          "Click the round button while it shows the moving line if you want SI to stop right away.",
         ],
         example: "Explain the main pricing difference on this page",
       },
@@ -282,10 +282,10 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "attachments",
         title: "Attach file (paperclip icon) & drag-and-drop",
         what: "Lets you add PDFs, Word documents (.docx), spreadsheets (.csv/.tsv), text or Markdown notes, web pages (.html), data files (.json), or images (.png, .jpg, .webp).",
-        why: "Perfect when you want Sidekick to summarize a contract, explain a screenshot, or pull numbers from a spreadsheet without copying and pasting.",
+        why: "Perfect when you want SI to summarize a contract, explain a screenshot, or pull numbers from a spreadsheet without copying and pasting.",
         how: [
           "Click the paperclip icon and pick a file — or simply drag and drop a file right onto the typing box.",
-          "Type what you'd like Sidekick to do with the file and hit Enter.",
+          "Type what you'd like SI to do with the file and hit Enter.",
           "Click the small × next to the attached filename to remove it.",
         ],
         example: "Pull out all due dates and fees from this attached document",
@@ -305,7 +305,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "selection-quote",
         title: "Selected-text quote bar",
         what: "When you highlight text on a webpage, a one-line preview strip appears just above the typing box.",
-        why: "Tells Sidekick to focus directly on the exact sentence or paragraph you highlighted.",
+        why: "Tells SI to focus directly on the exact sentence or paragraph you highlighted.",
         how: [
           "Highlight any sentence on a webpage.",
           "Ask a short question like 'Explain this' or 'Is this accurate?'",
@@ -315,7 +315,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
       {
         id: "speech-bar",
         title: "Read-aloud bar",
-        what: "A slim bar showing 'Reading aloud…' with a Stop button whenever Sidekick speaks an answer out loud.",
+        what: "A slim bar showing 'Reading aloud…' with a Stop button whenever SI speaks an answer out loud.",
         why: "Lets you listen to long summaries hands-free and silence playback instantly.",
         how: [
           "Type /speak (or click the speaker button if shown on an answer).",
@@ -342,7 +342,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         title: "Recipes",
         badge: "Tab 1",
         what: "Saved favorite instructions you can run again with one click — even with fill-in-the-blank spots written like {{target}}.",
-        why: "If you keep asking Sidekick the same thing every week (like checking product reviews or summarizing meeting notes), saving it once saves you typing it every time.",
+        why: "If you keep asking SI the same thing every week (like checking product reviews or summarizing meeting notes), saving it once saves you typing it every time.",
         how: [
           "Open Workflows → Recipes.",
           "Give it a short name, write the instruction (optional {{topic}} blank), and click 'Save Recipe'.",
@@ -354,21 +354,21 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "wf-watchers",
         title: "Watchers",
         badge: "Tab 2",
-        what: "A checklist of webpages you want Sidekick to keep an eye on at a set interval (from every 5 minutes up to once a day).",
+        what: "A checklist of webpages you want SI to keep an eye on at a set interval (from every 5 minutes up to once a day).",
         why: "Great for catching updates on pricing pages, concert tickets, policy documents, or job listings without hitting refresh yourself.",
         how: [
           "Open Workflows → Watchers.",
           "Add an optional label and paste a web address (leave blank to watch your current tab).",
           "Pick how many minutes between checks and click 'Watch'. Use 'Check Now' to compare right away.",
         ],
-        tip: "Clocks, today's date and other parts that change by themselves are ignored. Some pages are empty until their scripts run: Sidekick opens those in a muted background tab for a few seconds at each check.",
+        tip: "Clocks, today's date and other parts that change by themselves are ignored. Some pages are empty until their scripts run: SI opens those in a muted background tab for a few seconds at each check.",
         example: "/watch 60",
       },
       {
         id: "wf-profile",
         title: "Profile",
         badge: "Tab 3",
-        what: "A safe note card telling Sidekick your name, your role, how you like answers written (like 'short bullet points'), and one extra preference.",
+        what: "A safe note card telling SI your name, your role, how you like answers written (like 'short bullet points'), and one extra preference.",
         why: "Saves you from repeating 'keep it short' or 'explain it like I'm new to this' in every single chat.",
         how: [
           "Open Workflows → Profile.",
@@ -404,7 +404,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "wf-lab-tab",
         title: "Lab",
         badge: "Tab 6",
-        what: "Home to Sidekick's six power-user controls, tucked into clean fold-open rows so they stay quiet until you need them.",
+        what: "Home to SI's six power-user controls, tucked into clean fold-open rows so they stay quiet until you need them.",
         why: "Gives beginners room to grow into deeper accuracy, speed, automation, and safety tools at their own pace.",
         how: [
           "Open Workflows → Lab (scroll the tab row right if needed).",
@@ -423,26 +423,26 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
     title: "Power-User Lab (All 6 Tools in Plain English)",
     subtitle: "Smart extras for repeating tasks, double-checking facts, trimming noise, and blocking traps.",
     intro:
-      "Inside Workflows → Lab you'll find six collapsible sections. You never have to touch them to enjoy Sidekick, and every single setting works across both normal chats and hands-free page tasks.",
+      "Inside Workflows → Lab you'll find six collapsible sections. You never have to touch them to enjoy SI, and every single setting works across both normal chats and hands-free page tasks.",
     entries: [
       {
         id: "lab-macros",
         title: "Macros (Reusable One-Click Shortcuts)",
         badge: "Self-healing",
         what: "Turns a task you already did successfully into a saved shortcut that replays your steps quickly without wasting AI thinking time.",
-        why: "If a website moves a button slightly, Sidekick compares what the button looks like and tries to fix the step automatically instead of giving up. Sensitive details like passwords are turned into blank fill-in boxes instead of being saved.",
+        why: "If a website moves a button slightly, SI compares what the button looks like and tries to fix the step automatically instead of giving up. Sensitive details like passwords are turned into blank fill-in boxes instead of being saved.",
         how: [
           "Open Lab → Macros, give it a name, and click 'Compile' to capture your latest task.",
           "Click 'Run' to replay it — or 'Dry Run' when Checkpoints preview mode is turned on.",
           "If a macro asks for changing info (like a search term or password), fill in the small boxes right inside that macro card. Any password field is masked and wiped clear immediately after running.",
         ],
-        tip: "When a button changes location and gets auto-repaired, Sidekick shows you the before/after repair so you always know what changed.",
+        tip: "When a button changes location and gets auto-repaired, SI shows you the before/after repair so you always know what changed.",
       },
       {
         id: "lab-grounding",
         title: "Grounding (Fact-Check Against the Page)",
         badge: "Accuracy check",
-        what: "Checks the claims and numbers inside Sidekick's latest reply directly against the real words on the webpage you're reading.",
+        what: "Checks the claims and numbers inside SI's latest reply directly against the real words on the webpage you're reading.",
         why: "Gives you confidence you're seeing facts that actually appear on the page — clearly flagging matches (verified), mismatched numbers (conflict), and claims that aren't directly on the page (unverified).",
         how: [
           "Open Lab → Grounding.",
@@ -452,10 +452,10 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
       },
       {
         id: "lab-context",
-        title: "Context X-Ray (See & Trim What Sidekick Reads)",
+        title: "Context X-Ray (See & Trim What SI Reads)",
         badge: "Focus & speed",
-        what: "Shows a simple breakdown of how much reading material Sidekick is sending for each part of a prompt: instructions, tools, page text, clickable layout, highlighted text, chat history, and pinned quotes.",
-        why: "If a webpage is huge and messy, unchecking noisy sections keeps answers sharper and faster. Pinning a key sentence guarantees Sidekick never forgets it even on long pages.",
+        what: "Shows a simple breakdown of how much reading material SI is sending for each part of a prompt: instructions, tools, page text, clickable layout, highlighted text, chat history, and pinned quotes.",
+        why: "If a webpage is huge and messy, unchecking noisy sections keeps answers sharper and faster. Pinning a key sentence guarantees SI never forgets it even on long pages.",
         how: [
           "Open Lab → Context X-Ray and click 'Measure'.",
           "Uncheck 'Page text' or 'DOM elements' if you don't want them included right now.",
@@ -492,8 +492,8 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "lab-firewall",
         title: "Firewall (Hidden Trap Blocker)",
         badge: "Protection",
-        what: "Scans webpages for sneaky hidden text trying to boss Sidekick around (like invisible instructions pretending to be you or asking to leak secrets).",
-        why: "Some bad websites hide instructions in tiny or invisible text to trick AI assistants. The Firewall catches those traps before Sidekick follows them.",
+        what: "Scans webpages for sneaky hidden text trying to boss SI around (like invisible instructions pretending to be you or asking to leak secrets).",
+        why: "Some bad websites hide instructions in tiny or invisible text to trick AI assistants. The Firewall catches those traps before SI follows them.",
         how: [
           "Open Lab → Firewall.",
           "Choose 'Quarantine & strip' (quietly removes suspicious text) or 'Block & require approval' (pauses and asks you first whenever a serious trap shows up).",
@@ -546,8 +546,8 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "cmd-actions",
         title: "/actions — See clickable buttons & fields",
         badge: "Everyday · Alias: /scan",
-        what: "Lists the buttons, links, and typing boxes Sidekick can see on the current webpage.",
-        why: "Helpful before asking Sidekick to click or fill in something so you know the exact label to use.",
+        what: "Lists the buttons, links, and typing boxes SI can see on the current webpage.",
+        why: "Helpful before asking SI to click or fill in something so you know the exact label to use.",
         how: ["Type /actions and press Enter."],
         example: "/actions",
       },
@@ -585,7 +585,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         title: "/click — Press a button or link",
         badge: "Doing things",
         what: "Clicks a button or link on the webpage using real mouse movement.",
-        why: "Great when you want Sidekick to navigate menus or click a specific item by name.",
+        why: "Great when you want SI to navigate menus or click a specific item by name.",
         how: ["Type /click followed by the button's visible label."],
         example: "/click Download PDF",
       },
@@ -638,7 +638,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "cmd-compare-tabs",
         title: "/compare-tabs — Compare open tabs side by side",
         badge: "Pulling info · Alias: /tabs",
-        what: "Reads all tabs in your current Sidekick group and compares them for you.",
+        what: "Reads all tabs in your current SI group and compares them for you.",
         why: "Awesome when shopping between 3 products or comparing two articles without bouncing back and forth.",
         how: ["Type /compare-tabs and optionally add what to focus on (like pricing)."],
         example: "/compare-tabs pricing",
@@ -656,7 +656,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "cmd-speak",
         title: "/speak — Read the last answer aloud",
         badge: "Audio · Alias: /tts",
-        what: "Uses your device's built-in voice to read Sidekick's most recent answer out loud.",
+        what: "Uses your device's built-in voice to read SI's most recent answer out loud.",
         why: "Rest your eyes and listen while multitasking.",
         how: ["Type /speak to start reading, or /speak stop to silence it."],
         example: "/speak",
@@ -766,7 +766,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "cmd-audit",
         title: "/audit — Privacy & redaction check",
         badge: "Safety",
-        what: "Opens the Security Enclave report showing what personal info Sidekick hides and how your data is protected.",
+        what: "Opens the Security Enclave report showing what personal info SI hides and how your data is protected.",
         why: "Gives you full transparency into what stays on your computer.",
         how: ["Type /audit and press Enter."],
         example: "/audit",
@@ -775,7 +775,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "cmd-stop",
         title: "/stop — Emergency stop",
         badge: "Safety",
-        what: "Immediately stops any multi-step task Sidekick is currently performing.",
+        what: "Immediately stops any multi-step task SI is currently performing.",
         why: "Peace of mind that you can hit the brakes anytime with a single command or the Esc key.",
         how: ["Type /stop, tap the Esc key, or press Alt+Shift+K from any window."],
         example: "/stop",
@@ -792,7 +792,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
     title: "Settings Explained Simply",
     subtitle: "What every switch and dropdown inside the sliders menu does.",
     intro:
-      "You rarely need to touch Settings after setup — everything works cleanly right out of the box. When you do want to customize Sidekick, here's what each option means in everyday words.",
+      "You rarely need to touch Settings after setup — everything works cleanly right out of the box. When you do want to customize SI, here's what each option means in everyday words.",
     entries: [
       {
         id: "set-key-proxy",
@@ -807,7 +807,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
       {
         id: "set-model",
         title: "Model & Adaptive Thinking",
-        what: "Choose between gemini-3.5-flash-lite (the fast everyday default) and gemini-helium (a deeper thinker for harder reading and tricky comparisons). Thinking Level adjusts automatically — quick for simple clicks, deeper for research and safety checks.",
+        what: "Choose between gemini-3.5-flash-lite (the fast everyday default) and gemini-helium (a deeper thinker for harder reading and tricky comparisons). Thinking Level adjusts automatically — the model's highest for answers, medium for clicks, and high after a step fails.",
         why: "Gives you snappy everyday replies while still offering extra brainpower when a question actually deserves it.",
         how: [
           "Open Settings → Model & Escalation.",
@@ -817,7 +817,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
       {
         id: "set-verify-web",
         title: "Verify on Live Web",
-        what: "A toggle allowing Sidekick to look up current information on Google Search for answers and /verify checks.",
+        what: "A toggle allowing SI to look up current information on Google Search for answers and /verify checks.",
         why: "Turn it on when checking prices, recent news, or claims that might have changed since an article was written.",
         how: [
           "Open Settings and flip 'Verify on Live Web' on or off, then click Save.",
@@ -827,7 +827,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "set-permissions",
         title: "Optional Chrome Permissions",
         what: "Three separate buttons — Bookmarks, History, and Downloads — that stay turned OFF unless you decide to turn them on.",
-        why: "Sidekick follows a 'minimum access' promise: it only asks for extra browser access when you specifically want /bookmarks, /history, or /downloads.",
+        why: "SI follows a 'minimum access' promise: it only asks for extra browser access when you specifically want /bookmarks, /history, or /downloads.",
         how: [
           "Click any button in Settings → Optional Chrome Permissions and accept Chrome's prompt if you want that shortcut enabled.",
         ],
@@ -836,7 +836,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "set-sync",
         title: "Optional Sync (Non-Sensitive Only)",
         what: "Push Sync and Pull Sync buttons to back up your Recipes, Watchers, Profile preferences, and general settings across your signed-in Chrome computers.",
-        why: "Handy if you use Sidekick on both a laptop and a desktop. Your private API keys NEVER sync.",
+        why: "Handy if you use SI on both a laptop and a desktop. Your private API keys NEVER sync.",
         how: [
           "Click 'Push Sync' on the device you set up, and 'Pull Sync' on your second device.",
         ],
@@ -853,12 +853,12 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
     title: "Safety, Privacy & Staying in Control",
     subtitle: "The built-in guardrails that keep you and your accounts protected.",
     intro:
-      "Sidekick is built around one simple rule: you are always the driver. Multiple safety layers work quietly in the background to protect your privacy and stop unwanted actions before they happen.",
+      "SI is built around one simple rule: you are always the driver. Multiple safety layers work quietly in the background to protect your privacy and stop unwanted actions before they happen.",
     entries: [
       {
         id: "safe-approval",
         title: "Approval pauses before big actions",
-        what: "Before clicking anything serious — like buying an item, submitting a form, deleting data, or sending a message — Sidekick pauses and shows an approval card.",
+        what: "Before clicking anything serious — like buying an item, submitting a form, deleting data, or sending a message — SI pauses and shows an approval card.",
         why: "Nothing irreversible happens behind your back. You can read the exact planned step and decide whether to proceed.",
         how: [
           "Click 'Approve & Execute' only if the action looks right.",
@@ -877,7 +877,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
       {
         id: "safe-privacy",
         title: "Automatic hiding of private info",
-        what: "Before sending page text to be analyzed, Sidekick automatically scrubs passwords, login codes, credit card numbers, Social Security numbers, bank account numbers and API keys. Phone numbers and email addresses are not hidden, so that you can ask about them.",
+        what: "Before sending page text to be analyzed, SI automatically scrubs passwords, login codes, credit card numbers, Social Security numbers, bank account numbers and API keys. Phone numbers and email addresses are not hidden, so that you can ask about them.",
         why: "Protects personal data from leaving your computer when you summarize a webpage.",
         how: [
           "This runs automatically on every page — no setup required. Type /audit anytime to review what's protected.",
@@ -887,9 +887,9 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         id: "safe-esc",
         title: "Emergency Stop (Esc key)",
         what: "A universal panic brake that cancels everything in flight the moment you press Esc.",
-        why: "You never have to hunt for a tiny button if Sidekick starts clicking in the wrong place.",
+        why: "You never have to hunt for a tiny button if SI starts clicking in the wrong place.",
         how: [
-          "Press Esc on the page or in Sidekick, click 'Stop · Esc', or type /stop.",
+          "Press Esc on the page or in SI, click 'Stop · Esc', or type /stop.",
           "Alt+Shift+K works from any Chrome window. If it does nothing, set the key at chrome://extensions/shortcuts: Chrome keeps the old key after an update.",
         ],
       },
@@ -934,7 +934,7 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         why: "Saves time before you even need to troubleshoot.",
         how: [
           "Won't read a tab? Switch off internal pages like chrome://extensions or the Chrome Web Store and try a normal site like Wikipedia.",
-          "Reloaded an update and things look old? Go to chrome://extensions, click the circular refresh icon on Sidekick, then refresh your webpage.",
+          "Reloaded an update and things look old? Go to chrome://extensions, click the circular refresh icon on SI, then refresh your webpage.",
           "School or work Chromebook won't allow Developer mode? Managed accounts sometimes block unpacked extensions — personal Chromebooks support it fully.",
           "Key isn't saving? Make sure there are no extra spaces before AIzaSy... and that you're connected to the internet so it can verify.",
         ],
@@ -951,22 +951,22 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
     title: "Installing & Updating on Chrome or Chromebook",
     subtitle: "Step-by-step instructions anyone can follow in under 2 minutes.",
     intro:
-      "You only have to set Sidekick up once. Whenever a new version comes out, just replace the folder files and click refresh on the Extensions page.",
+      "You only have to set SI up once. Whenever a new version comes out, just replace the folder files and click refresh on the Extensions page.",
     entries: [
       {
         id: "install-steps",
-        title: "Install Sidekick in 5 easy steps",
+        title: "Install SI in 5 easy steps",
         badge: "Chrome & ChromeOS",
-        what: "Adds the full Sidekick side panel directly into Google Chrome with all offline fonts, icons, tools, and this manual included.",
-        why: "Running the real extension lets Sidekick work beside ANY website you visit, not just the demo preview.",
+        what: "Adds the full SI side panel directly into Google Chrome with all offline fonts, icons, tools, and this manual included.",
+        why: "Running the real extension lets SI work beside ANY website you visit, not just the demo preview.",
         how: [
           "1. Download: Click the Download arrow to save sidekick-extension.zip to your computer.",
           "2. Unzip (important on Chromebook): Right-click the ZIP in your Files app and choose 'Extract all' into a regular folder (do not try to load directly from inside the ZIP).",
           "3. Open chrome://extensions in a new Chrome tab and flip 'Developer mode' ON in the top-right corner.",
-          "4. Click 'Load unpacked' in the top-left corner and choose your unzipped Sidekick folder (the one containing manifest.json).",
-          "5. Click the puzzle-piece icon in Chrome's toolbar, pin Sidekick, and click it whenever you want the side panel open.",
+          "4. Click 'Load unpacked' in the top-left corner and choose your unzipped folder (the one containing manifest.json).",
+          "5. Click the puzzle-piece icon in Chrome's toolbar, pin SI, and click it whenever you want the side panel open.",
         ],
-        tip: "Don't delete the unzipped Sidekick folder after loading it — Chrome reads the extension from that folder every time it starts.",
+        tip: "Don't delete the unzipped folder after loading it — Chrome reads the extension from that folder every time it starts.",
       },
       {
         id: "install-update",
@@ -975,8 +975,8 @@ export const MANUAL_CHAPTERS: ManualChapter[] = [
         why: "Gives you the newest fixes, tools, and updated offline manual.",
         how: [
           "Download and extract the newest sidekick-extension.zip over your existing folder.",
-          "Go to chrome://extensions and click the circular reload arrow on the Sidekick card.",
-          "Refresh any open webpage you want Sidekick to read right away.",
+          "Go to chrome://extensions and click the circular reload arrow on the SI card.",
+          "Refresh any open webpage you want SI to read right away.",
         ],
       },
     ],

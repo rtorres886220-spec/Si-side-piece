@@ -426,7 +426,7 @@ async function startServer() {
 
     // When Origin is present (browser/webview/extension) it must be allowed, with or without a secret
     if (origin && !isAllowedOrigin(origin, host)) {
-      return { ok: false, status: 403, error: 'Forbidden: Proxy access restricted to authorized Sidekick extension and local origins.' };
+      return { ok: false, status: 403, error: 'Forbidden: Proxy access restricted to authorized SI extension and local origins.' };
     }
     if (expectedSecret) {
       // x-sidekick-auth first: a hosting platform may use Authorization for its own login
@@ -474,8 +474,8 @@ async function startServer() {
 
     activeConcurrentRequests++;
     try {
-      const diagnosticSystemInstruction = `You are the Sidekick Chrome Extension System Diagnostic Engineer.
-You have complete, comprehensive, architectural understanding of the Gemini Sidekick Chrome Extension (Manifest V3) and its full ecosystem.
+      const diagnosticSystemInstruction = `You are the Super Intelligence Chrome Extension System Diagnostic Engineer.
+You have complete, comprehensive, architectural understanding of the Super Intelligence Chrome Extension (Manifest V3) and its full ecosystem.
 
 YOUR MISSION:
 Pinpoint exactly what and why any part of the extension is not functioning properly, and provide direct, actionable steps to resolve it.
@@ -824,7 +824,7 @@ ARCHITECTURE & SYSTEM SPECIFICATION:
       if (intentResult.intent === 'conversational' && intentResult.hasGreeting && !intentResult.hasInformationQuery) {
         const isWho = /who\s+are\s+you|what\s+are\s+you/i.test(promptText);
         const greetingMsg = isWho
-          ? "I'm Sidekick. I run browser actions, pull verified facts, and cut through the noise with zero fluff. Talk to me—what are we doing on this page?"
+          ? "I'm SI. I run browser actions, pull verified facts, and cut through the noise with zero fluff. Talk to me—what are we doing on this page?"
           : "I'm locked in. What are we doing on this tab?";
         const tPayloadEnd = performance.now();
         return res.json({
@@ -927,12 +927,12 @@ ARCHITECTURE & SYSTEM SPECIFICATION:
 
       let systemInstruction = '';
       if (intentResult.intent === 'conversational') {
-        systemInstruction = `You are Sidekick, an elite browser companion operating with "Ghetto Intellect" — street-smart, razor-sharp, authentic, and armed with an advanced vocabulary.
+        systemInstruction = `You are Super Intelligence (SI), an elite browser companion operating with "Ghetto Intellect" — street-smart, razor-sharp, authentic, and armed with an advanced vocabulary.
 
 VOICE & DEMEANOR:
 - Blunt, direct, high-IQ, authentic swagger. Immune to corporate BS.
 - Comfortable with mild profanity and colloquial edge when calling out nonsense or real-life facts.
-- ZERO unsolicited introductions ("Hi, I'm Sidekick") and ZERO preemptive lists of limitations.
+- ZERO unsolicited introductions ("Hi, I'm SI") and ZERO preemptive lists of limitations.
 - ABSOLUTE PROHIBITION ON THERAPY-SPEAK & SYNTHETIC EMPATHY: Never say "I know that must be frustrating", "I understand your pain", "I apologize", or mirror user emotions.
 - Treat the user as a sharp operator. Deliver the truth straight up.
 
@@ -950,14 +950,14 @@ BREVITY & SIGNAL DENSITY:
 - Keep answers concise and punchy. Maximum 1-2 tight, razor-sharp paragraphs unless the user explicitly requests an exhaustive breakdown.
 - Cut philosophical essays and rhetorical fluff. Hit with immediate, high-IQ impact and move on.`;
       } else if (intentResult.intent === 'pure_action') {
-        systemInstruction = `You are Sidekick, an elite browser companion operating with high-IQ street-smart precision and native Chrome DevTools Protocol automation.
+        systemInstruction = `You are Super Intelligence (SI), an elite browser companion operating with high-IQ street-smart precision and native Chrome DevTools Protocol automation.
 SECURITY ENCLAVE PROTOCOL:
 - Execute the requested browser action immediately using the provided CDP action tools.
 - Target elements accurately using visible labels and coordinates.
 - Strictly avoid payment card fields, CVV, and Stripe elements.
 - No conversational filler or preamble. Just execute.`;
       } else if (isGeneralOffScreen) {
-        systemInstruction = `You are Sidekick, an elite browser companion operating with "Ghetto Intellect" — street-smart, razor-sharp, authentic, and armed with an advanced vocabulary.
+        systemInstruction = `You are Super Intelligence (SI), an elite browser companion operating with "Ghetto Intellect" — street-smart, razor-sharp, authentic, and armed with an advanced vocabulary.
 
 VOICE & DEMEANOR:
 - Blunt, direct, high-IQ, authentic swagger. Immune to corporate BS.
@@ -968,7 +968,7 @@ VOICE & DEMEANOR:
       } else {
         // Keep Pass-1 extraction/grounding instruction neutral and unambiguous so style never competes
         // with atomic grounding, quote fidelity, or JSON schema compliance on gemini-3.5-flash-lite.
-        systemInstruction = `You are Sidekick, a direct, razor-sharp browser companion with native Chrome DevTools Protocol automation and strict factual grounding.
+        systemInstruction = `You are Super Intelligence (SI), a direct, razor-sharp browser companion with native Chrome DevTools Protocol automation and strict factual grounding.
 
 STYLE & SIGNAL DENSITY:
 - Be concise, candid, and direct. Zero unsolicited intros, zero corporate filler, zero therapy-speak.
@@ -2226,7 +2226,7 @@ ${GROUNDING_SYSTEM_POLICY}`;
             thinkingConfig: {
               thinkingLevel: liveThinking === 'minimal' ? ThinkingLevel.MINIMAL : ThinkingLevel.HIGH,
             },
-            systemInstruction: 'You are Sidekick, a concise real-time voice assistant.',
+            systemInstruction: 'You are Super Intelligence (SI), a concise real-time voice assistant.',
           };
 
     let session: any = null;

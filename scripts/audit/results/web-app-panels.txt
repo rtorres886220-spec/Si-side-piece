@@ -1,0 +1,15 @@
+PASS web: Esc closes Chat history 170/170
+PASS web: Esc closes Settings 170/170
+PASS web: doctor uses real checks 
+PASS web: Esc closes System Doctor 170/170
+PASS web: Esc closes Slash commands 170/170
+Checked just now · 7 of 8 pass | Warn | Server | Answering | Gemini key on server | Missing, answers are simulated | Extension manifest | v1.3.0 | Extension script rules | Own scripts only | Extension download | 400 KB ZIP | Microphone script | Found | Private details hidden | 4 of 4 samples | Invisible characters removed | Sample cleaned | Live Tab
+PASS web: Esc closes Security audit 170/170
+PASS web: Esc closes Workflows 170/170
+PASS web: clear-all asks 
+PASS web: second press clears 
+PASS web: no Sidekick 
+PASS web: short name is SI 
+PASS web: audit reports failures 
+PASS web: no Sidekick in manual 
+PASS web: no Sidekick in privacy 

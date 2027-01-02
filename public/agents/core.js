@@ -197,7 +197,7 @@
       return { unsupported: true, code: "DEVTOOLS_PAGE", message: "DevTools windows cannot be automated." };
     }
     if (lower.startsWith("chrome://extensions")) {
-      return { unsupported: true, code: "EXTENSIONS_PAGE", message: "You are on chrome://extensions. Open a regular website (e.g. Wikipedia) to use Sidekick." };
+      return { unsupported: true, code: "EXTENSIONS_PAGE", message: "You are on chrome://extensions. Open a regular website (e.g. Wikipedia) to use SI." };
     }
     if (lower.startsWith("chrome://newtab") || lower.startsWith("about:blank")) {
       return { unsupported: true, code: "BLANK_TAB", message: "This is a blank new tab. Navigate to any website to begin." };
@@ -632,7 +632,7 @@
 
     // What pressing Enter would trigger from the focused / typed-into element.
     const assessEnter = () => {
-      if (!live || live.kind === "opaque") return ask("UNREADABLE_TARGET", "Pressing Enter here may submit something, and Sidekick cannot read what has focus.");
+      if (!live || live.kind === "opaque") return ask("UNREADABLE_TARGET", "Pressing Enter here may submit something, and SI cannot read what has focus.");
       if (live.kind === "none") return safe;
       if (live.formHasPayment) return ask("PAYMENT_OR_PURCHASE", "Pressing Enter would submit a form that contains payment fields.");
       if (live.isComposer) return ask("COMMIT_ACTION", "Pressing Enter here may send or post a message.");
@@ -672,12 +672,12 @@
         return ask("SENDS_PERSONAL_DETAILS", "This button sends a form that contains a postal address.");
       }
       if (live?.isButton && !live.isInput && ![elementMeta, live].some((m) => m && (m.text || m.ariaLabel || m.title))) {
-        if (live.iconHint !== "harmless") return ask("UNREADABLE_TARGET", live.iconHint ? `This button has no name. Its picture suggests "${live.iconHint}".` : "This button has no name, so Sidekick cannot tell what it does.");
+        if (live.iconHint !== "harmless") return ask("UNREADABLE_TARGET", live.iconHint ? `This button has no name. Its picture suggests "${live.iconHint}".` : "This button has no name, so SI cannot tell what it does.");
       }
       const hasLabel = [elementMeta, live].some((m) => m && (m.text || m.ariaLabel || m.title));
       const scannedLabel = elementMeta && (elementMeta.text || elementMeta.ariaLabel || elementMeta.title);
       if ((!hasLabel && !elementMeta) || (live?.kind === "opaque" && !scannedLabel)) {
-        return ask("UNREADABLE_TARGET", "Sidekick cannot read what is at this spot, so it cannot tell what the click does.");
+        return ask("UNREADABLE_TARGET", "SI cannot read what is at this spot, so it cannot tell what the click does.");
       }
     }
     return safe;
@@ -939,7 +939,7 @@
     return (Array.isArray(history) ? history : [])
       .filter((m) => m && String(m.text || "").trim())
       .slice(-maxMessages)
-      .map((m) => `${m.role === "user" ? "User" : "Sidekick"}: ${String(m.text).trim().slice(0, maxChars)}`)
+      .map((m) => `${m.role === "user" ? "User" : "SI"}: ${String(m.text).trim().slice(0, maxChars)}`)
       .join("\n");
   }
 
@@ -1475,12 +1475,12 @@
 
   function exportMessagesToMarkdown(messages = [], meta = {}) {
     const lines = [];
-    lines.push(`# Sidekick Export${meta.title ? `: ${meta.title}` : ""}`);
+    lines.push(`# SI Export${meta.title ? `: ${meta.title}` : ""}`);
     if (meta.url) lines.push(`Source: ${meta.url}`);
     lines.push(`Exported: ${new Date().toISOString()}`);
     lines.push("");
     for (const m of Array.isArray(messages) ? messages : []) {
-      const roleLabel = m.role === "user" ? "User" : "Sidekick";
+      const roleLabel = m.role === "user" ? "User" : "SI";
       lines.push(`### ${roleLabel}`);
       lines.push(String(m.text || "").trim());
       if (Array.isArray(m.citations) && m.citations.length > 0) {

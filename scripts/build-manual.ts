@@ -121,6 +121,7 @@ export function buildOfflineManual(rootDir = process.cwd()) {
       font-display: swap;
     }
     :root {
+      color-scheme: dark;
       --bg: #0e0f12;
       --surface: #14161a;
       --sidebar: #111317;
@@ -351,7 +352,7 @@ export function buildOfflineManual(rootDir = process.cwd()) {
         ${navHtml}
       </nav>
       <div class="aside-foot">
-        ${ALL_MANUAL_ENTRIES_COUNT} plain-English guides included offline inside your Sidekick extension.
+        ${ALL_MANUAL_ENTRIES_COUNT} plain-English guides included offline inside your SI extension.
       </div>
     </aside>
 

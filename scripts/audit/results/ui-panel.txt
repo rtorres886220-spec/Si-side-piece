@@ -1,0 +1,27 @@
+PASS warning bar readable {"t":"Chrome does not allow SI on this page.","cut":false,"h":30}
+PASS message box grows 119/119
+PASS message box stops at 160 160
+PASS box shrinks back 
+PASS clear-all off when empty 
+PASS one-line question height 51
+PASS wordmark has space 
+PASS clear-all asks 
+PASS clear-all question times out 
+PASS one drawer at a time 
+PASS unsaved warning Settings not saved yet. Open Settings and press Save.
+PASS typed setting kept 
+PASS switch saved at once 
+PASS stop leaves a note 
+PASS stop fits at 420 {"shown":true,"right":408,"name":20}
+PASS stop fits at 380 {"shown":true,"right":368,"name":20}
+PASS stop fits at 360 {"shown":true,"right":348,"name":20}
+PASS stop fits at 320 {"shown":true,"right":308,"name":20}
+PASS stopped task leaves one note 
+PASS workflow tabs one row at 380 {"rows":1,"over":0}
+PASS workflow tabs one row at 360 {"rows":1,"over":0}
+PASS workflow tabs one row at 320 {"rows":1,"over":0}
+PASS issue count grammar 1 issue
+PASS no tier labels 
+PASS no Sidekick in panel 
+PASS old group renamed SI,SI
+problems [] []

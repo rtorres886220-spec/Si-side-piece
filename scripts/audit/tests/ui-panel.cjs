@@ -1,0 +1,42 @@
+// The side panel's look and its small habits: message box, spacing, Stop button, drawers, settings, names. Prints PASS or FAIL.
+const {launch,sleep,ask,OUT}=require("../lib/rig.cjs");const fs=require("fs");
+const S=OUT+"panel-";
+const md="The **Pro plan** is **$49 a month**.\n\n- Unlimited projects\n- Priority support, reply within `24h`\n\n| Plan | Price | Seats |\n|---|---|---|\n| Basic | $9 | 1 |\n| Pro | $49 | 10 |\n";
+(async()=>{const last=i=>i.prompt.split("USER: ").pop();
+const r=await launch({viewport:{width:380,height:760},brain:i=>{if(i.kind==="answer")return /slow/.test(last(i))?{delayMs:20000,text:"{}"}:/task/.test(last(i))?{text:JSON.stringify({needsBrowser:true,answer:"",citations:[]})}:{text:JSON.stringify({needsBrowser:false,answer:md,citations:[]})};if(i.kind==="agent")return{delayMs:20000,text:"{}"};return null}});
+const site=await r.openSite("shop","/");const p=await r.openPanel();const cdp=await r.ctx.newCDPSession(p);let W=380,H=760;
+const size=async(w,h=760)=>{W=w;H=h;await p.setViewportSize({width:w,height:h});await sleep(250)};
+const shot=async n=>{await cdp.send("Emulation.setDeviceMetricsOverride",{width:W,height:H,deviceScaleFactor:2,mobile:false});await sleep(900);const d=await cdp.send("Page.captureScreenshot",{format:"png"});fs.writeFileSync(S+n+".png",Buffer.from(d.data,"base64"));await cdp.send("Emulation.setDeviceMetricsOverride",{width:W,height:H,deviceScaleFactor:1,mobile:false})};
+const ok=(n,c,x="")=>console.log(c?"PASS":"FAIL",n,x);
+await p.bringToFront();await p.reload();await sleep(1500);
+const banner=()=>p.evaluate(()=>{const e=document.getElementById("preflightBannerText");return{t:e.textContent,cut:e.scrollWidth>e.clientWidth+1,h:e.offsetHeight}});
+let b=await banner();ok("warning bar readable",!b.cut&&b.t.length>5,JSON.stringify(b));await shot("01-warning-bar");
+await p.click("#promptInput");await p.keyboard.type("Compare the two plans on this page and tell me which one is better for a team of four people. Include the yearly cost, what support we get, and anything in the small print I should know about before I sign up.");
+let h=await p.evaluate(()=>{const t=document.getElementById("promptInput");return[t.offsetHeight,t.scrollHeight]});ok("message box grows",h[0]>=h[1],h.join("/"));await shot("02-long-message");
+await p.fill("#promptInput","x\n".repeat(40));h=await p.evaluate(()=>document.getElementById("promptInput").offsetHeight);ok("message box stops at 160",h===160,h);await p.fill("#promptInput","");ok("box shrinks back",await p.evaluate(()=>document.getElementById("promptInput").offsetHeight)<=32);
+await p.click("#historyBtn");await sleep(200);ok("clear-all off when empty",await p.evaluate(()=>document.getElementById("clearAllHistoryBtn").disabled));await p.click("#closeHistoryBtn");
+await site.bringToFront();await ask(p,"How much is the pro plan?");await sleep(900);
+ok("one-line question height",await p.evaluate(()=>document.querySelector(".message-row.user").offsetHeight)<70,await p.evaluate(()=>document.querySelector(".message-row.user").offsetHeight));
+ok("wordmark has space",await p.evaluate(()=>document.getElementById("wordmarkI").getBoundingClientRect().left-(()=>{const r=document.createRange();const t=document.getElementById("wordmarkUper").firstChild;r.setStart(t,0);r.setEnd(t,4);return r.getBoundingClientRect().right})())>2);await shot("03-answer");
+// clear all
+await p.bringToFront();await p.click("#historyBtn");await sleep(200);await p.click("#clearAllHistoryBtn");await sleep(150);ok("clear-all asks",await p.evaluate(()=>document.getElementById("clearAllHistoryBtn").textContent==="Delete every chat?"&&document.querySelectorAll(".history-row").length===1));await shot("04-clear-history");await sleep(3200);ok("clear-all question times out",await p.evaluate(()=>document.getElementById("clearAllHistoryBtn").textContent)==="Clear All History");
+// one drawer at a time
+await p.click("#settingsBtn");await sleep(300);ok("one drawer at a time",await p.evaluate(()=>document.querySelectorAll(".drawer:not(.hidden),.group-drawer:not(.hidden)").length)===1);
+await p.evaluate(()=>document.getElementById("verifyWebToggle").click());await p.fill("#proxyUrlInput","http://x.test");await sleep(100);
+await p.keyboard.press("Escape");await sleep(200);ok("unsaved warning",(await p.evaluate(()=>window.__toasts.at(-1)))?.includes("not saved"),await p.evaluate(()=>window.__toasts.at(-1)));
+await sleep(3200);await p.click("#settingsBtn");await sleep(400);ok("typed setting kept",await p.inputValue("#proxyUrlInput")==="http://x.test");await p.evaluate(()=>document.getElementById("saveStatus").scrollIntoView());await shot("05-settings-unsaved");await p.evaluate(()=>{document.getElementById("settingsDrawer").scrollTop=0});await shot("06-settings");
+await p.reload();await sleep(1000);ok("switch saved at once",await p.evaluate(()=>document.getElementById("verifyWebToggle").checked));
+// stop leaves note
+await p.evaluate(()=>{const i=document.getElementById("promptInput");i.value="slow one";i.closest("form").requestSubmit()});await sleep(900);await p.bringToFront();await p.keyboard.press("Escape");await sleep(600);ok("stop leaves a note",await p.evaluate(()=>[...document.querySelectorAll(".message-row")].at(-1).innerText.includes("Stopped before")));
+// real task -> Stop visible
+await site.bringToFront();await p.evaluate(()=>{const i=document.getElementById("promptInput");i.value="task: add a rake to the cart";i.closest("form").requestSubmit()});await sleep(3500);
+for(const w of [420,380,360,320]){await size(w);await sleep(700);const o=await p.evaluate(()=>{const s=document.getElementById("emergencyStopBtn");return{shown:!s.classList.contains("hidden"),right:Math.round(s.getBoundingClientRect().right),name:document.getElementById("wordmarkWrapper").getBoundingClientRect().width|0}});ok("stop fits at "+w,o.shown&&o.right<=w,JSON.stringify(o));if(w===360)await shot("07-stop-360")}
+await size(380);await p.bringToFront();await p.keyboard.press("Escape");await sleep(1500);ok("stopped task leaves one note",(await p.evaluate(()=>[...document.querySelectorAll(".message-row")].filter(e=>e.innerText.includes("Task stopped")).length))===1);await p.evaluate(()=>document.activeElement.blur());
+for(const w of [380,360,320]){await size(w);await p.click("#workflowsBtn");await sleep(200);await p.click("#wfTab-lab");await p.evaluate(()=>document.querySelectorAll("#workflowsDrawer details").forEach(d=>d.open=true));await sleep(200);const o=await p.evaluate(()=>{const t=[...document.querySelectorAll(".wf-tab")],b=t.map(e=>e.getBoundingClientRect());const d=document.querySelector(".wf-tabs");return{rows:new Set(b.map(x=>Math.round(x.top))).size,over:d.scrollWidth-d.clientWidth}});ok("workflow tabs one row at "+w,o.rows===1&&o.over<=0,JSON.stringify(o));
+ if(w===380){await p.evaluate(()=>document.querySelectorAll("#workflowsDrawer details").forEach((d,i)=>d.open=i==1));await shot("08-lab");await p.click("#wfTab-recipes");await shot("09-recipes")}await p.click("#closeWorkflowsBtn")}
+await size(380);await p.click("#groupBadgeBtn");await shot("10-group");await p.keyboard.press("Escape");await p.click("#doctorBtn");await sleep(900);await shot("11-doctor");ok("issue count grammar",!/^1 issues/i.test(await p.evaluate(()=>document.getElementById("doctorOverallBadge").textContent)),await p.evaluate(()=>document.getElementById("doctorOverallBadge").textContent));await p.keyboard.press("Escape");
+await p.click("#newChatBtn");await sleep(300);await p.click("#promptInput");await p.keyboard.type("/");await sleep(3000);await shot("12-commands");ok("no tier labels",!(await p.evaluate(()=>/\bT1\b/.test(document.getElementById("slashList").innerText))));await p.fill("#promptInput","");
+ok("no Sidekick in panel",!/sidekick/i.test(await p.evaluate(()=>document.body.textContent.replace(/SIDEKICK_PROXY_SECRET/g,"").replace(/var .*/,""))));
+// group rename
+const g=await r.sw.evaluate(async()=>{const t=(await chrome.tabs.query({}))[0];const id=await chrome.tabs.group({tabIds:[t.id]});await chrome.tabGroups.update(id,{title:"Si"});await chrome.storage.local.set({sidekickManagedGroupId:id,sidekickManagedGroupName:"Si"});const s=await getManagedGroupState();return[s.groupTitle,(await chrome.tabGroups.get(id)).title]});ok("old group renamed",g.every(x=>x==="SI"),g.join());
+console.log("problems",r.problems,await r.swErrors());await r.close()})().catch(e=>{console.error(e);process.exit(1)});

@@ -2,6 +2,33 @@
 
 Locks not loaded (no DECISIONS.md or DESIGN_SPEC.md in repo).
 
+## UI fixes (2027-01-02)
+
+All 14 points of the UI review are fixed in the packed extension and the web app. The look is kept: no new boxes, square buttons or pills.
+
+PROVEN. Reproduce with `npm run build`, then `node scripts/audit/tests/ui-panel.cjs` (26 checks) and `node scripts/audit/tests/web-app-panels.cjs` (14 checks). Output: `scripts/audit/results/ui-panel.txt`, `web-app-panels.txt`.
+- Name: "SI" short, "Super Intelligence" long, in the panel, web app, manual, privacy page, prompts and exports. An existing tab group named "Si" is renamed.
+- Message box grows to 160 px, then scrolls. It was stuck at 28 px.
+- A one-line question takes 51 px. It took 141.
+- Stop fits at 420, 380, 360 and 320 px. The title folds to "SI" while it shows.
+- Warning bar shows its whole message.
+- Clear All History needs a second press and is off when there is nothing to clear, in both apps.
+- Settings: typed changes are kept and marked "Not saved yet" until Save. The live web switch saves at once.
+- A stopped answer or task leaves a note in the chat.
+- Web app: Esc closes every header panel. The audit report and the Doctor run real checks (`src/systemChecks.ts`) and show a failure when one is forced.
+- Workflow tabs stay on one row at 380, 360 and 320 px. Slash menu shows what to type instead of "T1". "1 issue".
+- Web app fields, buttons, placeholder and Pass/Warn words match the extension.
+- Project tests: 138 pass, 0 fail, 1 skipped (needs a key). `tsc` and build clean. 16 browser audits were run again (`scripts/audit/results/`); they differ from before only in the name and the new notes and messages.
+- Three test expectations were changed: two for the name, one that required the wrong thinking-level caption (`scripts/test-flash-lite-pipeline.ts`).
+
+UNPROVEN: look on Windows, Mac and Chromebook, and in Chrome's real docked side panel (tested as a page at panel width). The other 45 browser audits were not run again after these changes.
+BLOCKED: answers from the real Gemini (no key here).
+FAKE: the key, pages and answers in the tests and screenshots.
+Locks touched: none.
+Kept on purpose: the file name `sidekick-extension.zip` and the setting `SIDEKICK_PROXY_SECRET`, so existing installs and servers keep working.
+Open: the manual and README mention a download arrow in the web app that is not in its header.
+Next action: load the new zip in Chrome and look at the docked panel.
+
 ## PROVEN
 
 ### Full test of the extension, and the fixes (2027-01-02)
